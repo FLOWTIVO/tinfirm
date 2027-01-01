@@ -280,9 +280,9 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
               call. The company key pays; its budget and models are under
               <a
                 class="text-primary font-semibold underline underline-offset-4"
-                [routerLink]="['/c', companyId(), 'model-access']"
-                [queryParams]="{ tab: 'budgets' }"
-                >Model access</a
+                [routerLink]="['/c', companyId(), 'budgets']"
+                [queryParams]="{ open: 'company' }"
+                >Budgets</a
               >.
             </p>
             @if (models.note(); as note) {

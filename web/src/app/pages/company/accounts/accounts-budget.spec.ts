@@ -51,6 +51,7 @@ describe('AccountsBudget', () => {
     expect(meter.getAttribute('aria-valuenow')).toBe('11.8');
     expect(meter.getAttribute('aria-valuemax')).toBe('50');
     expect(meter.getAttribute('aria-valuetext')).toBe('$11.80 of $50.00 spent');
+    expect(q('my-spend')?.getAttribute('href')).toBe('/c/c1/accounts/spend');
     // No orange: nothing waits on the reader here.
     expect(el.querySelector('.text-human')).toBeNull();
   });
@@ -74,7 +75,7 @@ describe('AccountsBudget', () => {
       'ADMIN',
     );
     expect(text(q('budget-notice'))).toContain('Model access is not set up yet');
-    expect(q('budget-notice')?.querySelector('a')?.getAttribute('href')).toBe('/c/c1/model-access');
+    expect(q('budget-notice')?.querySelector('a')?.getAttribute('href')).toBe('/c/c1/models');
     expect(q('budget-left')).toBeNull();
   });
 

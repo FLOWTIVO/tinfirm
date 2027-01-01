@@ -75,7 +75,7 @@ import { MyModelKey } from './my-model-key';
               @if (notice.key === 'unconfigured' && admin()) {
                 <a
                   class="text-primary mt-1 self-start text-sm font-semibold underline-offset-2 hover:underline"
-                  [routerLink]="['/c', current.id(), 'model-access']"
+                  [routerLink]="['/c', current.id(), 'models']"
                   >Set up model access</a
                 >
               }
@@ -137,6 +137,12 @@ import { MyModelKey } from './my-model-key';
             </p>
           }
         }
+        <a
+          class="text-primary self-start text-sm font-semibold underline-offset-4 hover:underline"
+          data-testid="my-spend"
+          [routerLink]="['/c', current.id(), 'accounts', 'spend']"
+          >What your turns cost</a
+        >
       </section>
 
       @if (access.value(); as a) {
