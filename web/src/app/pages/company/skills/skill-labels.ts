@@ -2,6 +2,7 @@ import { downloadAgentSkill, downloadSkillVersion } from '../../../api/generated
 import type { CredentialMatch, SkillUpload } from '../../../api/generated/models';
 import { problemDetail, problemMessage, scanMatches, toProblem } from '../../../api/problem';
 import { joinWords, plural } from '../../../shared/words';
+import { readSkillText } from './skill-text';
 
 /** The words and links of the skills library (ADR-0064, the skills contract). */
 
@@ -21,24 +22,6 @@ export const SKILL_NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const NAME_RULE =
   'The name is 1 to 64 lower-case letters and digits, in words joined by single hyphens, such as write-jira-ticket.';
 
-/**
- * The `name` of a SKILL.md's front matter, as written, for the page to show before the upload:
- * the server reads the YAML and decides. Null without front matter or a name.
- */
-export function frontMatterName(text: string): string | null {
-  const lines = text.split(/\r?\n/);
-  if (lines[0]?.trim() !== '---') return null;
-  for (const line of lines.slice(1)) {
-    if (line.trim() === '---') return null;
-    const match = /^name:\s*(.*?)\s*$/.exec(line);
-    if (match) {
-      const name = match[1].replace(/^(["'])(.*)\1$/, '$2').trim();
-      return name || null;
-    }
-  }
-  return null;
-}
-
 /** What a new skill or version is uploaded from: a SKILL.md written here, or a zip. */
 export type SkillSource = 'write' | 'zip';
 
@@ -54,26 +37,54 @@ export function emptyUpload(skillMd = SKILL_MD_TEMPLATE): SkillUploadDraft {
   return { source: 'write', skillMd, file: null, note: '' };
 }
 
-/** What is wrong with the draft before it is sent, or null; the server checks everything again. */
-export function uploadDraftProblem(draft: SkillUploadDraft): string | null {
-  if (draft.note.length > SKILL_NOTE_MAX_CHARS) return 'The note has at most 500 characters.';
+/** What is wrong with a draft, and the field that says it. */
+export interface UploadProblem {
+  readonly field: 'name' | 'description' | 'body' | 'skillMd' | 'file' | 'note';
+  readonly message: string;
+}
+
+/**
+ * What is wrong with the draft before it is sent, or null; the server checks everything again. A
+ * new version keeps `keeps`, the skill's name.
+ */
+export function uploadDraftProblem(
+  draft: SkillUploadDraft,
+  keeps: string | null = null,
+): UploadProblem | null {
+  if (draft.note.length > SKILL_NOTE_MAX_CHARS) {
+    return { field: 'note', message: 'At most 500 characters.' };
+  }
   if (draft.source === 'zip') {
-    if (!draft.file) return 'Choose the zip of the skill’s folder.';
-    if (draft.file.size > SKILL_UPLOAD_MAX_BYTES) {
-      return 'The zip may be at most 5 MiB.';
-    }
-    return null;
+    if (!draft.file) return { field: 'file', message: 'Choose the zip of the skill’s folder.' };
+    return draft.file.size > SKILL_UPLOAD_MAX_BYTES
+      ? { field: 'file', message: 'The zip may be at most 5 MiB.' }
+      : null;
   }
   const text = draft.skillMd;
-  if (!text.trim()) return 'Write the SKILL.md: its front matter with a name and a description.';
-  if (text.length > SKILL_MD_MAX_CHARS)
-    return 'A SKILL.md written here has at most 100,000 characters.';
-  const name = frontMatterName(text);
-  if (name !== null && (name.length > 64 || !SKILL_NAME_PATTERN.test(name))) {
-    return NAME_RULE;
+  if (!text.trim()) {
+    return {
+      field: 'skillMd',
+      message: 'Write the SKILL.md: its front matter with a name and a description.',
+    };
   }
-  return null;
+  if (text.length > SKILL_MD_MAX_CHARS) {
+    return { field: 'skillMd', message: 'A SKILL.md written here has at most 100,000 characters.' };
+  }
+  // What only the server can read, it checks.
+  const read = readSkillText(text);
+  if (!read) return null;
+  if (keeps && read.name !== keeps) return { field: 'name', message: keepsNameText(keeps) };
+  if (read.name.length > 64 || !SKILL_NAME_PATTERN.test(read.name)) {
+    return { field: 'name', message: NAME_RULE };
+  }
+  if (!read.description.trim()) {
+    return { field: 'description', message: 'Say when an agent should read it.' };
+  }
+  return read.body.trim() ? null : { field: 'body', message: 'Write what it should do.' };
 }
+
+const keepsNameText = (name: string) =>
+  `A new version keeps the skill’s name: write name: ${name} in the front matter of SKILL.md.`;
 
 /** The draft as `createSkill` and `addSkillVersion` take it: exactly one of `file` and `skillMd`. */
 export function uploadBody(draft: SkillUploadDraft): SkillUpload {
@@ -107,6 +118,8 @@ const LIMITS: Record<string, string> = {
 
 /** A refused upload, in the page's words. */
 export interface UploadFailure {
+  /** What happened, before what to do about it. */
+  readonly heading?: string;
   readonly message: string;
   /** The file the problem names (`details.path`), shown in mono. */
   readonly path: string | null;
@@ -148,16 +161,15 @@ export function uploadFailure(error: unknown, name: string | null = null): Uploa
       };
     case 'SKILL_NAME_CHANGED':
       return {
-        message: name
-          ? `A new version keeps the skill’s name: write name: ${name} in the front matter of SKILL.md.`
-          : problemMessage(error),
+        message: name ? keepsNameText(name) : problemMessage(error),
         path: null,
         matches: [],
       };
     case 'SKILL_CONTAINS_CREDENTIAL':
       return {
+        heading: 'It contains a credential. Nothing was stored.',
         message:
-          'The skill contains a credential, so nothing was stored. Remove it and upload again: a skill never needs one, since its agent acts with the accounts of whoever uses it.',
+          'Take it out and save again. A skill never needs one: its agent acts with the accounts of whoever uses it.',
         path,
         matches: scanMatches(error),
       };
@@ -169,18 +181,24 @@ export function uploadFailure(error: unknown, name: string | null = null): Uploa
   return { message: problemMessage(error), path: null, matches: [] };
 }
 
-// --- Words --------------------------------------------------------------------------------------
-
-/** "Owned by Bob Svoboda", or the admins' once its owner left. */
-export function ownerText(ownerName: string | null | undefined): string {
-  return ownerName ? `owned by ${ownerName}` : 'owned by the company’s admins';
+/** What the scan found, as a line: "A GitHub token", "The secret JIRA_TOKEN of the company’s vault". */
+export function matchText(match: UploadFailure['matches'][number]): string {
+  if (match.kind === 'VAULT_SECRET') return `The secret ${match.name} of the company’s vault`;
+  return match.kind === 'FORMAT'
+    ? `${/^[AEIO]/i.test(match.name) ? 'An' : 'A'} ${match.name}`
+    : match.name;
 }
 
-/**
- * Whom a skill is shared with, in one line: the groups by name (as far as they are known), then
- * the people.
- */
-export function skillSharingText(
+// --- Words --------------------------------------------------------------------------------------
+
+/** Whose it is, after its version: "yours", "owned by Bob Svoboda". */
+export function ownerText(ownerName: string | null | undefined, mine: boolean): string {
+  if (mine) return 'yours';
+  return `owned by ${ownerName ?? 'the company’s admins'}`;
+}
+
+/** Whom a skill is shared with, in one line: the groups by name (as far as they are known), then the people. */
+export function sharedWithText(
   groupNames: readonly string[],
   groupCount: number,
   peopleNames: readonly string[],
@@ -192,13 +210,13 @@ export function skillSharingText(
   else parts.push(plural(groupCount, 'group'));
   if (peopleNames.length === peopleCount) parts.push(...peopleNames);
   else if (peopleCount > 0) parts.push(plural(peopleCount, 'person', 'people'));
-  return `Shared with ${joinWords(parts)}`;
+  return joinWords(parts);
 }
 
-/** "Used by 3 agents", for whoever edits the skill (`agentCount`). */
-export function usedByText(agentCount: number | null | undefined): string | null {
-  if (agentCount === null || agentCount === undefined) return null;
-  return agentCount === 0 ? 'Used by no agent' : `Used by ${plural(agentCount, 'agent')}`;
+/** "3 agents", for whoever edits the skill (`agentCount`); nothing for anyone else. */
+export function usedByText(agentCount: number | null | undefined): string {
+  if (agentCount === null || agentCount === undefined) return '';
+  return agentCount === 0 ? 'No agent yet' : plural(agentCount, 'agent');
 }
 
 // --- Links --------------------------------------------------------------------------------------

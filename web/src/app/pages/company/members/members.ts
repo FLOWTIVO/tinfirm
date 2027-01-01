@@ -153,12 +153,14 @@ import {
                   <a
                     app-row
                     [heading]="m.displayName"
-                    [after]="m.userId === myId() ? '(you)' : ''"
                     [off]="m.suspended"
                     [selected]="beside() && at.openId() === m.userId"
                     [routerLink]="['/c', current.id(), 'members', m.userId]"
                   >
                     <app-tile rowLead [person]="m.displayName" [off]="m.suspended" />
+                    @if (m.userId === myId()) {
+                      <ng-container rowTag>(you)</ng-container>
+                    }
                     <span rowOver class="hidden @2xl:inline">{{ m.email }}</span>
                     <span rowNote class="@2xl:hidden" data-testid="member-words">
                       {{ roles[m.role] }}

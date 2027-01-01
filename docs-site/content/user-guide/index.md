@@ -23,7 +23,7 @@ Owners and Admins also see **Company**, with **Systems**, **Models and spend**, 
 
 On a phone, a bar at the bottom replaces the menu: **Inbox**, **Conversations**, a new conversation, **Agents** and **More**. **More** holds your own pages, every other place with what is in it, and the company.
 
-The **Setup assistant** is an agent that comes with Tinfirm and helps you set it up: it drafts agents, triggers, account connections and changes, reviews how an agent's run went, and you apply its drafts. Start it with **Setup assistant** on the **Agents** page ([The Setup assistant](setup-assistant.md)).
+The **Setup assistant** is an agent that comes with Tinfirm and helps you set it up: it drafts agents, triggers, account connections and changes, reviews how an agent's run went, and you apply its drafts. Start it with **New agent** and **Describe it** on **Agents** ([The Setup assistant](setup-assistant.md)).
 
 If you are a member of more than one company, each has its own inbox, conversations and accounts. Choose another one with the company's name at the top of the menu, on a phone at the end of **More**.
 

@@ -66,7 +66,7 @@ You can pay for your own conversations with a Claude or ChatGPT subscription, or
 
 1. Register a runner host of your own and add the subscription on it: [Connect your accounts](accounts.md#your-runner-hosts).
 2. Once the host reports it, the subscription shows under **Your subscriptions** on the **Budget** tab, with its host, its runtimes and its state.
-3. In your **My settings** for an agent, pick the subscription as the payer.
+3. On the agent's page, open **My settings**, then **Who pays and runtime**, and pick the subscription.
 
 What changes:
 

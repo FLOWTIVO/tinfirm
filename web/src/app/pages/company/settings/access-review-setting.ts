@@ -128,8 +128,7 @@ const INTERVALS = [30, 60, 90, 180, 365];
                   >
                     <a
                       class="text-primary truncate text-sm font-semibold underline underline-offset-4"
-                      [routerLink]="['/c', companyId(), 'agents', item.agentId]"
-                      fragment="access-review"
+                      [routerLink]="['/c', companyId(), 'agents', item.agentId, 'access']"
                       >{{ item.agentName }}</a
                     >
                     <span class="text-muted-foreground text-xs sm:text-right">
