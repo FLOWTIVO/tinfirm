@@ -1,202 +1,194 @@
-import { ChangeDetectionStrategy, Component, inject, resource, signal } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideKeyRound, lucidePlus, lucideRefreshCw, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  linkedSignal,
+  signal,
+} from '@angular/core';
+import { provideIcons } from '@ng-icons/core';
+import { lucideKeyRound } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
-import { listOwnTokens, renewOwnToken, revokeOwnToken } from '../../api/generated/functions';
-import type { Membership, PersonalAccessToken } from '../../api/generated/models';
+import { renewOwnToken, revokeOwnToken } from '../../api/generated/functions';
+import type { PersonalAccessToken } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
 import { Notify } from '../../core/notify';
 import { Session } from '../../core/session';
 import { Confirmation, ConfirmDialog } from '../../shared/confirm-dialog';
+import { ErrorAlert } from '../../shared/error-alert';
 import { ErrorState } from '../../shared/error-state';
+import { ListSkeleton } from '../../shared/list-skeleton';
+import { PANEL } from '../../shared/place/panel';
+import { Fact, ROWS } from '../../shared/place/rows';
 import { Time } from '../../shared/time';
-import { CreateTokenDialog, SCOPE_LABELS } from './create-token-dialog';
-
-/** Whether a token's expiry has passed. */
-export function isExpired(token: PersonalAccessToken, now: Date = new Date()): boolean {
-  return !!token.expiresAt && new Date(token.expiresAt).getTime() <= now.getTime();
-}
-
-/**
- * The companies a token reaches, in words: all of the user's for a token without a list, else the
- * names of those the user is still a member of (a company they left revoked the token).
- */
-export function tokenCompanies(
-  token: Pick<PersonalAccessToken, 'companyIds'>,
-  memberships: readonly Membership[],
-): string {
-  if (!token.companyIds) return 'All your companies';
-  const names = memberships
-    .filter((m) => token.companyIds!.includes(m.companyId))
-    .map((m) => m.companyName);
-  return names.length ? names.join(', ') : 'No company of yours';
-}
+import {
+  ActsAsYou,
+  isExpired,
+  SCOPE_VERBS,
+  SCOPE_WORDS,
+  tokenCompanies,
+  tokenEnd,
+} from './acts-as-you';
+import { CreateTokenPanel } from './create-token-panel';
 
 /**
- * The "Personal access tokens" section of /me: list, create (shown once), renew and revoke. Each
- * token says when it expires (90 days after its creation or its last renewal, the security review
- * of 2026-10-27, D9) and which companies it reaches; Renew gives it another 90 days from now, and
- * an expired token is not renewed (`409 TOKEN_EXPIRED`): it says to create a new one.
+ * The reader's access tokens: each opens with what it may do, where, until when and when it was
+ * used last; it is renewed for another 90 days from now (the security review of 2026-10-27, D9) or
+ * revoked there. An expired one is not renewed (`409 TOKEN_EXPIRED`): it says to make a new one. The
+ * page it stands on has the button for a new one (`create`), which is shown once.
  */
 @Component({
   selector: 'app-personal-tokens',
   imports: [
     ConfirmDialog,
-    NgIcon,
-    HlmBadge,
-    HlmButton,
-    HlmCardImports,
-    HlmSkeleton,
-    HlmSpinner,
+    CreateTokenPanel,
+    ErrorAlert,
     ErrorState,
+    Fact,
+    HlmButton,
+    HlmSpinner,
+    ListSkeleton,
+    PANEL,
+    ROWS,
     Time,
-    CreateTokenDialog,
   ],
-  providers: [provideIcons({ lucideKeyRound, lucidePlus, lucideRefreshCw, lucideTrash2 })],
+  providers: [provideIcons({ lucideKeyRound })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   template: `
-    <section hlmCard aria-labelledby="tokens-title">
-      <div
-        hlmCardHeader
-        class="flex flex-wrap items-start justify-between gap-3 [&>button]:-my-[5px]"
-      >
-        <div class="flex min-w-0 flex-col gap-1.5">
-          <h2 hlmCardTitle id="tokens-title">Personal access tokens</h2>
-          <p hlmCardDescription>
-            For scripts, CI and AI clients on a company's MCP endpoint. A token acts as you; the
-            rest of Tinfirm still needs you signed in here.
-          </p>
-        </div>
-        <button hlmBtn size="sm" variant="outline" type="button" (click)="createOpen.set(true)">
-          <ng-icon name="lucidePlus" aria-hidden="true" />
-          New token
-        </button>
-      </div>
-      <div hlmCardContent>
-        @if (tokens.isLoading() && !tokens.hasValue()) {
-          <div class="flex flex-col gap-3" aria-busy="true">
-            <span class="sr-only" role="status">Loading…</span>
-            <hlm-skeleton class="h-4 w-1/2" />
-            <hlm-skeleton class="h-4 w-1/3" />
-          </div>
-        } @else if (tokens.error()) {
-          <app-error-state
-            [error]="tokens.error()"
-            heading="Couldn't load your tokens"
-            (retry)="tokens.reload()"
-          />
-        } @else if (items().length === 0) {
-          <p class="text-muted-foreground text-sm" data-testid="no-tokens">
-            You have no tokens. Create one for a script or an AI client.
-          </p>
-        } @else {
-          <ul class="-mx-2 flex flex-col" aria-label="Your tokens">
-            @for (token of items(); track token.id) {
-              @let expired = expiredToken(token);
-              <li
-                class="flex items-center gap-3 rounded-md px-2 py-2"
-                [class.opacity-70]="expired"
+    @if (tokens.error()) {
+      <app-error-state
+        class="block max-md:p-4"
+        heading="Couldn’t load your tokens"
+        [error]="tokens.error()"
+        (retry)="tokens.reload()"
+      />
+    } @else if (tokens.hasValue()) {
+      <app-sheet>
+        <ul class="divide-y" aria-label="Your tokens">
+          @for (token of items(); track token.id) {
+            @let end = endOf(token);
+            <li>
+              <button
+                app-setting
+                type="button"
+                aria-haspopup="dialog"
+                [name]="token.name"
+                [opens]="false"
                 [attr.data-testid]="'token-' + token.id"
+                (click)="show(token)"
               >
-                <ng-icon
-                  name="lucideKeyRound"
-                  class="text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p class="flex flex-wrap items-center gap-2 text-sm">
-                    <span class="truncate font-medium">{{ token.name }}</span>
-                    <span hlmBadge variant="outline" data-testid="token-scope">{{
-                      scopeLabels[token.scope]
-                    }}</span>
-                    @if (expired) {
-                      <span hlmBadge variant="destructive">Expired</span>
-                    }
-                  </p>
-                  <p class="text-muted-foreground text-xs" data-testid="token-meta">
-                    Created <app-time [value]="token.createdAt" />
-                    ·
-                    @if (token.expiresAt; as expiresAt) {
-                      {{ expired ? 'expired' : 'expires' }} <app-time [value]="expiresAt" />
-                    } @else {
-                      never expires
-                    }
-                    ·
-                    @if (token.lastUsedAt; as lastUsedAt) {
-                      last used <app-time [value]="lastUsedAt" />
-                    } @else {
-                      never used
-                    }
-                  </p>
-                  <p class="text-muted-foreground text-xs" data-testid="token-companies">
-                    Reaches: {{ companiesOf(token) }}
-                  </p>
-                  @if (expired) {
-                    <p class="text-muted-foreground text-xs" data-testid="token-expired-note">
-                      An expired token is not renewed: create a new one, and revoke this one.
-                    </p>
+                <app-tile settingLead icon="lucideKeyRound" />
+                <span settingValue data-testid="token-meta">
+                  @if (end.tone) {
+                    <app-state [tone]="end.tone">{{ end.text }}</app-state>
+                  } @else {
+                    {{ end.text }}
                   }
-                  @if (renewError()?.id === token.id) {
-                    <p class="text-destructive text-xs" role="alert" data-testid="renew-error">
-                      {{ renewError()!.message }}
-                    </p>
+                  · {{ verbs[token.scope] }} ·
+                  @if (token.lastUsedAt; as at) {
+                    used <app-time [value]="at" />
+                  } @else {
+                    never used
                   }
-                </div>
-                @if (!expired && token.expiresAt) {
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    data-testid="renew-token"
-                    [attr.aria-label]="'Renew ' + token.name + ' for 90 days'"
-                    [title]="'Renew ' + token.name + ' for 90 days from now'"
-                    [disabled]="renewing() === token.id"
-                    (click)="renew(token)"
-                  >
-                    @if (renewing() === token.id) {
-                      <hlm-spinner aria-hidden="true" />
-                    } @else {
-                      <ng-icon name="lucideRefreshCw" aria-hidden="true" />
-                    }
-                    Renew
-                  </button>
-                }
-                <button
-                  hlmBtn
-                  variant="ghost"
-                  size="icon-sm"
-                  type="button"
-                  [attr.aria-label]="'Revoke ' + token.name"
-                  [title]="'Revoke ' + token.name"
-                  (click)="revoking.ask(token)"
-                >
-                  <ng-icon name="lucideTrash2" aria-hidden="true" />
-                </button>
-              </li>
+                </span>
+              </button>
+            </li>
+          } @empty {
+            <li class="text-muted-foreground px-4 py-3 text-sm text-pretty" data-testid="no-tokens">
+              None yet. Create one for a script, or for an AI client on a company’s MCP endpoint.
+            </li>
+          }
+        </ul>
+      </app-sheet>
+    } @else {
+      <app-list-skeleton [rows]="2" />
+    }
+
+    <app-create-token-panel [(open)]="creating" (tokenCreated)="onCreated($event)" />
+
+    <app-panel
+      testId="token-panel"
+      [heading]="shown()?.name ?? ''"
+      [open]="showing()"
+      (closed)="showing.set(false)"
+    >
+      @if (shown(); as token) {
+        <dl>
+          <div app-fact name="May">{{ words[token.scope] }}</div>
+          <div app-fact name="In">
+            <span data-testid="token-companies">{{ companiesOf(token) }}</span>
+          </div>
+          <div app-fact name="Ends">
+            @if (token.expiresAt; as at) {
+              <app-time mode="day" [value]="at" />, <app-time [value]="at" />
+            } @else {
+              Never
             }
-          </ul>
+          </div>
+          <div app-fact name="Last used">
+            @if (token.lastUsedAt; as at) {
+              <app-time [value]="at" />
+            } @else {
+              Never
+            }
+          </div>
+          <div app-fact name="Created"><app-time mode="day" [value]="token.createdAt" /></div>
+        </dl>
+        <p
+          class="text-muted-foreground pt-3 text-[0.8125rem] leading-[1.1875rem] text-pretty"
+          data-testid="token-note"
+        >
+          @if (expired()) {
+            An expired token is not renewed: create a new one, and revoke this one.
+          } @else if (token.expiresAt) {
+            Renewing gives it 90 days from now. The token stays the same.
+          }
+        </p>
+        <app-error-alert class="mt-3 block" testId="renew-error" [message]="renewError()" />
+      }
+      <div panelFoot class="contents">
+        <button
+          hlmBtn
+          variant="ghost"
+          type="button"
+          class="text-destructive md:me-auto"
+          data-testid="revoke-token"
+          (click)="revoking.ask(shown()!)"
+        >
+          Revoke
+        </button>
+        @if (renews()) {
+          <button
+            hlmBtn
+            type="button"
+            class="max-md:flex-1"
+            data-testid="renew-token"
+            [disabled]="renewing()"
+            (click)="renew()"
+          >
+            @if (renewing()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Renew
+          </button>
         }
       </div>
-    </section>
-
-    <app-create-token-dialog [(open)]="createOpen" (tokenCreated)="onCreated($event)" />
+    </app-panel>
 
     <app-confirm-dialog
-      [open]="revoking.open()"
       heading="Revoke {{ revoking.subject()?.name }}?"
-      confirmLabel="Revoke token"
+      confirmLabel="Revoke"
+      confirmTestId="confirm-revoke-token"
+      [open]="revoking.open()"
       [busy]="revoking.busy()"
       [error]="revoking.error()"
       (confirm)="confirmRevoke()"
       (closed)="revoking.close()"
     >
-      Scripts and clients that use it stop working at once. You can't undo this.
+      Scripts and clients that use it stop working at once. You can’t undo this.
     </app-confirm-dialog>
   `,
 })
@@ -205,57 +197,75 @@ export class PersonalTokens {
   private readonly notify = inject(Notify);
   private readonly session = inject(Session);
 
-  protected readonly scopeLabels = SCOPE_LABELS;
+  protected readonly tokens = inject(ActsAsYou).tokens;
+  protected readonly items = computed<readonly PersonalAccessToken[]>(() =>
+    this.tokens.hasValue() ? this.tokens.value() : [],
+  );
+  protected readonly verbs = SCOPE_VERBS;
+  protected readonly words = SCOPE_WORDS;
 
-  protected readonly tokens = resource({
-    loader: () => this.api.invoke(listOwnTokens, {}),
-  });
-
-  protected items(): readonly PersonalAccessToken[] {
-    return this.tokens.hasValue() ? this.tokens.value() : [];
-  }
-
-  protected expiredToken(token: PersonalAccessToken): boolean {
-    return isExpired(token);
+  protected endOf(token: PersonalAccessToken) {
+    return tokenEnd(token);
   }
 
   protected companiesOf(token: PersonalAccessToken): string {
     return tokenCompanies(token, this.session.memberships());
   }
 
-  protected readonly createOpen = signal(false);
+  // --- A new one ------------------------------------------------------------------------------
 
-  // --- Renew ----------------------------------------------------------------------------------
+  protected readonly creating = signal(false);
 
-  protected readonly renewing = signal<string | null>(null);
-  protected readonly renewError = signal<{ id: string; message: string } | null>(null);
-
-  /** Another 90 days from now (`renewOwnToken`); an expired one is refused (`TOKEN_EXPIRED`). */
-  protected async renew(token: PersonalAccessToken): Promise<void> {
-    if (this.renewing()) return;
-    this.renewing.set(token.id);
-    this.renewError.set(null);
-    try {
-      const renewed = await this.api.invoke(renewOwnToken, { tokenId: token.id });
-      this.tokens.update((list) => (list ?? []).map((t) => (t.id === renewed.id ? renewed : t)));
-      this.notify.success(`${token.name} renewed`, 'It works for another 90 days.');
-    } catch (error) {
-      this.renewError.set({
-        id: token.id,
-        message: problemMessage(error, {
-          'status:404': 'This token no longer exists. Reload the page.',
-        }),
-      });
-    } finally {
-      this.renewing.set(null);
-    }
+  create(): void {
+    this.creating.set(true);
   }
 
   protected onCreated(token: PersonalAccessToken): void {
     this.tokens.update((list) => [token, ...(list ?? []).filter((t) => t.id !== token.id)]);
   }
 
-  // --- Revoke ---------------------------------------------------------------------------------
+  // --- One of them ----------------------------------------------------------------------------
+
+  protected readonly showing = signal(false);
+  /** Kept once the panel closes, for its words while it fades. */
+  protected readonly shown = signal<PersonalAccessToken | null>(null);
+  protected readonly expired = computed(() => {
+    const token = this.shown();
+    return !!token && isExpired(token);
+  });
+  protected readonly renews = computed(() => !!this.shown()?.expiresAt && !this.expired());
+  protected readonly renewing = signal(false);
+  protected readonly renewError = linkedSignal<boolean, string | null>({
+    source: this.showing,
+    computation: () => null,
+  });
+
+  protected show(token: PersonalAccessToken): void {
+    this.shown.set(token);
+    this.showing.set(true);
+  }
+
+  /** Another 90 days from now (`renewOwnToken`); an expired one is refused (`TOKEN_EXPIRED`). */
+  protected async renew(): Promise<void> {
+    const token = this.shown();
+    if (!token || this.renewing()) return;
+    this.renewing.set(true);
+    this.renewError.set(null);
+    try {
+      const renewed = await this.api.invoke(renewOwnToken, { tokenId: token.id });
+      this.tokens.update((list) => (list ?? []).map((t) => (t.id === renewed.id ? renewed : t)));
+      this.showing.set(false);
+      this.notify.success(`${token.name} renewed`, 'It works for another 90 days.');
+    } catch (error) {
+      this.renewError.set(
+        problemMessage(error, {
+          'status:404': 'This token no longer exists. Reload the page.',
+        }),
+      );
+    } finally {
+      this.renewing.set(false);
+    }
+  }
 
   protected readonly revoking = new Confirmation<PersonalAccessToken>();
 
@@ -266,6 +276,7 @@ export class PersonalTokens {
     );
     if (!token) return;
     this.tokens.update((list) => (list ?? []).filter((t) => t.id !== token.id));
+    this.showing.set(false);
     this.notify.success(`${token.name} revoked`, 'It no longer works.');
   }
 }

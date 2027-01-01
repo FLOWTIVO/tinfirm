@@ -1,134 +1,98 @@
-import { ChangeDetectionStrategy, Component, inject, resource } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideAppWindow, lucideUnplug } from '@ng-icons/lucide';
-import { HlmBadge } from '@spartan-ng/helm/badge';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { provideIcons } from '@ng-icons/core';
+import { lucideAppWindow } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../api/generated/api';
-import { listOAuthGrants, revokeOAuthGrant } from '../../api/generated/functions';
-import type { OAuthGrant, OAuthScopeName } from '../../api/generated/models';
+import { revokeOAuthGrant } from '../../api/generated/functions';
+import type { OAuthGrant } from '../../api/generated/models';
 import { Notify } from '../../core/notify';
+import { Session } from '../../core/session';
 import { Confirmation, ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
+import { ListSkeleton } from '../../shared/list-skeleton';
+import { ROWS } from '../../shared/place/rows';
 import { Time } from '../../shared/time';
-
-export const OAUTH_SCOPE_LABELS: Record<OAuthScopeName, string> = {
-  'tinfirm:read': 'Read',
-  'tinfirm:write': 'Write',
-  'tinfirm:decide': 'Decide',
-};
-
-/** What a grant allows, as one label: its highest scope (each includes the lower ones). */
-export function grantLevel(grant: OAuthGrant): string {
-  const order: OAuthScopeName[] = ['tinfirm:decide', 'tinfirm:write', 'tinfirm:read'];
-  const highest = order.find((scope) => grant.scopes.includes(scope));
-  return highest ? OAUTH_SCOPE_LABELS[highest] : 'None';
-}
+import { ActsAsYou, grantWords } from './acts-as-you';
 
 /**
- * "Connected apps" on /me (ADR-0045): the apps the person authorized through Tinfirm's OAuth
- * authorization server, one per app and company, each with what it may do; disconnecting one stops
- * its tokens at once.
+ * The AI apps the reader signed in to Tinfirm (ADR-0045), one per app and company, each with what
+ * it may do; disconnecting one stops its tokens at once.
  */
 @Component({
   selector: 'app-connected-apps',
-  imports: [
-    ConfirmDialog,
-    NgIcon,
-    HlmBadge,
-    HlmButton,
-    HlmCardImports,
-    HlmSkeleton,
-    ErrorState,
-    Time,
-  ],
-  providers: [provideIcons({ lucideAppWindow, lucideUnplug })],
+  imports: [ConfirmDialog, ErrorState, HlmButton, ListSkeleton, ROWS, Time],
+  providers: [provideIcons({ lucideAppWindow })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   template: `
-    <section hlmCard aria-labelledby="apps-title">
-      <div hlmCardHeader>
-        <h2 hlmCardTitle id="apps-title">Connected apps</h2>
-        <p hlmCardDescription>
-          AI clients you signed in to Tinfirm, such as Claude Code. Each acts as you in one company,
-          with what you allowed.
-        </p>
-      </div>
-      <div hlmCardContent>
-        @if (grants.isLoading() && !grants.hasValue()) {
-          <div class="flex flex-col gap-3" aria-busy="true">
-            <span class="sr-only" role="status">Loading…</span>
-            <hlm-skeleton class="h-4 w-1/2" />
-            <hlm-skeleton class="h-4 w-1/3" />
-          </div>
-        } @else if (grants.error()) {
-          <app-error-state
-            [error]="grants.error()"
-            heading="Couldn't load your connected apps"
-            (retry)="grants.reload()"
-          />
-        } @else if (items().length === 0) {
-          <p class="text-muted-foreground text-sm" data-testid="no-apps">
-            No app is connected. An MCP client asks you here the first time it connects.
-          </p>
-        } @else {
-          <ul class="-mx-2 flex flex-col" aria-label="Your connected apps">
-            @for (grant of items(); track grant.id) {
-              <li
-                class="flex items-center gap-3 rounded-md px-2 py-2"
+    @if (grants.error()) {
+      <app-error-state
+        class="block max-md:p-4"
+        heading="Couldn’t load your connected apps"
+        [error]="grants.error()"
+        (retry)="grants.reload()"
+      />
+    } @else if (grants.hasValue()) {
+      <app-sheet>
+        <app-row-group
+          label="Your connected apps"
+          [heading]="heading()"
+          [count]="items().length || undefined"
+        >
+          @for (grant of items(); track grant.id) {
+            <li>
+              <div
+                app-setting
+                wrap
+                [name]="grant.client.name"
+                [opens]="false"
                 [attr.data-testid]="'grant-' + grant.id"
               >
-                <ng-icon
-                  name="lucideAppWindow"
-                  class="text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-                <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <p class="flex flex-wrap items-center gap-2 text-sm">
-                    <span class="truncate font-medium">{{ grant.client.name }}</span>
-                    @if (grant.client.domain; as domain) {
-                      <span class="text-muted-foreground font-mono text-xs">{{ domain }}</span>
-                    }
-                    <span hlmBadge variant="outline" data-testid="grant-level">{{
-                      level(grant)
-                    }}</span>
-                  </p>
-                  <p class="text-muted-foreground text-xs" data-testid="grant-meta">
-                    In {{ grant.companyName }} · allowed <app-time [value]="grant.grantedAt" />
-                    ·
-                    @if (grant.lastUsedAt; as lastUsedAt) {
-                      last used <app-time [value]="lastUsedAt" />
-                    } @else {
-                      never used
-                    }
-                  </p>
-                </div>
+                <app-tile settingLead icon="lucideAppWindow" />
+                <span settingValue data-testid="grant-meta">
+                  {{ words(grant) }}{{ several() ? ' in ' + grant.companyName : '' }} ·
+                  @if (grant.lastUsedAt; as at) {
+                    used <app-time [value]="at" />
+                  } @else {
+                    never used
+                  }
+                  · since <app-time mode="short" [value]="grant.grantedAt" />
+                  {{ grant.client.domain ? '· ' + grant.client.domain : '' }}
+                </span>
                 <button
+                  settingEnd
                   hlmBtn
-                  variant="ghost"
-                  size="icon-sm"
+                  variant="outline"
+                  size="sm"
                   type="button"
+                  class="max-md:h-10"
                   [attr.aria-label]="
                     'Disconnect ' + grant.client.name + ' from ' + grant.companyName
                   "
-                  [title]="'Disconnect ' + grant.client.name"
                   (click)="revoking.ask(grant)"
                 >
-                  <ng-icon name="lucideUnplug" aria-hidden="true" />
+                  Disconnect
                 </button>
-              </li>
-            }
-          </ul>
-        }
-      </div>
-    </section>
+              </div>
+            </li>
+          } @empty {
+            <li class="text-muted-foreground px-4 py-3 text-sm text-pretty" data-testid="no-apps">
+              None yet. An AI client, such as Claude Code, asks you here the first time it connects.
+            </li>
+          }
+        </app-row-group>
+      </app-sheet>
+    } @else {
+      <app-list-skeleton [rows]="2" />
+    }
 
     <app-confirm-dialog
-      [open]="revoking.open()"
       heading="Disconnect {{ revoking.subject()?.client?.name }} from {{
         revoking.subject()?.companyName
       }}?"
       confirmLabel="Disconnect"
+      confirmTestId="confirm-disconnect-app"
+      [open]="revoking.open()"
       [busy]="revoking.busy()"
       [error]="revoking.error()"
       (confirm)="confirmRevoke()"
@@ -141,19 +105,18 @@ export function grantLevel(grant: OAuthGrant): string {
 export class ConnectedApps {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
+  private readonly session = inject(Session);
 
-  protected readonly grants = resource({
-    loader: () => this.api.invoke(listOAuthGrants, {}),
-  });
+  /** The heading of the rows, where the page has none for them. */
+  readonly heading = input('');
 
-  protected items(): readonly OAuthGrant[] {
-    return this.grants.hasValue() ? this.grants.value() : [];
-  }
-
-  protected level(grant: OAuthGrant): string {
-    return grantLevel(grant);
-  }
-
+  protected readonly grants = inject(ActsAsYou).grants;
+  protected readonly items = computed<readonly OAuthGrant[]>(() =>
+    this.grants.hasValue() ? this.grants.value() : [],
+  );
+  protected readonly words = grantWords;
+  /** In one company, an app says no name of it. */
+  protected readonly several = computed(() => this.session.memberships().length > 1);
   protected readonly revoking = new Confirmation<OAuthGrant>();
 
   protected async confirmRevoke(): Promise<void> {

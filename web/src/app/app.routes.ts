@@ -495,7 +495,21 @@ export const routes: Routes = [
       {
         path: 'me',
         title: 'Profile',
+        data: { screen: 'list' },
         loadComponent: () => import('./pages/me/profile').then((m) => m.Profile),
+      },
+      // What a phone opens from the profile; a computer shows both beside it.
+      {
+        path: 'me/tokens',
+        title: 'Access tokens',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/me/tokens-page').then((m) => m.TokensPage),
+      },
+      {
+        path: 'me/apps',
+        title: 'Connected apps',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/me/apps-page').then((m) => m.AppsPage),
       },
       {
         path: 'admin',

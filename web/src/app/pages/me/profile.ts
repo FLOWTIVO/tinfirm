@@ -1,272 +1,338 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import {
-  form,
-  FormField,
-  maxLength,
-  minLength,
-  required,
-  submit,
-  validate,
-} from '@angular/forms/signals';
-import { RouterLink } from '@angular/router';
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  inject,
+  resource,
+  signal,
+} from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideShieldCheck } from '@ng-icons/lucide';
+import {
+  lucideAppWindow,
+  lucideBuilding2,
+  lucideFingerprint,
+  lucideKeyRound,
+  lucideLogOut,
+  lucidePlus,
+  lucideRectangleEllipsis,
+  lucideSunMoon,
+} from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
-import { changeOwnPassword } from '../../api/generated/functions';
-import { mapSubmissionError } from '../../api/problem';
+import { getSystemInfo } from '../../api/generated/functions';
+import { mediaQuery, WIDE_SCREEN } from '../../core/media-query';
 import { Notify } from '../../core/notify';
+import { ROLE_LABELS } from '../../core/permissions';
 import { Session } from '../../core/session';
-import { ErrorAlert } from '../../shared/error-alert';
-import { firstError, initials } from '../../shared/forms';
-import { PageHeader } from '../../shared/page-header';
+import { type Theme, ThemeService } from '../../core/theme';
+import { CopyButton } from '../../shared/copy-button';
+import { PlacePage } from '../../shared/place/place-page';
+import { ROWS } from '../../shared/place/rows';
 import { RoleBadge } from '../../shared/role-badge';
+import { Segmented, type SegmentedOption } from '../../shared/segmented';
+import { UnfoldRow } from '../../shared/unfold-row';
+import { ActsAsYou, appsStanding, tokensStanding } from './acts-as-you';
 import { ConnectedApps } from './connected-apps';
 import { GmailLinks } from './gmail-links';
+import { PasswordPanel } from './password-panel';
 import { PersonalTokens } from './personal-tokens';
-import { ThisDevice } from './this-device';
 
-const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword: '' };
+const THEMES: readonly SegmentedOption[] = [
+  { value: 'light', label: 'Light' },
+  { value: 'dark', label: 'Dark' },
+  { value: 'device', label: 'Device' },
+];
 
+/**
+ * You › Profile: who the reader is here (their name, companies, password and user ID), what holds
+ * for this browser alone (its theme and its session), and the version that runs. What acts as them,
+ * their access tokens and the apps they connected, stands beside it on a wide screen, and behind a
+ * row each elsewhere.
+ */
 @Component({
   selector: 'app-profile',
   imports: [
-    FormField,
-    RouterLink,
-    NgIcon,
+    ConnectedApps,
+    CopyButton,
+    GmailLinks,
     HlmBadge,
     HlmButton,
-    HlmCardImports,
-    HlmFieldImports,
-    HlmInput,
-    HlmSpinner,
-    ErrorAlert,
-    PageHeader,
-    ConnectedApps,
-    GmailLinks,
+    NgIcon,
+    PasswordPanel,
     PersonalTokens,
+    PlacePage,
+    ROWS,
     RoleBadge,
-    ThisDevice,
+    RouterLink,
+    Segmented,
+    UnfoldRow,
   ],
-  providers: [provideIcons({ lucideChevronRight, lucideShieldCheck })],
+  providers: [
+    ActsAsYou,
+    provideIcons({
+      lucideAppWindow,
+      lucideBuilding2,
+      lucideFingerprint,
+      lucideKeyRound,
+      lucideLogOut,
+      lucidePlus,
+      lucideRectangleEllipsis,
+      lucideSunMoon,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-6">
-      <app-page-header title="Profile" description="Your account on this Tinfirm instance." />
-
+    <app-place-page id="you">
       @if (user(); as u) {
-        <section hlmCard aria-labelledby="account-title">
-          <div hlmCardHeader>
-            <h2 hlmCardTitle id="account-title">Account</h2>
-          </div>
-          <div hlmCardContent class="flex flex-col gap-5">
-            <div class="flex items-center gap-3">
-              <span
-                class="bg-muted flex size-10 shrink-0 items-center justify-center rounded-full text-sm font-medium"
-                aria-hidden="true"
-                >{{ initialsOf(u.displayName) }}</span
-              >
-              <div class="min-w-0">
-                <p class="flex flex-wrap items-center gap-2 font-medium">
-                  {{ u.displayName }}
-                  @if (u.instanceAdmin) {
-                    <span hlmBadge variant="secondary">
-                      <ng-icon name="lucideShieldCheck" aria-hidden="true" />
-                      Instance admin
-                    </span>
-                  }
-                </p>
-                <p class="text-muted-foreground truncate text-sm">{{ u.email }}</p>
-              </div>
-            </div>
-            <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
-              <dt class="text-muted-foreground">Sign-in method</dt>
-              <dd>{{ isLocal() ? 'Email and password' : 'Single sign-on (OIDC)' }}</dd>
-              <dt class="text-muted-foreground">User ID</dt>
-              <dd>
-                <code class="text-xs break-all">{{ u.id }}</code>
-              </dd>
-            </dl>
-          </div>
-        </section>
-
-        <section hlmCard aria-labelledby="companies-title">
-          <div hlmCardHeader>
-            <h2 hlmCardTitle id="companies-title">Companies</h2>
-            <p hlmCardDescription>Where you are a member, and your role there.</p>
-          </div>
-          <div hlmCardContent>
-            @if (u.memberships.length === 0) {
-              <p class="text-muted-foreground text-sm">You're not a member of any company yet.</p>
-            } @else {
-              <ul class="-mx-2 flex flex-col">
-                @for (m of u.memberships; track m.companyId) {
-                  <li>
-                    <a
-                      [routerLink]="['/c', m.companyId, 'inbox']"
-                      class="hover:bg-muted/60 focus-visible:ring-ring/50 flex items-center gap-3 rounded-md px-2 py-2 text-sm outline-none focus-visible:ring-3"
-                    >
-                      <span class="min-w-0 flex-1 truncate font-medium">{{ m.companyName }}</span>
-                      <app-role-badge [role]="m.role" />
-                      <ng-icon
-                        name="lucideChevronRight"
-                        class="text-muted-foreground"
-                        aria-hidden="true"
-                      />
-                    </a>
-                  </li>
+        <div class="grid items-start gap-5 lg:grid-cols-2">
+          <div class="flex min-w-0 flex-col">
+            <app-sheet>
+              <div class="flex items-center gap-3.5 p-4">
+                <app-tile class="size-13! text-sm!" [person]="u.displayName" />
+                <div class="min-w-0 flex-1">
+                  <h2 class="truncate text-[1.0625rem] leading-6 font-bold">{{ u.displayName }}</h2>
+                  <p class="text-muted-foreground truncate text-[0.8125rem] leading-[1.1875rem]">
+                    {{ u.email }}
+                  </p>
+                </div>
+                @if (u.instanceAdmin) {
+                  <span hlmBadge variant="secondary">Instance admin</span>
                 }
-              </ul>
-            }
-          </div>
-        </section>
-
-        <section hlmCard aria-labelledby="password-title">
-          <div hlmCardHeader>
-            <h2 hlmCardTitle id="password-title">Password</h2>
-            @if (isLocal()) {
-              <p hlmCardDescription>Use at least 12 characters. A passphrase works well.</p>
-            }
-          </div>
-          <div hlmCardContent>
-            @if (isLocal()) {
-              <form
-                id="password-form"
-                class="flex max-w-md flex-col gap-4"
-                novalidate
-                (submit)="onSubmit($event)"
+              </div>
+              <app-unfold-row
+                bare
+                icon="lucideBuilding2"
+                heading="Companies"
+                data-testid="companies"
+                [summary]="companies()"
               >
-                <input
-                  type="text"
-                  class="hidden"
-                  autocomplete="username"
-                  [value]="u.email"
-                  readonly
-                  aria-hidden="true"
-                  tabindex="-1"
-                />
-                <app-error-alert [message]="formError()" />
-                <div hlmField>
-                  <label hlmFieldLabel for="current-password">Current password</label>
-                  <input
-                    hlmInput
-                    id="current-password"
-                    type="password"
-                    autocomplete="current-password"
-                    [formField]="passwordForm.currentPassword"
-                  />
-                  <hlm-field-error>{{ firstError(passwordForm.currentPassword) }}</hlm-field-error>
-                </div>
-                <div hlmField>
-                  <label hlmFieldLabel for="new-password">New password</label>
-                  <input
-                    hlmInput
-                    id="new-password"
-                    type="password"
-                    autocomplete="new-password"
-                    [formField]="passwordForm.newPassword"
-                  />
-                  <hlm-field-error>{{ firstError(passwordForm.newPassword) }}</hlm-field-error>
-                </div>
-                <div hlmField>
-                  <label hlmFieldLabel for="confirm-password">Repeat new password</label>
-                  <input
-                    hlmInput
-                    id="confirm-password"
-                    type="password"
-                    autocomplete="new-password"
-                    [formField]="passwordForm.confirmPassword"
-                  />
-                  <hlm-field-error>{{ firstError(passwordForm.confirmPassword) }}</hlm-field-error>
-                </div>
-                <div>
-                  <button hlmBtn type="submit" [disabled]="passwordForm().submitting()">
-                    @if (passwordForm().submitting()) {
-                      <hlm-spinner aria-hidden="true" />
+                <ul class="divide-y">
+                  @for (m of u.memberships; track m.companyId) {
+                    <li>
+                      <a
+                        app-setting
+                        [name]="m.companyName"
+                        [routerLink]="['/c', m.companyId, 'inbox']"
+                      >
+                        <app-role-badge settingEnd [role]="m.role" />
+                      </a>
+                    </li>
+                  } @empty {
+                    <li class="text-muted-foreground px-4 py-3">
+                      You are not a member of any company yet.
+                    </li>
+                  }
+                </ul>
+              </app-unfold-row>
+              <div class="divide-y border-t">
+                @if (isLocal()) {
+                  <button
+                    app-setting
+                    type="button"
+                    icon="lucideRectangleEllipsis"
+                    name="Password"
+                    value="You sign in with it"
+                    aria-haspopup="dialog"
+                    data-testid="password"
+                    (click)="changing.set(true)"
+                  ></button>
+                } @else {
+                  <div
+                    app-setting
+                    wrap
+                    icon="lucideRectangleEllipsis"
+                    name="Password"
+                    value="You sign in with single sign-on. Change it with your identity provider"
+                    data-testid="sso-password-note"
+                    [opens]="false"
+                  ></div>
+                }
+                @if (!wide()) {
+                  <a
+                    app-setting
+                    icon="lucideKeyRound"
+                    name="Access tokens"
+                    data-testid="to-tokens"
+                    [routerLink]="['/me/tokens']"
+                  >
+                    @if (tokens(); as t) {
+                      <span settingValue>
+                        @if (t.tone) {
+                          <app-state [tone]="t.tone">{{ t.state }}</app-state> ·
+                        }
+                        {{ t.text }}
+                      </span>
                     }
-                    Change password
-                  </button>
+                  </a>
+                  <a
+                    app-setting
+                    icon="lucideAppWindow"
+                    name="Connected apps"
+                    data-testid="to-apps"
+                    [value]="apps()"
+                    [routerLink]="['/me/apps']"
+                  ></a>
+                }
+                <div app-setting name="Theme" icon="lucideSunMoon" [opens]="false">
+                  <app-segmented
+                    settingEnd
+                    class="w-auto! shrink-0"
+                    inputId="theme"
+                    label="Theme"
+                    [options]="themes"
+                    [value]="theme()"
+                    (valueChange)="pickTheme($event)"
+                  />
                 </div>
-              </form>
-            } @else {
-              <p class="text-muted-foreground text-sm" data-testid="sso-password-note">
-                You sign in with single sign-on, so you have no Tinfirm password. Change your
-                password with your identity provider.
+                <div
+                  app-setting
+                  icon="lucideFingerprint"
+                  name="Your user ID"
+                  data-testid="user-id"
+                  [value]="u.id"
+                  [opens]="false"
+                >
+                  <app-copy-button settingEnd ariaLabel="Copy your user ID" [value]="u.id" />
+                </div>
+                <button
+                  app-setting
+                  type="button"
+                  name="Log out"
+                  icon="lucideLogOut"
+                  data-testid="log-out"
+                  [opens]="false"
+                  (click)="logOut()"
+                ></button>
+              </div>
+            </app-sheet>
+            @if (system.hasValue()) {
+              <p
+                class="text-muted-foreground px-4 py-3 text-xs max-md:border-t md:px-1"
+                data-testid="version"
+              >
+                Tinfirm {{ system.value().version }}
               </p>
             }
           </div>
-        </section>
-
-        <app-connected-apps />
-        <app-gmail-links />
-
-        <app-personal-tokens />
-
-        <app-this-device />
+          @if (wide()) {
+            <div class="flex min-w-0 flex-col gap-4">
+              <section aria-labelledby="tokens-title">
+                <div class="flex min-h-9.5 items-start justify-between gap-2 px-0.5">
+                  <h2
+                    class="text-muted-foreground py-1.5 text-[0.8125rem] leading-5 font-semibold"
+                    id="tokens-title"
+                  >
+                    Access tokens
+                    <span class="font-mono text-xs font-medium">{{ count().tokens || '' }}</span>
+                  </h2>
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    aria-haspopup="dialog"
+                    data-testid="new-token"
+                    (click)="list.create()"
+                  >
+                    <ng-icon name="lucidePlus" aria-hidden="true" />
+                    New token
+                  </button>
+                </div>
+                <app-personal-tokens #list />
+              </section>
+              <section aria-labelledby="apps-title">
+                <h2
+                  class="text-muted-foreground px-0.5 pt-1.5 pb-2 text-[0.8125rem] leading-5 font-semibold"
+                  id="apps-title"
+                >
+                  Connected apps
+                  <span class="font-mono text-xs font-medium">{{ count().apps || '' }}</span>
+                </h2>
+                <app-connected-apps />
+              </section>
+              @if (count().mail || actsAsYou.links.error()) {
+                <section aria-labelledby="mail-title">
+                  <h2
+                    class="text-muted-foreground px-0.5 pt-1.5 pb-2 text-[0.8125rem] leading-5 font-semibold"
+                    id="mail-title"
+                  >
+                    Mail
+                    <span class="font-mono text-xs font-medium">{{ count().mail || '' }}</span>
+                  </h2>
+                  <app-gmail-links />
+                </section>
+              }
+            </div>
+          }
+        </div>
+        <app-password-panel
+          [open]="changing()"
+          [email]="u.email"
+          (changed)="actsAsYou.tokens.reload(); actsAsYou.grants.reload()"
+          (closed)="changing.set(false)"
+        />
       }
-    </div>
+    </app-place-page>
   `,
 })
 export class Profile {
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   private readonly notify = inject(Notify);
   private readonly session = inject(Session);
+  private readonly themeService = inject(ThemeService);
+  protected readonly actsAsYou = inject(ActsAsYou);
 
+  protected readonly wide = mediaQuery(WIDE_SCREEN);
   protected readonly user = this.session.user;
   protected readonly isLocal = computed(() => this.user()?.authSource === 'LOCAL');
-  protected readonly firstError = firstError;
-
-  protected readonly model = signal({ ...EMPTY_PASSWORDS });
-  protected readonly passwordForm = form(this.model, (path) => {
-    required(path.currentPassword, { message: 'Enter your current password.' });
-    maxLength(path.currentPassword, 1024);
-    required(path.newPassword, { message: 'Enter a new password.' });
-    minLength(path.newPassword, 12, { message: 'Use at least 12 characters.' });
-    maxLength(path.newPassword, 1024, { message: 'At most 1024 characters.' });
-    validate(path.newPassword, ({ value, valueOf }) =>
-      value() && value() === valueOf(path.currentPassword)
-        ? { kind: 'same', message: 'Choose a password that differs from the current one.' }
-        : undefined,
-    );
-    required(path.confirmPassword, { message: 'Repeat the new password.' });
-    validate(path.confirmPassword, ({ value, valueOf }) =>
-      value() && value() !== valueOf(path.newPassword)
-        ? { kind: 'mismatch', message: "The passwords don't match." }
-        : undefined,
-    );
+  /** "Acme as Owner, Beta Labs as Member". */
+  protected readonly companies = computed(
+    () =>
+      (this.user()?.memberships ?? [])
+        .map((m) => `${m.companyName} as ${ROLE_LABELS[m.role]}`)
+        .join(', ') || 'None yet',
+  );
+  protected readonly tokens = computed(() => {
+    const { tokens } = this.actsAsYou;
+    return tokens.hasValue() ? tokensStanding(tokens.value()) : undefined;
   });
-  protected readonly formError = signal<string | null>(null);
+  protected readonly apps = computed(() => {
+    const { grants, links } = this.actsAsYou;
+    return grants.hasValue() && links.hasValue()
+      ? appsStanding(grants.value(), links.value().items)
+      : '';
+  });
+  protected readonly count = computed(() => {
+    const { tokens, grants, links } = this.actsAsYou;
+    return {
+      tokens: tokens.hasValue() ? tokens.value().length : 0,
+      apps: grants.hasValue() ? grants.value().length : 0,
+      mail: links.hasValue() ? links.value().items.length : 0,
+    };
+  });
+  protected readonly changing = signal(false);
 
-  protected onSubmit(event: Event): void {
-    event.preventDefault();
-    this.formError.set(null);
-    void submit(this.passwordForm, async () => {
-      const { currentPassword, newPassword } = this.model();
-      try {
-        await this.api.invoke(changeOwnPassword, { body: { currentPassword, newPassword } });
-        this.model.set({ ...EMPTY_PASSWORDS });
-        this.passwordForm().reset();
-        this.notify.success(
-          'Password changed',
-          'Your other sessions were signed out, and your personal access tokens and connected apps revoked.',
-        );
-        return undefined;
-      } catch (error) {
-        const failure = mapSubmissionError(this.passwordForm, error, {
-          codeFields: { WRONG_PASSWORD: 'currentPassword' },
-        });
-        this.formError.set(failure.message);
-        return failure.fieldErrors;
-      }
-    });
+  // --- This browser -----------------------------------------------------------------------------
+
+  protected readonly themes = THEMES;
+  protected readonly theme = computed(() => this.themeService.preference() ?? 'device');
+  protected readonly system = resource({ loader: () => this.api.invoke(getSystemInfo, {}) });
+
+  protected pickTheme(value: string): void {
+    this.themeService.set(value === 'device' ? null : (value as Theme));
   }
 
-  protected initialsOf(name: string): string {
-    return initials(name);
+  protected async logOut(): Promise<void> {
+    try {
+      await this.session.logout();
+    } catch (error) {
+      // The local session is gone either way; tell the user the server may still have it.
+      this.notify.error('Logged out on this device only', error);
+    }
+    await this.router.navigate(['/login']);
   }
 }

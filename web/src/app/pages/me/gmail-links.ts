@@ -1,101 +1,89 @@
-import { ChangeDetectionStrategy, Component, inject, resource } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideMail, lucideUnplug } from '@ng-icons/lucide';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
+import { provideIcons } from '@ng-icons/core';
+import { lucideMail } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../api/generated/api';
-import { deleteGmailLink, listMyGmailLinks } from '../../api/generated/functions';
+import { deleteGmailLink } from '../../api/generated/functions';
 import type { GmailLink } from '../../api/generated/models';
 import { Notify } from '../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../shared/confirm-dialog';
 import { ErrorState } from '../../shared/error-state';
+import { ROWS } from '../../shared/place/rows';
 import { Time } from '../../shared/time';
+import { ActsAsYou } from './acts-as-you';
 
 /**
- * The Google accounts the person linked for the Gmail add-on (ADR-0083), on /me, one per account
- * and company; disconnecting one makes Gmail ask that account to sign in again. Nothing shows while
- * the person has none.
+ * The Google accounts the reader linked for the Gmail add-on (ADR-0083), one per account and
+ * company; disconnecting one makes Gmail ask that account to sign in again. Nothing shows while
+ * there is none.
  */
 @Component({
   selector: 'app-gmail-links',
-  imports: [ConfirmDialog, NgIcon, HlmButton, HlmCardImports, HlmSkeleton, ErrorState, Time],
-  providers: [provideIcons({ lucideMail, lucideUnplug })],
+  imports: [ConfirmDialog, ErrorState, HlmButton, ROWS, Time],
+  providers: [provideIcons({ lucideMail })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block', '[class.hidden]': '!links.error() && items().length === 0' },
   template: `
-    @if (links.error() || items().length > 0 || (links.isLoading() && !links.hasValue())) {
-      <section hlmCard aria-labelledby="gmail-links-title" data-testid="gmail-links">
-        <div hlmCardHeader>
-          <h2 hlmCardTitle id="gmail-links-title">Gmail</h2>
-          <p hlmCardDescription>
-            Google accounts you linked to ask agents from Gmail’s side panel. Each acts as you in
-            one company.
-          </p>
-        </div>
-        <div hlmCardContent>
-          @if (links.isLoading() && !links.hasValue()) {
-            <div class="flex flex-col gap-3" aria-busy="true">
-              <span class="sr-only" role="status">Loading…</span>
-              <hlm-skeleton class="h-4 w-1/2" />
-            </div>
-          } @else if (links.error()) {
-            <app-error-state
-              [error]="links.error()"
-              heading="Couldn't load your Gmail links"
-              (retry)="links.reload()"
-            />
-          } @else {
-            <ul class="-mx-2 flex flex-col" aria-label="Your linked Google accounts">
-              @for (link of items(); track link.id) {
-                <li
-                  class="flex items-center gap-3 rounded-md px-2 py-2"
-                  [attr.data-testid]="'gmail-link-' + link.id"
+    @if (links.error()) {
+      <app-error-state
+        class="block max-md:p-4"
+        heading="Couldn’t load your Gmail links"
+        [error]="links.error()"
+        (retry)="links.reload()"
+      />
+    } @else if (items().length > 0) {
+      <app-sheet data-testid="gmail-links">
+        <app-row-group
+          label="Your linked Google accounts"
+          [heading]="heading()"
+          [count]="items().length"
+        >
+          @for (link of items(); track link.id) {
+            <li>
+              <div
+                app-setting
+                wrap
+                [name]="link.googleEmail ?? 'A Google account'"
+                [opens]="false"
+                [attr.data-testid]="'gmail-link-' + link.id"
+              >
+                <app-tile settingLead icon="lucideMail" />
+                <span settingValue data-testid="gmail-link-meta">
+                  Gmail add-on in {{ link.companyName }} · used
+                  <app-time [value]="link.lastUsedAt" /> · since
+                  <app-time mode="short" [value]="link.linkedAt" />
+                </span>
+                <button
+                  settingEnd
+                  hlmBtn
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  class="max-md:h-10"
+                  [attr.aria-label]="
+                    'Disconnect ' +
+                    (link.googleEmail ?? 'the Google account') +
+                    ' from ' +
+                    link.companyName
+                  "
+                  (click)="disconnecting.ask(link)"
                 >
-                  <ng-icon
-                    name="lucideMail"
-                    class="text-muted-foreground shrink-0"
-                    aria-hidden="true"
-                  />
-                  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <p class="truncate text-sm font-medium">
-                      {{ link.googleEmail ?? 'A Google account' }}
-                    </p>
-                    <p class="text-muted-foreground text-xs" data-testid="gmail-link-meta">
-                      In {{ link.companyName }} · linked <app-time [value]="link.linkedAt" /> · last
-                      used <app-time [value]="link.lastUsedAt" />
-                    </p>
-                  </div>
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="icon-sm"
-                    type="button"
-                    [attr.aria-label]="
-                      'Disconnect ' +
-                      (link.googleEmail ?? 'the Google account') +
-                      ' from ' +
-                      link.companyName
-                    "
-                    [title]="'Disconnect ' + (link.googleEmail ?? 'the Google account')"
-                    (click)="disconnecting.ask(link)"
-                  >
-                    <ng-icon name="lucideUnplug" aria-hidden="true" />
-                  </button>
-                </li>
-              }
-            </ul>
+                  Disconnect
+                </button>
+              </div>
+            </li>
           }
-        </div>
-      </section>
+        </app-row-group>
+      </app-sheet>
     }
 
     <app-confirm-dialog
-      [open]="disconnecting.open()"
       heading="Disconnect {{ disconnecting.subject()?.googleEmail ?? 'this Google account' }}?"
       confirmLabel="Disconnect"
+      confirmTestId="gmail-link-disconnect"
+      [open]="disconnecting.open()"
       [busy]="disconnecting.busy()"
       [error]="disconnecting.error()"
-      confirmTestId="gmail-link-disconnect"
       (confirm)="confirmDisconnect()"
       (closed)="disconnecting.close()"
     >
@@ -108,14 +96,13 @@ export class GmailLinks {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
 
-  protected readonly links = resource({
-    loader: () => this.api.invoke(listMyGmailLinks, {}),
-  });
+  /** The heading of the rows, where the page has none for them. */
+  readonly heading = input('');
 
-  protected items(): readonly GmailLink[] {
-    return this.links.hasValue() ? this.links.value().items : [];
-  }
-
+  protected readonly links = inject(ActsAsYou).links;
+  readonly items = computed<readonly GmailLink[]>(() =>
+    this.links.hasValue() ? this.links.value().items : [],
+  );
   protected readonly disconnecting = new Confirmation<GmailLink>();
 
   protected async confirmDisconnect(): Promise<void> {
