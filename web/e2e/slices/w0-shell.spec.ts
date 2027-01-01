@@ -72,7 +72,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
 
     await adminPage.goto(appPath('/settings'));
     await expect(adminPage.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
-    await expect(adminPage.getByTestId('personal-mcp')).toBeVisible();
+    await expect(adminPage.getByTestId('settings-sections')).toContainText('What members may use');
   });
 
   test('an instance admin who is no member reaches the instance pages only', async ({
@@ -103,20 +103,34 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     });
     try {
       const adminPage = await context.newPage();
-      await openNavigation(adminPage, '/admin/users', 'Users', testInfo);
+      await openNavigation(adminPage, '/admin', 'Instance', testInfo);
       await expectPlaces(adminPage, 'Tinfirm', ['Instance']);
       await expect(nav(adminPage, 'Work')).toHaveCount(0);
       await expect(nav(adminPage, 'Company')).toHaveCount(0);
       await check(adminPage, testInfo);
-      await adminPage.goto('/admin/users');
-      const tabs = adminPage.getByTestId('place-tabs').getByRole('link');
-      await expect(tabs).toHaveText(['Users', 'Companies', 'Audit log', 'Errors', 'Licence']);
-      for (const [tab, title] of [
-        ['Companies', 'Companies'],
-        ['Audit log', 'Instance audit log'],
-      ]) {
-        await tabs.filter({ hasText: tab }).click();
-        await expect(adminPage.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await adminPage.goto('/admin');
+      const pages = ['Users', 'Companies', 'Audit log', 'Errors', 'Licence'];
+      if (testInfo.project.use.isMobile) {
+        // A phone begins with the list of these pages, each of which leads back to it.
+        const list = adminPage.getByRole('list', { name: 'Pages of this instance' });
+        await expect(list.getByRole('link')).toHaveCount(pages.length);
+        for (const title of pages) {
+          await list.getByRole('link', { name: title }).click();
+          await expect(adminPage.getByRole('heading', { level: 1, name: title })).toBeVisible();
+          await check(adminPage, testInfo);
+          await adminPage.getByTestId('page-back').click();
+        }
+        await expect(list).toBeVisible();
+        await check(adminPage, testInfo);
+      } else {
+        await expect(adminPage).toHaveURL(/\/admin\/users$/);
+        const tabs = adminPage.getByTestId('place-tabs').getByRole('link');
+        await expect(tabs).toHaveText(pages);
+        for (const tab of pages) {
+          await tabs.filter({ hasText: tab }).click();
+          await expect(tabs.filter({ hasText: tab })).toHaveAttribute('aria-current', 'page');
+          await check(adminPage, testInfo);
+        }
       }
     } finally {
       await context.close();
@@ -186,11 +200,12 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
   test.describe('the shell while a long page scrolls', () => {
     test.use({ persona: 'admin' });
 
-    /** The page scrolled to its end, and how far that was. */
+    /** The page's body scrolled to its end, and how far that was. */
     async function scrollToEnd(page: import('@playwright/test').Page): Promise<number> {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      return page.evaluate(() => window.scrollY);
+      const body = page.getByTestId('page-body');
+      await body.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+      await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+      return body.evaluate((e) => e.scrollTop);
     }
 
     test('the sidebar, and on a phone the bar, stay where they are', async ({
@@ -199,8 +214,8 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     }, testInfo) => {
       // The audit log of the seeded company is many pages tall.
       await page.goto(appPath('/audit'));
-      await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
-      await expect(page.locator('main li[data-state]').nth(10)).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Security' })).toBeVisible();
+      await expect(page.getByTestId('audit-event').nth(10)).toBeVisible();
       const viewport = page.viewportSize()!;
       const scrolled = await scrollToEnd(page);
       expect(scrolled, 'the page is longer than the viewport').toBeGreaterThan(100);
@@ -230,7 +245,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
         .getByRole('link', { name: 'Settings' });
       await settings.scrollIntoViewIfNeeded();
       await expect(settings).toBeInViewport();
-      expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+      expect(await page.getByTestId('page-body').evaluate((e) => e.scrollTop)).toBe(scrolled);
     });
   });
 });

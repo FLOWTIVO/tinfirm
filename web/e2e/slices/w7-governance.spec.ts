@@ -343,16 +343,17 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     page,
     appPath,
   }, testInfo) => {
-    await openPage(page, appPath('/audit'), 'Audit log');
-    // The chain's status line: the latest daily check, or none yet.
+    await openPage(page, appPath('/audit'), 'Security');
+    // One line says what the latest daily check found, or that none ran yet.
     await expect(page.getByTestId('audit-checks')).toContainText(
-      /Chain checked|Daily check failed|No check has run yet/,
+      /Nothing was altered|The check failed|Not checked yet/,
     );
     await page.getByTestId('open-export').click();
     const dialog = page.getByTestId('audit-export');
-    await dialog.getByLabel('From event').fill('1');
-    await dialog.getByLabel('To event').fill('20');
-    await expect(dialog.getByTestId('export-summary')).toContainText('Event 1 to event 20');
+    await dialog.getByLabel('Entries', { exact: true }).selectOption('seq');
+    await dialog.getByLabel('First entry').fill('1');
+    await dialog.getByLabel('Last entry').fill('20');
+    await expect(dialog.getByTestId('export-summary')).toContainText('Entry 1 to 20');
     const download = page.waitForEvent('download');
     await dialog.getByTestId('export-audit').click();
     const file = await (await download).path();
@@ -367,11 +368,22 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     await expect(dialog.getByTestId('export-done')).toContainText('The download has started');
 
     // An inverted range is refused before asking.
-    await dialog.getByLabel('From event').fill('30');
+    await dialog.getByLabel('First entry').fill('30');
     await expect(dialog.getByTestId('export-audit')).toBeDisabled();
-    await expect(dialog).toContainText('The first event must come before the last.');
-    await dialog.getByLabel('From event').fill('1');
-    await check(page, testInfo, 'audit');
+    await expect(dialog).toContainText('The first entry must come before the last.');
+    await dialog.getByLabel('First entry').fill('1');
+    await check(page, testInfo, 'audit-export');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // Every entry is checked now, and the line says so.
+    await page.getByTestId('verify-chain').click();
+    await expect(page.getByTestId('open-audit-checks')).toContainText(
+      'Nothing was altered. Checked just now',
+    );
+    await page.getByTestId('open-audit-checks').click();
+    await expect(page.getByTestId('audit-checks-panel')).toContainText('Was anything altered?');
+    await check(page, testInfo, 'audit-checks');
   });
 
   test('a finding of the review of runs: raised after the run, read and triaged by an admin', async ({
@@ -473,56 +485,56 @@ test.describe('W7: retention, as the Owner', { tag: ['@app', '@phone'] }, () => 
     const carol = seed.people.carol;
     const reason = `Litigation ${unique(testInfo)}`;
     try {
+      // The address of before leads to the section of the settings.
       await openPage(page, appPath('/retention'), 'Retention');
-      await expect(page.getByTestId('periods')).toContainText('These are the defaults.');
-      await expect(page.getByLabel('Conversations’ content')).toHaveValue('365');
+      await expect(page).toHaveURL(/\/settings\/retention$/);
+      const days = page.getByRole('textbox', { name: 'Conversations', exact: true });
+      await expect(days).toHaveValue('365');
+      await check(page, testInfo, 'retention');
 
       // A shorter period is counted before it is saved; discarded, nothing changed.
-      await page.getByLabel('Conversations’ content').fill('30');
-      await expect(page.getByTestId('due-proposed')).toContainText(
-        'With these periods, the next sweep deletes',
-      );
+      await days.fill('30');
+      await expect(page.getByTestId('due')).toContainText('The next sweep would remove');
       await page
         .getByRole('region', { name: 'Unsaved changes' })
         .getByRole('button', { name: 'Discard' })
         .click();
-      await expect(page.getByLabel('Conversations’ content')).toHaveValue('365');
-      await expect(page.getByTestId('due-proposed')).toHaveCount(0);
+      await expect(days).toHaveValue('365');
+      await expect(page.getByTestId('due')).toContainText('The next sweep removes');
 
-      // One section at a time: the holds, then the erasure, from the rail.
       await page.getByRole('tab', { name: 'Legal holds' }).click();
       await page.getByTestId('set-hold').click();
-      const dialog = page.getByTestId('hold-dialog');
-      await dialog.locator('label[data-value="person"]').click();
-      await dialog.getByLabel('Person', { exact: true }).selectOption({ label: carol.displayName });
-      await dialog.getByLabel('Reason').fill(reason);
-      await expect(dialog.getByTestId('hold-untold')).toContainText('is not told');
-      await settled(dialog.getByTestId('hold-dialog-confirm'));
-      await check(page, testInfo, 'hold-dialog', true);
-      await dialog.getByTestId('hold-dialog-confirm').click();
+      const panel = page.getByTestId('hold-panel');
+      await panel.getByLabel('Person', { exact: true }).selectOption({ label: carol.displayName });
+      await panel.getByLabel('Reason').fill(reason);
+      await expect(panel).toContainText('Nobody is told.');
+      await settled(panel.getByTestId('confirm-hold'));
+      await check(page, testInfo, 'hold-panel', true);
+      await panel.getByTestId('confirm-hold').click();
+      await expect(panel).toBeHidden();
       const hold = page.locator(`[data-hold="${carol.displayName}"]`);
       await expect(hold).toContainText(reason);
-      await expect(page.getByRole('tab', { name: 'Legal holds' })).toContainText('1 active');
+      await expect(page.getByRole('tab', { name: 'Legal holds' })).toContainText('1');
+      await check(page, testInfo, 'holds');
 
-      // The erasure's dry run names the hold on the person at its review, and whom to ask; there
-      // is no way on to the erasure while it stands.
-      await expect(dialog).toHaveCount(0);
-      await page.getByRole('tab', { name: 'Erase on request' }).click();
+      // What an erasure would remove names the hold on the person, and whom to ask; there is no way on to the erasure
+      // while it stands.
+      await page.getByRole('tab', { name: 'Erase' }).click();
       await page.locator('#erase-person').selectOption({ label: carol.displayName });
       await page.getByTestId('erase-review').click();
       await expect(page.getByTestId('erasure-held')).toContainText(reason);
       await expect(page.getByTestId('erasure-ask')).toContainText('You set it');
       await expect(page.getByTestId('erasure-counted')).toBeVisible();
       await expect(page.getByTestId('erase-next')).toHaveCount(0);
-      await check(page, testInfo, 'retention');
+      await check(page, testInfo, 'erasure-held');
 
       await page.getByTestId('erase-to-holds').click();
       await hold.getByRole('button', { name: `Lift the hold on ${carol.displayName}` }).click();
       await page.getByTestId('confirm-lift-hold').click();
       await expect(hold).toHaveCount(0);
 
-      // Lifted, the dry run counts again and the review lets the erasure go on to its confirmation.
-      await page.getByRole('tab', { name: 'Erase on request' }).click();
+      // Lifted, it is counted again and the erasure may go on to its confirmation.
+      await page.getByRole('tab', { name: 'Erase' }).click();
       await expect(page.getByTestId('erasure-held')).toHaveCount(0);
       await expect(page.getByTestId('erasure-counted')).toBeVisible();
       await expect(page.getByTestId('erase-next')).toBeEnabled();

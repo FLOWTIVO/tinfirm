@@ -39,6 +39,8 @@ import {
   toolCall,
 } from '../src/app/testing/fixtures';
 import { type Answer, setupAnswers } from './mock-setup';
+import { instanceAnswers } from './mock-instance';
+import { actsAsYouAnswers, settingsAnswers } from './mock-settings';
 
 /**
  * The API the screenshots run against: the fixtures of the component specs, answered by
@@ -56,6 +58,9 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
   const unknown: string[] = [];
   const answers: Answer[] = [
     ...setupAnswers(company),
+    ...settingsAnswers(company),
+    ...actsAsYouAnswers(),
+    ...instanceAnswers(),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],
     [/^\/api\/me\/tokens$/, () => []],

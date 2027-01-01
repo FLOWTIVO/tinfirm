@@ -10,10 +10,14 @@ const OUT = join(__dirname, '../../docs/screenshots/web/w0');
 const DESKTOP = { width: 1280, height: 800 };
 const PHONE = { width: 390, height: 844 };
 
-type Persona = 'member' | 'admin';
+type Persona = 'member' | 'admin' | 'instance admin';
 type Scheme = 'light' | 'dark';
 
-const USERS: Record<Persona, CurrentUser> = { member: aCurrentUser(), admin: anAdmin() };
+const USERS: Record<Persona, CurrentUser> = {
+  member: aCurrentUser(),
+  admin: anAdmin(),
+  'instance admin': { ...anAdmin(), instanceAdmin: true },
+};
 const C = `/c/${IDS.company}`;
 
 /** Every page of the plan's §3 to §5 that W0 routes, with a query where a tab differs. */
@@ -49,12 +53,37 @@ const PAGES = [
   `${C}/left`,
   `${C}/audit`,
   `${C}/settings`,
-  `${C}/settings/limits`,
-  `${C}/settings/memory`,
-  `${C}/settings/secrets`,
-  `${C}/settings/licence`,
+  ...[
+    'general',
+    'licence',
+    'sign-in',
+    'sign-in/scim',
+    'members',
+    'access-reviews',
+    'assistant',
+    'memory',
+    'notifications',
+    'limits',
+    'ai-apps',
+    'mail',
+    'secrets',
+    'retention',
+  ].map((section) => `${C}/settings/${section}`),
   '/me',
+  '/me/tokens',
+  '/me/apps',
   '/link/chat',
+];
+
+/** The instance's pages, which only an instance admin opens. */
+const INSTANCE_PAGES = ['', '/users', '/companies', '/audit', '/errors', '/licence'].map(
+  (page) => `/admin${page}`,
+);
+
+const FITS: readonly (readonly [Persona, string, readonly string[]])[] = [
+  ['member', 'every page fits a phone for a member', PAGES],
+  ['admin', 'every page fits a phone for an admin', PAGES],
+  ['instance admin', 'every page of the instance fits a phone', INSTANCE_PAGES],
 ];
 
 async function open(browser: Browser, persona: Persona, scheme: Scheme, phone: boolean) {
@@ -126,12 +155,10 @@ for (const scheme of ['light', 'dark'] as const) {
   });
 }
 
-for (const persona of ['member', 'admin'] as const) {
-  test(`every page fits a phone for ${persona === 'member' ? 'a member' : 'an admin'}`, async ({
-    browser,
-  }) => {
-    test.setTimeout(PAGES.length * 30_000);
-    for (const url of PAGES) {
+for (const [persona, title, pages] of FITS) {
+  test(title, async ({ browser }) => {
+    test.setTimeout(pages.length * 30_000);
+    for (const url of pages) {
       // A page of its own per URL, so that one page's state never carries to the next.
       const { context, page, api } = await open(browser, persona, 'light', true);
       await visit(page, url);

@@ -120,26 +120,34 @@ test.describe('the instance’s licence', () => {
 
       try {
         await rootPage.goto('/admin/licence');
-        await expect(rootPage.getByRole('heading', { level: 1, name: 'Licence' })).toBeVisible();
+        await expect(rootPage.getByTestId('place-tabs').getByText('Licence')).toBeVisible();
         await expect(rootPage.getByTestId('licence-edition')).toHaveText('Community');
         await expect(rootPage.getByTestId('no-key')).toBeVisible();
         await check(rootPage, testInfo);
 
         // A key pasted with the line breaks a mail adds is sent as one line.
         const field = rootPage.getByLabel('Licence key');
+        const paste = rootPage.getByTestId('paste-key');
+        await paste.click();
         await field.fill(`  ${KEY.slice(0, 20)}\n${KEY.slice(20)}\n`);
         await rootPage.getByTestId('enter-key').click();
-        await expect(rootPage.getByTestId('current-key')).toContainText('revision 1');
+        await expect(field).toBeHidden();
+        const inForce = rootPage.getByTestId('current-key');
+        await inForce.getByText('The key in force').click();
+        await expect(inForce).toContainText('revision 1');
         expect(sent[0]).toBe(KEY);
         await expect(rootPage.getByTestId('licence-edition')).toHaveText('Pro');
-        await expect(rootPage.getByTestId('licence-seats')).toContainText('6 of 10 seats used');
-        await expect(rootPage.getByTestId('licence-ends')).toHaveText('31 March 2027');
+        await expect(rootPage.getByTestId('licence-seats')).toContainText('6 of 10 seats');
+        await expect(rootPage.getByTestId('licence-ends')).toContainText(
+          '31 March 2027, then 30 days of grace',
+        );
         await check(rootPage, testInfo);
 
         // The same key again is refused in words, and stays to be corrected.
+        await paste.click();
         await field.fill(KEY);
         await rootPage.getByTestId('enter-key').click();
-        await expect(rootPage.getByTestId('enter-key-error')).toContainText(
+        await expect(rootPage.getByTestId('licence-key-panel')).toContainText(
           'This key is the one in force, or an older revision of its licence.',
         );
         await expect(field).toHaveValue(KEY);
@@ -147,8 +155,8 @@ test.describe('the instance’s licence', () => {
         // Seats bought during the year: the next revision replaces the key in force.
         await field.fill(KEY);
         await rootPage.getByTestId('enter-key').click();
-        await expect(rootPage.getByTestId('current-key')).toContainText('revision 2');
-        await expect(rootPage.getByTestId('licence-seats')).toContainText('6 of 15 seats used');
+        await expect(inForce).toContainText('revision 2');
+        await expect(rootPage.getByTestId('licence-seats')).toContainText('6 of 15 seats');
         await expect(rootPage.getByRole('button', { name: /^Remove/ })).toHaveCount(0);
       } finally {
         await context.close();
