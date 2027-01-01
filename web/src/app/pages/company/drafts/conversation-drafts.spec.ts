@@ -10,7 +10,12 @@ import {
   IDS,
 } from '../../../testing/fixtures';
 import { type Answer, Refuse, serve } from '../../../testing/serve';
-import { fakeCurrentCompany, fakeNotify, provideTestHttp } from '../../../testing/test-helpers';
+import {
+  fakeCurrentCompany,
+  fakeNotify,
+  provideTestHttp,
+  settle,
+} from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import { ConversationDrafts } from './conversation-drafts';
 
@@ -79,8 +84,10 @@ describe('ConversationDrafts', () => {
   it('opens the draft that Apply all stopped at', async () => {
     const drafts = [aDraft(), aTriggerDraft()];
     await open(drafts);
-    expect(say('apply-all')).toBe('Apply all (2)');
+    expect(say('apply-all')).toBe('Apply all 2');
     el.querySelector<HTMLElement>('[data-testid=apply-all]')!.click();
+    await settle();
+    document.querySelector<HTMLElement>('[data-testid=apply-drafts-apply]')!.click();
     await answer(drafts, { [`POST ${API}/agents`]: new Refuse(409, 'DUPLICATE_AGENT_NAME') });
     expect(sheet()!.querySelector('[data-testid=draft-review]')?.getAttribute('data-draft')).toBe(
       'd1',

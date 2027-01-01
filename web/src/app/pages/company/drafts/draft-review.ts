@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -18,24 +17,29 @@ import {
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideArrowRight,
+  lucideArrowLeft,
   lucideBot,
-  lucideCircleAlert,
-  lucideCircleCheck,
-  lucideCircleX,
-  lucideFileInput,
-  lucideMonitorSmartphone,
-  lucidePencil,
+  lucideCheck,
+  lucideGitBranch,
+  lucideGlobe,
+  lucideKeyRound,
+  lucideMessagesSquare,
   lucidePlug,
+  lucideTrash2,
   lucideUndo2,
   lucideUserRoundKey,
-  lucideWandSparkles,
+  lucideX,
   lucideZap,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
-import { getAgent, getTriggerSettings, previewTrigger } from '../../../api/generated/functions';
+import {
+  getAgent,
+  getTriggerSettings,
+  listMyAccounts,
+  previewTrigger,
+} from '../../../api/generated/functions';
 import type {
   AgentSettingsRequest,
   Draft,
@@ -45,18 +49,24 @@ import type {
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { isRetryable } from '../../../core/submission-key';
 import { askOnEveryWrite, settingsRequest } from '../../../shared/agent-settings-model';
-import { DRAFT_SOURCE_ICONS } from '../../../shared/labels';
+import { Folded } from '../../../shared/place/folded';
+import { Notice } from '../../../shared/place/notice';
+import { Fact, Setting } from '../../../shared/place/rows';
+import { Tile } from '../../../shared/place/tile';
 import { Time } from '../../../shared/time';
+import { SYSTEM_KIND_ICONS } from '../systems/system-kinds';
 import { previewRequest } from '../triggers/trigger-draft';
 import { triggerFailure } from '../triggers/trigger-errors';
 import { TriggerOpenEvents } from '../triggers/trigger-open-events';
 import { TriggerPreviewPanel } from '../triggers/trigger-preview-panel';
-import { DraftChange, changeView, isChange } from './draft-change';
+import { changeView, DraftChange, isChange, mergedAgent } from './draft-change';
 import { DraftDesk } from './draft-desk';
 import {
   agentReach,
   agentRows,
+  asksFirst,
   type FactRow,
+  reachAfter,
   type ReachRow,
   serverRows,
   triggerRows,
@@ -77,362 +87,411 @@ import {
 } from './drafts';
 import { LongText } from './long-text';
 
+/** The parts of an agent that say what it reaches. */
+const REACHES = ['systems', 'repositories', 'hosts'];
+
 /** How many tools of one line show before the rest is folded. */
 const SHOWN_TOOLS = 6;
 
 let nextId = 0;
 
 /**
- * One draft for the person it was proposed to (ADR-0127, ADR-0130, ADR-0132, ADR-0139), on the
- * drafts page and in a sheet beside a conversation: what it makes or changes and who proposed it, the drafter's
- * words as theirs, what an agent could reach and which of its calls ask first, its instructions in
- * full, when a trigger fires with who acts and who pays as its save would bind them now, and a
- * change against the agent or trigger as it is. The actions stay at its foot: **Apply**, which waits
- * while the server would refuse it and says why, **Edit first**, which opens the real editor filled
- * from the draft, and **Discard**. Decided, it says what came of it and leads to the next one.
+ * One draft for the person it was proposed to (ADR-0127, ADR-0130, ADR-0132, ADR-0139, ADR-0146), on
+ * the drafts page and in a sheet beside a conversation: who proposed it and why, in the drafter's
+ * words as theirs; what it makes or changes, what an agent could reach and which of its calls ask
+ * first, its instructions in full, when a trigger fires with who acts and who pays as its save would
+ * bind them now, and a change against the agent or trigger as it is. The actions stay at its foot:
+ * **Apply**, which waits while the server would refuse it and says why, **Edit first**, which opens
+ * the real editor filled from the draft, and **Discard**. Decided, it says what came of it, what to
+ * do with it now, and leads to the next one.
  */
 @Component({
   selector: 'app-draft-review',
   imports: [
-    NgTemplateOutlet,
     RouterLink,
     NgIcon,
     HlmButton,
     HlmSpinner,
     DraftChange,
+    Fact,
+    Folded,
     LongText,
+    Notice,
+    Setting,
+    Tile,
     Time,
     TriggerOpenEvents,
     TriggerPreviewPanel,
   ],
   providers: [
     provideIcons({
-      lucideArrowRight,
+      ...SYSTEM_KIND_ICONS,
+      lucideArrowLeft,
       lucideBot,
-      lucideCircleAlert,
-      lucideCircleCheck,
-      lucideCircleX,
-      lucideFileInput,
-      lucideMonitorSmartphone,
-      lucidePencil,
+      lucideCheck,
+      lucideGitBranch,
+      lucideGlobe,
+      lucideKeyRound,
+      lucideMessagesSquare,
       lucidePlug,
+      lucideTrash2,
       lucideUndo2,
       lucideUserRoundKey,
-      lucideWandSparkles,
+      lucideX,
       lucideZap,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col' },
+  host: { class: 'flex min-h-0 min-w-0 flex-1 flex-col' },
   template: `
     @let d = draft();
     @let open = d.state === 'PROPOSED';
     <article
-      class="flex min-w-0 flex-1 flex-col"
+      class="flex min-h-0 min-w-0 flex-1 flex-col"
       data-testid="draft-review"
       [attr.data-draft]="d.id"
       [attr.data-state]="d.state"
       [attr.aria-labelledby]="ids.title"
     >
-      <header class="flex items-start gap-3 px-4 pt-4 sm:px-5 sm:pt-5">
-        <span
-          class="bg-secondary text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-[12px]"
-          aria-hidden="true"
-        >
-          <ng-icon size="18" [name]="icon()" />
-        </span>
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <p class="text-muted-foreground text-xs font-semibold">{{ label() }}</p>
+      <header class="flex min-h-15 shrink-0 items-center gap-2 border-b px-1 md:min-h-16 md:px-2.5">
+        @if (back(); as to) {
+          <a
+            hlmBtn
+            variant="ghost"
+            size="icon"
+            class="shrink-0 text-xl"
+            aria-label="Back to drafts"
+            title="Drafts"
+            data-testid="drafts-back"
+            [routerLink]="to"
+          >
+            <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+          </a>
+        }
+        <app-tile [class]="back() ? 'max-md:hidden' : 'ms-2.5'" [icon]="icon()" />
+        <div class="min-w-0 flex-1">
           <h2
-            class="scroll-mt-20 text-lg leading-snug font-bold tracking-tight text-pretty break-words outline-none"
+            class="focus-visible:ring-ring/50 truncate rounded-sm text-base leading-[1.375rem] font-bold tracking-tight outline-none focus-visible:ring-3 lg:text-[1.0625rem]"
             tabindex="-1"
+            [attr.aria-level]="back() ? 1 : null"
             [id]="ids.title"
+            [title]="d.title"
           >
             {{ d.title }}
           </h2>
           <p
-            class="text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
-            data-testid="draft-from"
+            class="text-muted-foreground truncate text-[0.8125rem] leading-[1.125rem]"
+            data-testid="draft-what"
           >
-            <ng-icon size="13" aria-hidden="true" [name]="sourceIcons[d.source]" />
-            <span class="min-w-0 break-words">{{ by() }}</span>
-            @if (d.fileName) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <span class="min-w-0 break-all" data-testid="draft-file">{{ d.fileName }}</span>
-            }
-            <span class="text-faint" aria-hidden="true">·</span>
-            <app-time [value]="d.createdAt" />
-            @if (showConversation() && d.conversationId) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <a
-                class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
-                [routerLink]="['/c', companyId(), 'conversations', d.conversationId]"
-                >{{ d.conversationTitle ?? 'Its conversation' }}</a
-              >
+            @if (open) {
+              {{ label() }}, {{ d.source === 'IMPORT' ? 'from your file' : 'drafted by ' + by() }}
+            } @else {
+              {{ d.state === 'APPLIED' ? 'Applied' : 'Discarded' }}
+              <app-time [value]="d.decidedAt ?? d.createdAt" />
             }
           </p>
         </div>
       </header>
 
-      <div class="flex min-w-0 flex-1 flex-col gap-5 px-4 py-4 sm:px-5">
-        @if (!open) {
-          <section
-            class="flex scroll-mt-20 flex-col gap-3 rounded-[14px] border p-4 outline-none"
-            role="status"
-            tabindex="-1"
-            data-testid="draft-outcome"
-            [id]="ids.outcome"
-          >
-            <p class="flex items-start gap-2 text-sm font-semibold">
-              @if (d.state === 'APPLIED') {
-                <ng-icon
-                  name="lucideCircleCheck"
-                  size="18"
-                  class="text-success mt-px shrink-0"
-                  aria-hidden="true"
-                />
-              } @else {
-                <ng-icon
-                  name="lucideCircleX"
-                  size="18"
-                  class="text-muted-foreground mt-px shrink-0"
-                  aria-hidden="true"
-                />
-              }
-              <span>{{ outcome() }}</span>
-            </p>
-            @if (error(); as message) {
-              <p class="text-destructive text-sm" role="alert" data-testid="draft-error">
-                {{ message }}
-              </p>
-            }
-            <div class="flex flex-wrap gap-2">
-              @if (next(); as n) {
-                <button
-                  hlmBtn
-                  type="button"
-                  class="max-w-full max-sm:h-11 max-sm:w-full"
-                  data-testid="draft-next"
-                  (click)="opened.emit(n)"
+      <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-testid="page-body">
+        <div class="mx-auto flex w-full max-w-[42.5rem] flex-col gap-5 p-4 md:px-5 md:py-5">
+          @if (!open) {
+            <div
+              class="flex flex-col items-center gap-2 px-3 pt-5 text-center outline-none md:pt-7"
+              role="status"
+              tabindex="-1"
+              data-testid="draft-outcome"
+              [id]="ids.outcome"
+            >
+              <span
+                class="flex size-13 items-center justify-center rounded-full text-[1.625rem]"
+                aria-hidden="true"
+                [class]="
+                  d.state === 'APPLIED'
+                    ? 'bg-success/10 text-success'
+                    : 'bg-muted text-muted-foreground'
+                "
+              >
+                <ng-icon [name]="d.state === 'APPLIED' ? 'lucideCheck' : 'lucideX'" />
+              </span>
+              <strong class="text-lg leading-[1.5625rem] font-bold text-pretty wrap-anywhere">{{
+                outcome().title
+              }}</strong>
+              @if (outcome().note; as text) {
+                <span
+                  class="text-muted-foreground max-w-80 text-sm leading-[1.3125rem] text-pretty wrap-anywhere"
+                  >{{ text }}</span
                 >
-                  <span class="truncate">Review next: {{ n.title }}</span>
-                  <ng-icon name="lucideArrowRight" aria-hidden="true" />
-                </button>
-              }
-              @if (link(); as to) {
-                <a
-                  hlmBtn
-                  variant="outline"
-                  class="max-sm:h-11 max-sm:w-full"
-                  data-testid="draft-open"
-                  [routerLink]="to"
-                  >{{ linkText() }}</a
-                >
-              }
-              @if (d.state === 'DISCARDED') {
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  class="max-sm:h-11 max-sm:w-full"
-                  data-testid="draft-restore"
-                  [disabled]="desk.busy() !== null"
-                  (click)="desk.restore(d)"
-                >
-                  @if (desk.busy() === d.id) {
-                    <hlm-spinner aria-hidden="true" />
-                  } @else {
-                    <ng-icon name="lucideUndo2" aria-hidden="true" />
-                  }
-                  Restore
-                </button>
               }
             </div>
-          </section>
-        }
-
-        @if (d.source === 'IMPORT') {
-          @if (d.note) {
-            <section
-              class="flex flex-col gap-1.5"
-              data-testid="draft-note"
-              [attr.aria-labelledby]="ids.note"
-            >
-              <h3 class="text-sm font-bold" [id]="ids.note">What to know first</h3>
-              <ul class="list-disc space-y-1 ps-5 text-sm leading-relaxed">
-                @for (line of noteLines(d.note); track $index) {
-                  <li class="text-pretty break-words">{{ line }}</li>
-                }
-              </ul>
-            </section>
-          }
-        } @else if (d.note) {
-          <figure class="flex flex-col gap-1" data-testid="draft-note">
-            <figcaption class="text-muted-foreground text-xs font-semibold">
-              Why, in {{ possessive() }} words
-            </figcaption>
-            <blockquote class="text-[0.9375rem] leading-relaxed text-pretty whitespace-pre-line">
-              {{ d.note }}
-            </blockquote>
-          </figure>
-        }
-
-        @if (reach(); as list) {
-          <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.reach">
-            <h3 class="text-sm font-bold" [id]="ids.reach">What it may do</h3>
-            @if (list.length > 0) {
-              <ul class="divide-y rounded-[14px] border" data-testid="draft-reach">
-                @for (row of list; track row.key) {
-                  <li class="flex min-w-0 flex-col gap-1 px-3.5 py-3" [attr.data-reach]="row.key">
-                    <p class="flex flex-wrap items-baseline gap-x-2">
-                      <span
-                        class="text-sm font-semibold break-all"
-                        [class.font-mono]="row.kind !== 'system'"
-                        [class.text-xs]="row.kind !== 'system'"
-                        >{{ row.name }}</span
-                      >
-                      @if (row.detail) {
-                        <span class="text-muted-foreground text-xs">{{ row.detail }}</span>
-                      }
-                    </p>
-                    @for (line of row.lines; track line.label) {
-                      @if (line.tone === 'note') {
-                        <p class="text-muted-foreground text-[0.8125rem] text-pretty">
-                          {{ line.label }}
-                        </p>
-                      } @else {
-                        @let key = row.key + line.label;
-                        @let all = unfolded().includes(key);
-                        <p class="text-[0.8125rem] text-pretty" [attr.data-tone]="line.tone">
-                          <span
-                            class="font-semibold"
-                            [class]="line.tone === 'warn' ? 'text-warning' : 'text-foreground'"
-                            >{{ line.label }}:</span
-                          >
-                          <span class="text-muted-foreground">
-                            {{
-                              (all ? line.items : line.items.slice(0, shownTools)).join(', ')
-                            }}</span
-                          >
-                          @if (!all && line.items.length > shownTools) {
-                            <button
-                              type="button"
-                              class="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                              data-testid="draft-more-tools"
-                              (click)="unfold(key)"
-                            >
-                              &ngsp;and {{ line.items.length - shownTools }} more
-                            </button>
-                          }
-                        </p>
-                      }
-                    }
+            @if (error(); as message) {
+              <app-notice tone="fail" role="alert" data-testid="draft-error">{{
+                message
+              }}</app-notice>
+            }
+            @if (d.state === 'APPLIED' && link(); as to) {
+              <ul class="divide-y overflow-hidden rounded-[14px] border" aria-label="What is next">
+                @for (system of unconnected(); track system.id) {
+                  <li>
+                    <a
+                      app-setting
+                      icon="lucideKeyRound"
+                      tone="human"
+                      data-testid="draft-next-connect"
+                      [name]="'Connect your ' + system.name + ' account'"
+                      [value]="'It cannot use ' + system.name + ' for you without it'"
+                      [routerLink]="['/c', companyId(), 'accounts']"
+                      [fragment]="'system-' + system.id"
+                    ></a>
                   </li>
                 }
+                @if (d.kind === 'AGENT') {
+                  <li>
+                    <a
+                      app-setting
+                      icon="lucideMessagesSquare"
+                      name="Try it in a conversation"
+                      data-testid="draft-try"
+                      [routerLink]="['/c', companyId(), 'conversations', 'new']"
+                      [queryParams]="{ agentId: d.objectId }"
+                    ></a>
+                  </li>
+                }
+                <li>
+                  <a
+                    app-setting
+                    data-testid="draft-open"
+                    [icon]="icon()"
+                    [name]="linkText()"
+                    [routerLink]="to"
+                  ></a>
+                </li>
               </ul>
-            } @else {
-              <p class="text-muted-foreground text-sm" data-testid="draft-reach-none">
-                It reaches no system, repository or network host: it only talks and works in its own
-                workspace.
-              </p>
             }
-          </section>
-        }
-
-        @if (d.kind === 'TRIGGER') {
-          <ng-container [ngTemplateOutlet]="about" />
-          <ng-container [ngTemplateOutlet]="told" />
-        }
-
-        @if (open && isTrigger()) {
-          @if (previewed() || preview.isLoading() || previewProblem()) {
-            <app-trigger-preview-panel
-              [preview]="previewed()"
-              [loading]="preview.isLoading()"
-              [problem]="previewProblem()"
-              hint="Asking what its runs would act with…"
-              [reader]="caller.id()"
-              [titled]="false"
-            />
           }
-          @if (previewed()?.openToAnyone; as who) {
-            <app-trigger-open-events
-              [open]="who"
-              [agentName]="agentName()"
-              [fixable]="d.kind === 'TRIGGER'"
-              [(acknowledged)]="acknowledged"
-              (askEveryWrite)="askEveryWrite()"
-            />
-          }
-        }
 
-        @if (open && change(); as c) {
-          <section class="flex flex-col gap-2.5" [attr.aria-labelledby]="ids.change">
-            <h3 class="text-sm font-bold" [id]="ids.change" data-testid="change-target">
-              What changes on
-              @if (link(); as to) {
-                <a
-                  class="text-primary focus-visible:ring-ring/50 rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3"
-                  [routerLink]="to"
-                  >{{ c.targetName }}</a
-                >
+          @if (d.source === 'IMPORT') {
+            @if (d.note) {
+              <section
+                class="bg-muted rounded-[14px] px-3.5 py-3"
+                data-testid="draft-note"
+                [attr.aria-labelledby]="ids.note"
+              >
+                <h3 [class]="quiet" [id]="ids.note">What to know first</h3>
+                <ul class="list-disc space-y-1 ps-4 pt-1 text-sm leading-[1.3125rem]">
+                  @for (line of noteLines(d.note); track $index) {
+                    <li class="text-pretty wrap-anywhere">{{ line }}</li>
+                  }
+                </ul>
+              </section>
+            }
+          } @else if (d.note) {
+            <figure
+              class="bg-muted flex flex-col gap-1 rounded-[14px] px-3.5 py-3"
+              data-testid="draft-note"
+            >
+              <figcaption [class]="quiet">Why, in {{ possessive() }} words</figcaption>
+              <blockquote
+                class="text-sm leading-[1.3125rem] text-pretty wrap-anywhere whitespace-pre-line"
+              >
+                {{ d.note }}
+              </blockquote>
+            </figure>
+          }
+
+          @if (rows().length > 0) {
+            <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.rows">
+              <h3 [class]="quiet" [id]="ids.rows">What it is</h3>
+              <dl class="rounded-[14px] border px-3.5 py-1.5" data-testid="draft-rows">
+                @for (row of rows(); track row.key) {
+                  <div app-fact [name]="row.label">
+                    <span class="whitespace-pre-line" [attr.data-field]="row.key">{{
+                      row.text
+                    }}</span>
+                  </div>
+                }
+              </dl>
+            </section>
+          }
+
+          @if (open && isTrigger()) {
+            @if (previewed() || preview.isLoading() || previewProblem()) {
+              <app-trigger-preview-panel
+                [preview]="previewed()"
+                [loading]="preview.isLoading()"
+                [problem]="previewProblem()"
+                hint="Asking what its runs would act with…"
+                [reader]="caller.id()"
+                [titled]="false"
+              />
+            }
+            @if (previewed()?.openToAnyone; as who) {
+              <app-trigger-open-events
+                [open]="who"
+                [agentName]="agentName()"
+                [fixable]="d.kind === 'TRIGGER'"
+                [(acknowledged)]="acknowledged"
+                (askEveryWrite)="askEveryWrite()"
+              />
+            }
+          }
+
+          @if (open && change(); as c) {
+            <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.change">
+              <h3 [class]="quiet" [id]="ids.change" data-testid="change-target">
+                What changes on
+                @if (link(); as to) {
+                  <a
+                    class="text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-4 outline-none focus-visible:ring-3"
+                    [routerLink]="to"
+                    >{{ c.targetName }}</a
+                  >
+                } @else {
+                  {{ c.targetName }}
+                }
+              </h3>
+              <app-draft-change [change]="c" />
+            </section>
+          } @else if (open && reading()) {
+            <p class="text-muted-foreground text-sm" data-testid="change-reading">
+              Reading what it changes…
+            </p>
+          }
+
+          @if (reach(); as list) {
+            <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.reach">
+              <h3 [class]="quiet" [id]="ids.reach">
+                {{ change() ? 'What it may do afterwards' : 'What it may do' }}
+              </h3>
+              @if (list.length > 0) {
+                <ul class="divide-y rounded-[14px] border" data-testid="draft-reach">
+                  @for (row of list; track row.key) {
+                    <li
+                      class="flex min-w-0 items-start gap-3 px-3.5 py-2.5"
+                      [attr.data-reach]="row.key"
+                    >
+                      <ng-icon
+                        class="text-muted-foreground mt-0.5 shrink-0 text-lg"
+                        aria-hidden="true"
+                        [name]="row.icon"
+                      />
+                      <div class="min-w-0 flex-1 text-[0.8125rem] leading-[1.1875rem]">
+                        <p class="text-sm leading-5 font-semibold wrap-anywhere">
+                          {{ row.name }}
+                          @if (row.detail) {
+                            <span class="text-muted-foreground text-[0.8125rem] font-normal">{{
+                              row.detail
+                            }}</span>
+                          }
+                        </p>
+                        @for (line of row.lines; track line.label) {
+                          @if (line.tone === 'note') {
+                            <p class="text-muted-foreground text-pretty">{{ line.label }}</p>
+                          } @else {
+                            @let key = row.key + line.label;
+                            @let all = unfolded().includes(key);
+                            <p class="text-pretty" [attr.data-tone]="line.tone">
+                              <span
+                                class="font-semibold"
+                                [class]="line.tone === 'warn' ? 'text-warning' : 'text-foreground'"
+                                >{{ line.label }}:</span
+                              >
+                              <span class="text-muted-foreground">
+                                {{
+                                  (all ? line.items : line.items.slice(0, shownTools)).join(', ')
+                                }}</span
+                              >
+                              @if (!all && line.items.length > shownTools) {
+                                <button
+                                  type="button"
+                                  class="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
+                                  data-testid="draft-more-tools"
+                                  (click)="unfold(key)"
+                                >
+                                  &ngsp;and {{ line.items.length - shownTools }} more
+                                </button>
+                              }
+                            </p>
+                          }
+                        }
+                      </div>
+                      @if (asksFirst(row)) {
+                        <span
+                          class="bg-human-soft text-human shrink-0 rounded-full px-2.5 py-0.5 text-xs leading-[1.125rem] font-semibold"
+                          >Asks first</span
+                        >
+                      }
+                    </li>
+                  }
+                </ul>
               } @else {
-                {{ c.targetName }}
+                <p class="text-muted-foreground text-sm text-pretty" data-testid="draft-reach-none">
+                  It reaches no system, repository or network host: it only talks and works in its
+                  own workspace.
+                </p>
               }
-            </h3>
-            <app-draft-change [change]="c" />
-          </section>
-        } @else if (open && reading()) {
-          <p class="text-muted-foreground text-sm" data-testid="change-reading">
-            Reading what it changes…
-          </p>
-        }
+            </section>
+          }
 
-        @if (d.kind === 'AGENT') {
-          @if (instructions()) {
-            <ng-container [ngTemplateOutlet]="told" />
-          } @else if (d.state !== 'APPLIED') {
+          @if (instructions(); as text) {
+            <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.text">
+              <h3 [class]="quiet" [id]="ids.text">
+                {{ d.kind === 'TRIGGER' ? 'What it says to the agent' : 'Its instructions' }}
+              </h3>
+              <app-long-text data-testid="draft-instructions" [text]="text" />
+            </section>
+          } @else if (d.kind === 'AGENT' && d.state !== 'APPLIED') {
             <p class="text-muted-foreground text-sm" data-testid="draft-no-instructions">
               It has no instructions yet. Edit it first to write them.
             </p>
           }
-        }
 
-        @if (d.kind !== 'TRIGGER') {
-          <ng-container [ngTemplateOutlet]="about" />
-        }
+          @if (open && !hold()) {
+            <app-notice data-testid="draft-applies">{{ applies() }}</app-notice>
+          }
 
-        @if (d.kind !== 'CONNECT_ACCOUNT') {
-          <details class="text-xs" data-testid="draft-request">
-            <summary
-              class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 w-fit cursor-pointer rounded-sm py-1 font-semibold outline-none focus-visible:ring-3"
+          <div class="flex flex-col gap-1.5">
+            <p
+              class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] text-pretty wrap-anywhere"
+              data-testid="draft-from"
             >
-              The request it sends, as it is
-            </summary>
-            <pre
-              class="bg-muted mt-1.5 max-h-80 overflow-auto rounded-[10px] p-3 font-mono text-xs break-words whitespace-pre-wrap"
-              >{{ json() }}</pre>
-          </details>
-        }
+              {{ by() }}
+              @if (d.fileName) {
+                · <span data-testid="draft-file">{{ d.fileName }}</span>
+              }
+              · <app-time [value]="d.createdAt" />
+              @if (showConversation() && d.conversationId) {
+                ·
+                <a
+                  class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
+                  [routerLink]="['/c', companyId(), 'conversations', d.conversationId]"
+                  >{{ d.conversationTitle ?? 'Its conversation' }}</a
+                >
+              }
+            </p>
+            @if (d.kind !== 'CONNECT_ACCOUNT') {
+              <app-folded heading="The request as it is sent" data-testid="draft-request">
+                <pre
+                  class="bg-code mt-1 max-h-80 overflow-auto rounded-[10px] border p-3 font-mono text-xs wrap-anywhere whitespace-pre-wrap"
+                  >{{ json() }}</pre>
+              </app-folded>
+            }
+          </div>
+        </div>
       </div>
 
-      @if (open) {
-        <footer
-          class="bg-card sticky bottom-(--tab-bar) z-[2] flex flex-col gap-2 rounded-b-[20px] border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5"
-          data-testid="draft-actions"
-        >
+      <footer
+        class="flex shrink-0 flex-col gap-2.5 border-t px-4 pt-2.5 pb-4 max-md:[&_[hlmBtn]]:h-[46px] md:px-5 md:py-3"
+        data-testid="draft-actions"
+      >
+        @if (open) {
           @if (error(); as message) {
-            <p
-              class="text-destructive flex items-start gap-1.5 text-sm text-pretty"
-              role="alert"
-              data-testid="draft-error"
-            >
-              <ng-icon name="lucideCircleAlert" class="mt-0.5 shrink-0" aria-hidden="true" />
-              <span class="min-w-0">{{ message }}</span>
+            <p class="text-destructive text-sm text-pretty" role="alert" data-testid="draft-error">
+              {{ message }}
             </p>
           } @else if (hold(); as h) {
             <p
-              class="text-xs text-pretty"
+              class="text-[0.8125rem] leading-[1.125rem] text-pretty"
               [class]="holdTone()"
               [id]="ids.hold"
               [attr.data-testid]="h.id"
@@ -449,26 +508,28 @@ let nextId = 0;
                 </button>
               }
             </p>
-          } @else {
-            <p class="text-muted-foreground text-xs text-pretty" data-testid="draft-applies">
-              {{ applies() }}
-            </p>
           }
-          <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-2.5">
+            <button
+              hlmBtn
+              variant="ghost"
+              type="button"
+              class="text-destructive hover:text-destructive max-md:text-foreground max-md:border-input shrink-0 max-md:w-[46px] max-md:border max-md:p-0 md:me-auto"
+              data-testid="draft-discard"
+              [disabled]="desk.busy() !== null"
+              (click)="desk.discard(d)"
+            >
+              <span class="inline-flex text-lg md:hidden" aria-hidden="true"
+                ><ng-icon name="lucideTrash2"
+              /></span>
+              <span class="max-md:sr-only">Discard</span>
+            </button>
             @if (d.kind === 'CONNECT_ACCOUNT') {
-              <a
-                hlmBtn
-                class="max-sm:h-11 max-sm:flex-1"
-                data-testid="draft-connect"
-                [routerLink]="['/c', companyId(), 'accounts']"
-                [fragment]="'system-' + d.body['systemId']"
-                >Connect on Accounts</a
-              >
               <button
                 hlmBtn
                 variant="outline"
                 type="button"
-                class="max-sm:h-11 max-sm:flex-1"
+                class="max-md:flex-1"
                 data-testid="draft-connected"
                 [disabled]="desk.busy() !== null || !!hold()"
                 (click)="desk.recordConnected(d)"
@@ -478,11 +539,30 @@ let nextId = 0;
                 }
                 I connected it
               </button>
+              <a
+                hlmBtn
+                class="max-md:flex-1"
+                data-testid="draft-connect"
+                [routerLink]="['/c', companyId(), 'accounts']"
+                [fragment]="'system-' + d.body['systemId']"
+                >Connect it</a
+              >
             } @else {
+              @if (editor(); as to) {
+                <a
+                  hlmBtn
+                  variant="outline"
+                  class="max-md:flex-1"
+                  data-testid="draft-edit"
+                  [routerLink]="to"
+                  [queryParams]="{ draftId: d.id }"
+                  >Edit first</a
+                >
+              }
               <button
                 hlmBtn
                 type="button"
-                class="max-sm:h-11 max-sm:flex-1"
+                class="max-md:flex-1"
                 data-testid="draft-apply"
                 [attr.aria-describedby]="hold() ? ids.hold : null"
                 [disabled]="desk.busy() !== null || !!hold()"
@@ -491,70 +571,54 @@ let nextId = 0;
                 @if (desk.busy() === d.id) {
                   <hlm-spinner aria-hidden="true" />
                 }
-                {{ applyText() }}
+                {{ unrecorded() ? 'Mark as applied' : 'Apply' }}
               </button>
-              @if (editor(); as to) {
-                <a
-                  hlmBtn
-                  variant="outline"
-                  class="max-sm:h-11 max-sm:flex-1"
-                  data-testid="draft-edit"
-                  [routerLink]="to"
-                  [queryParams]="{ draftId: d.id }"
-                >
-                  <ng-icon name="lucidePencil" aria-hidden="true" />
-                  Edit first
-                </a>
-              }
             }
-            <button
-              hlmBtn
-              variant="ghost"
-              type="button"
-              class="text-muted-foreground max-sm:h-11 sm:ms-auto"
-              data-testid="draft-discard"
-              [disabled]="desk.busy() !== null"
-              (click)="desk.discard(d)"
-            >
-              Discard
-            </button>
           </div>
-        </footer>
-      }
-
-      <ng-template #about>
-        @if (rows().length > 0) {
-          <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.rows">
-            <h3 class="text-sm font-bold" [id]="ids.rows">{{ rowsTitle() }}</h3>
-            <dl
-              class="grid gap-x-4 gap-y-0.5 text-sm sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-y-2"
-              data-testid="draft-rows"
+        } @else {
+          <div class="flex items-center justify-end gap-2.5">
+            @if (d.state === 'DISCARDED') {
+              <button
+                hlmBtn
+                variant="ghost"
+                type="button"
+                class="max-md:px-3 md:me-auto"
+                data-testid="draft-restore"
+                [disabled]="desk.busy() !== null"
+                (click)="desk.restore(d)"
+              >
+                @if (desk.busy() === d.id) {
+                  <hlm-spinner aria-hidden="true" />
+                } @else {
+                  <ng-icon name="lucideUndo2" aria-hidden="true" />
+                }
+                Restore
+              </button>
+            }
+            <a
+              hlmBtn
+              variant="outline"
+              data-testid="draft-all"
+              [class]="next() ? '' : 'max-md:flex-1'"
+              [routerLink]="['/c', companyId(), 'drafts']"
+              >All drafts</a
             >
-              @for (row of rows(); track row.key) {
-                <dt class="text-muted-foreground text-xs font-semibold sm:pt-0.5">
-                  {{ row.label }}
-                </dt>
-                <dd
-                  class="min-w-0 break-words whitespace-pre-line max-sm:mb-2"
-                  [attr.data-field]="row.key"
-                >
-                  {{ row.text }}
-                </dd>
-              }
-            </dl>
-          </section>
+            @if (next(); as n) {
+              <button
+                hlmBtn
+                type="button"
+                class="max-md:flex-1"
+                data-testid="draft-next"
+                [attr.aria-label]="'Next draft: ' + n.title"
+                [title]="n.title"
+                (click)="opened.emit(n)"
+              >
+                Next draft
+              </button>
+            }
+          </div>
         }
-      </ng-template>
-      <ng-template #told>
-        @if (instructions(); as text) {
-          <section class="flex flex-col gap-2" [attr.aria-labelledby]="ids.text">
-            <h3 class="text-sm font-bold" [id]="ids.text">
-              {{ d.kind === 'TRIGGER' ? 'What the agent is told each time' : 'Its instructions' }}
-            </h3>
-            <app-long-text [text]="text" data-testid="draft-instructions" />
-          </section>
-        }
-      </ng-template>
+      </footer>
     </article>
   `,
 })
@@ -567,11 +631,15 @@ export class DraftReview {
   readonly draft = input.required<Draft>();
   /** With a link to the conversation it was drafted in; off beside that conversation. */
   readonly showConversation = input(true);
+  /** The way back to the list, where the review is a screen of its own. */
+  readonly back = input<readonly unknown[] | null>(null);
   /** The person goes on to another draft: the next one, or the one this needs first. */
   readonly opened = output<Draft>();
 
   protected readonly shownTools = SHOWN_TOOLS;
-  protected readonly sourceIcons = DRAFT_SOURCE_ICONS;
+  protected readonly asksFirst = asksFirst;
+  protected readonly quiet =
+    'text-muted-foreground text-[0.8125rem] leading-[1.125rem] font-semibold';
   protected readonly ids = (() => {
     const n = nextId++;
     const id = (part: string) => `draft-review-${n}-${part}`;
@@ -757,8 +825,13 @@ export class DraftReview {
 
   protected readonly reach = computed<readonly ReachRow[] | null>(() => {
     const d = this.draft();
-    if (d.kind !== 'AGENT' || d.state === 'APPLIED') return null;
-    return this.factsRead() ? agentReach(d.body, this.facts()) : null;
+    if (!this.factsRead()) return null;
+    if (d.kind === 'AGENT') return d.state === 'APPLIED' ? null : agentReach(d.body, this.facts());
+    // A change of what an agent reaches says what that comes to, not only the difference.
+    const target = this.change() && !this.change()!.blocked ? this.target() : undefined;
+    return target && 'agent' in target && REACHES.some((key) => Array.isArray(d.body[key]))
+      ? reachAfter(mergedAgent(d, target.agent, this.facts()))
+      : null;
   });
   protected readonly rows = computed<readonly FactRow[]>(() => {
     const d = this.draft();
@@ -775,16 +848,6 @@ export class DraftReview {
         return [];
     }
   });
-  protected readonly rowsTitle = computed(() => {
-    switch (this.draft().kind) {
-      case 'AGENT':
-        return 'About it';
-      case 'TRIGGER':
-        return 'When it fires, and what then';
-      default:
-        return 'The server';
-    }
-  });
   protected readonly instructions = computed(() => {
     const d = this.draft();
     if (d.state === 'APPLIED') return null;
@@ -794,25 +857,65 @@ export class DraftReview {
   });
   protected readonly json = computed(() => JSON.stringify(this.draft().body, null, 2));
 
-  protected readonly outcome = computed(() => {
+  /** What came of it, and what that means. */
+  protected readonly outcome = computed<{ title: string; note: string | null }>(() => {
     const d = this.draft();
-    if (d.state === 'DISCARDED') return 'Discarded. Nothing changed.';
+    if (d.state === 'DISCARDED') return { title: 'Discarded', note: 'Nothing changed.' };
+    // No name: who adjusted it in the editor first may have given it another one.
     switch (d.kind) {
-      case 'AGENT':
-        return 'Applied: the agent is there to use.';
+      case 'AGENT': {
+        const shared = ['shareGroupIds', 'sharePrincipalIds'].some(
+          (key) => Array.isArray(d.body[key]) && d.body[key].length > 0,
+        );
+        return {
+          title: 'The agent is ready',
+          note: shared
+            ? 'You and everyone it is shared with can use it.'
+            : 'Only you see it until you share it.',
+        };
+      }
       case 'TRIGGER':
-        return d.body['shadow'] === true
-          ? 'Applied: the trigger runs in shadow mode, where it writes nothing.'
-          : 'Applied: the trigger fires from now on.';
+        return {
+          title: 'The trigger is on',
+          note:
+            d.body['shadow'] === true
+              ? 'It runs in shadow mode, where it writes nothing.'
+              : 'It fires from now on. You can pause it at any time.',
+        };
       case 'PERSONAL_SERVER':
-        return 'Applied: the server is among your accounts, where you sign in to it.';
+        return {
+          title: 'The server is added',
+          note: 'It is among your accounts, where you sign in to it.',
+        };
       case 'CONNECT_ACCOUNT':
-        return 'Your account is connected.';
+        return { title: 'Your account is connected', note: null };
       case 'TRIGGER_CHANGE':
-        return 'Applied: the trigger is changed.';
+        return { title: 'The trigger is changed', note: d.title };
       default:
-        return 'Applied: the agent is changed.';
+        return { title: 'The agent is changed', note: d.title };
     }
+  });
+
+  /** An applied agent's systems where the person has no account it could act with yet. */
+  private readonly accounts = resource({
+    params: () => {
+      const d = this.draft();
+      const systems = d.body['systems'];
+      return d.kind === 'AGENT' && d.state === 'APPLIED' && Array.isArray(systems) && systems.length
+        ? this.companyId()
+        : undefined;
+    },
+    loader: ({ params: companyId }) => this.api.invoke(listMyAccounts, { companyId }),
+  });
+  protected readonly unconnected = computed(() => {
+    if (!this.accounts.hasValue()) return [];
+    const wanted = (this.draft().body['systems'] as { systemId?: unknown }[]).map((s) =>
+      String(s.systemId),
+    );
+    return this.accounts
+      .value()!
+      .items.filter((a) => a.binding === 'CONNECT' && wanted.includes(a.system.id))
+      .map((a) => a.system);
   });
 
   // --- What the person does ----------------------------------------------------------------------------
@@ -825,20 +928,6 @@ export class DraftReview {
     if (isChange(d) && (this.reading() || this.change()?.blocked)) return null;
     return draftEditor(this.companyId(), d);
   });
-  protected readonly applyText = computed(() => {
-    if (this.unrecorded()) return 'Mark as applied';
-    switch (this.draft().kind) {
-      case 'AGENT':
-        return 'Create agent';
-      case 'TRIGGER':
-        return 'Create trigger';
-      case 'PERSONAL_SERVER':
-        return 'Add server';
-      default:
-        return 'Apply change';
-    }
-  });
-
   /** Why Apply waits, with the draft to review first where there is one. */
   protected readonly hold = computed<{ id: string; text: string; first?: Draft } | null>(() => {
     if (this.unrecorded()) return null;
@@ -906,7 +995,9 @@ export class DraftReview {
       case 'AGENT':
         return 'It is made as yours, as if you saved it in Tinfirm’s editor.';
       case 'TRIGGER':
-        return 'It is made as yours and fires from then on.';
+        return this.draft().body['shadow'] === true
+          ? 'It starts as yours as soon as you apply it, in shadow mode: it writes nothing.'
+          : 'It starts as yours as soon as you apply it. You can pause it at any time.';
       case 'PERSONAL_SERVER':
         return 'It is added for you alone. You sign in to it on Accounts.';
       case 'CONNECT_ACCOUNT':

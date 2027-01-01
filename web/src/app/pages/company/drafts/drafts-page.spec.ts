@@ -26,6 +26,7 @@ import { type Answer, Refuse, serve } from '../../../testing/serve';
 import {
   fakeCurrentCompany,
   fakeNotify,
+  fakeScreen,
   provideTestHttp,
   settle,
 } from '../../../testing/test-helpers';
@@ -141,6 +142,11 @@ describe('DraftsPage', () => {
     button(testid).click();
     return serve(http, routes());
   };
+  /** "Apply 2" in the question of Apply all, which stands over the page. */
+  const confirm = (): Promise<TestRequest[]> => {
+    document.querySelector<HTMLElement>('[data-testid=apply-drafts-apply]')!.click();
+    return serve(http, routes());
+  };
   const sent = (served: TestRequest[], method = 'POST') =>
     served
       .filter((r) => r.request.method === method && !r.request.url.endsWith('/preview'))
@@ -154,6 +160,7 @@ describe('DraftsPage', () => {
     for (const id of ['d1', 'd2', 'd3', 'd4', 'd6', 'd7']) madeObjects().delete(id);
   });
   afterEach(() => {
+    vi.unstubAllGlobals();
     el.remove();
     http.verify();
   });
@@ -171,16 +178,14 @@ describe('DraftsPage', () => {
       { ...aDraft({ id: 'd7', title: 'An old one' }), ...APPLIED, objectId: 'a7' },
     ]);
     const groups = [...el.querySelectorAll<HTMLElement>('[data-group]')];
-    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual([
-      'From Claude Code',
-      'From Setup assistant',
-    ]);
+    expect(groups.map((g) => g.getAttribute('aria-label'))).toEqual(['From Claude Code']);
     expect(words(groups[0]!.querySelector('[data-draft=d2]'))).toBe(
-      'A monthly report New trigger · after “A release notes writer”',
+      'A monthly report New trigger, after “A release notes writer”',
     );
-    expect(words(groups[1]!)).toContain('Decided (1)');
+    expect(say('drafts-done')).toContain('Decided 1');
+    expect($<HTMLDetailsElement>('[data-testid=drafts-done] details')?.open).toBe(false);
     expect($('[data-testid=draft-review]')?.getAttribute('data-draft')).toBe('d1');
-    expect($('[data-draft=d1]')?.getAttribute('aria-current')).toBe('true');
+    expect($('[data-draft=d1]')?.getAttribute('aria-current')).toBe('page');
     expect(say('draft-note')).toBe(
       'Why, in Claude Code’s words Writes the notes from the merged pull requests.',
     );
@@ -221,12 +226,12 @@ describe('DraftsPage', () => {
     expect(body(served, 'agents')).toEqual(aDraft().body);
     expect(body(served, 'drafts/d1/applied')).toEqual({ objectId: 'a9' });
     // The review stays on it and says what came of it, where the reader is now.
-    expect(say('draft-outcome')).toContain('Applied: the agent is there to use.');
+    expect(say('draft-outcome')).toBe('The agent is ready Only you see it until you share it.');
     expect(document.activeElement).toBe($('[data-testid=draft-outcome]'));
     expect($('[data-testid=draft-open]')?.getAttribute('href')).toBe('/c/c1/agents/a9');
     expect($('[data-testid=draft-apply]')).toBeNull();
 
-    expect(say('draft-next')).toBe('Review next: A monthly report');
+    expect(say('draft-next')).toBe('Next draft');
     button('draft-next').click();
     expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'drafts', 'd2']);
   });
@@ -311,7 +316,12 @@ describe('DraftsPage', () => {
     });
     await open([aDraft(), aTriggerDraft(), anAccountDraft(), server, aChangeDraft()]);
     expect(say('apply-all')).toBe('Apply 2 new');
-    const served = await click('apply-all');
+    // It asks first: what it applies, in which order, and what starts at once.
+    expect(sent(await click('apply-all'))).toEqual([]);
+    expect(words(document.querySelector('[data-testid=apply-drafts] ol'))).toBe(
+      'A release notes writer New agent A monthly report New trigger, starts at once',
+    );
+    const served = await confirm();
     expect(sent(served)).toEqual(['agents', 'drafts/d1/applied', 'triggers', 'drafts/d2/applied']);
     expect(body(served, 'triggers')).toMatchObject({ agentId: 'a9', agentVersion: 1 });
     expect(notify.success).toHaveBeenCalledWith('Applied 2 drafts', undefined);
@@ -324,17 +334,18 @@ describe('DraftsPage', () => {
     await open([aDraft(), aTriggerDraft()], {
       routes: { [`POST ${API}/agents`]: new Refuse(409, 'DUPLICATE_AGENT_NAME') },
     });
-    expect(sent(await click('apply-all'))).toEqual(['agents']);
+    await click('apply-all');
+    expect(sent(await confirm())).toEqual(['agents']);
     expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'drafts', 'd1']);
     expect(say('draft-error')).toBe('An agent with this name already exists.');
-    expect(words($('[data-draft=d1]'))).toContain('Refused: open it to see why');
+    expect(words($('[data-draft=d1]'))).toContain('Refused');
     expect(notify.success).not.toHaveBeenCalled();
   });
 
   it('discards with Undo, and restores what was discarded', async () => {
     await open([aDraft()]);
     expect(sent(await click('draft-discard'))).toEqual(['drafts/d1/discard']);
-    expect(say('draft-outcome')).toContain('Discarded. Nothing changed.');
+    expect(say('draft-outcome')).toBe('Discarded Nothing changed.');
     const [title, detail, action] = notify.success.mock.calls[0]!;
     expect([title, detail, action.label]).toEqual(['Discarded', 'A release notes writer', 'Undo']);
     action.run();
@@ -378,7 +389,7 @@ describe('DraftsPage', () => {
     given = { [`GET ${API}/me/accounts`]: mine({ id: 'acc1', status: 'OK' }) };
     const served = await click('draft-connected');
     expect(body(served, 'drafts/d3/applied')).toEqual({ objectId: 'acc1' });
-    expect(say('draft-outcome')).toContain('Your account is connected.');
+    expect(say('draft-outcome')).toBe('Your account is connected');
   });
 
   it('records an account only once every draft it needs is applied', async () => {
@@ -436,7 +447,7 @@ describe('DraftsPage', () => {
     expect(sent(served)).toEqual(['drafts/d6/applied']);
     expect(sent(served, 'PATCH')).toEqual([]);
     expect(body(served, 'drafts/d6/applied')).toEqual({ objectId: IDS.agent });
-    expect(say('draft-outcome')).toContain('Applied: the agent is changed.');
+    expect(say('draft-outcome')).toContain('The agent is changed');
   });
 
   it('shows a change against the agent as it is now, and applies it while it is so', async () => {
@@ -455,7 +466,7 @@ describe('DraftsPage', () => {
     expect(sent(served, 'PATCH')).toEqual([`agents/${IDS.agent}`]);
     expect(body(served, `agents/${IDS.agent}`)).toEqual(aChangeDraft().body);
     expect(body(served, 'drafts/d6/applied')).toEqual({ objectId: IDS.agent });
-    expect(say('draft-outcome')).toContain('Applied: the agent is changed.');
+    expect(say('draft-outcome')).toContain('The agent is changed');
   });
 
   it('refuses a change whose agent changed while the review showed it, and shows it anew', async () => {
@@ -532,22 +543,69 @@ describe('DraftsPage', () => {
   });
 
   it('gives the list and a review a screen each on a phone', async () => {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-    try {
-      await open([aDraft()]);
-      expect($('[data-testid=drafts-list]')).not.toBeNull();
-      expect($('[data-testid=draft-review]')).toBeNull();
-      await show('d1');
-      expect($('[data-testid=drafts-list]')).toBeNull();
-      expect($('[data-testid=draft-review]')).not.toBeNull();
-    } finally {
-      window.matchMedia = original;
-    }
+    fakeScreen(24);
+    await open([aDraft(), aTriggerDraft()]);
+    expect($('[data-testid=drafts-list]')).not.toBeNull();
+    expect($('[data-testid=draft-review]')).toBeNull();
+    expect(say('drafts-wait')).toBe('2 wait for you');
+    await show('d1');
+    expect($('[data-testid=drafts-list]')).toBeNull();
+    expect($('[data-testid=draft-review]')).not.toBeNull();
+    expect(say('draft-what')).toBe('New agent, drafted by Setup assistant');
+  });
+
+  it('leads from an applied agent to the accounts it still needs, then to a conversation', async () => {
+    const applied: Draft = { ...aDraft(), ...APPLIED, objectId: 'a9' };
+    const row = (id: string, name: string, binding: string) => ({
+      system: { id, name },
+      binding,
+      grants: [],
+      oauthAvailable: true,
+      account: null,
+    });
+    await open(
+      [
+        {
+          ...applied,
+          body: {
+            ...applied.body,
+            systems: [{ systemId: IDS.jira }, { systemId: IDS.github }],
+          },
+        },
+      ],
+      {
+        draftId: 'd1',
+        routes: {
+          [`GET ${API}/me/accounts`]: {
+            items: [
+              row(IDS.jira, 'Jira', 'CONNECT'),
+              row(IDS.github, 'GitHub', 'OWN'),
+              // Not one the agent uses.
+              row(IDS.slack, 'Slack', 'CONNECT'),
+            ],
+          },
+        },
+      },
+    );
+    const steps = [...el.querySelectorAll('[data-testid=draft-next-connect]')];
+    expect(steps.map((step) => words(step))).toEqual([
+      'Connect your Jira account It cannot use Jira for you without it',
+    ]);
+    expect(steps[0]?.getAttribute('href')).toBe(`/c/c1/accounts#system-${IDS.jira}`);
+    expect($('[data-testid=draft-try]')?.getAttribute('href')).toBe(
+      '/c/c1/conversations/new?agentId=a9',
+    );
+  });
+
+  it('folds long instructions until the person asks for all of them', async () => {
+    const lines = Array.from({ length: 20 }, (_, i) => `Line ${i + 1}.`);
+    await open([aDraft({ body: { ...aDraft().body, instructions: lines.join('\n') } })]);
+    const more = button('long-text-more');
+    expect(words(more)).toBe('All 20 lines');
+    expect(more.getAttribute('aria-expanded')).toBe('false');
+    more.click();
+    await settle();
+    expect(words(button('long-text-more'))).toBe('Show less');
   });
 
   describe('an agent’s file the person imported (ADR-0139)', () => {
@@ -582,7 +640,7 @@ describe('DraftsPage', () => {
       expect(body(served, `agents/${IDS.agent}/definition`)).toEqual({
         description: 'Prepares tickets.',
       });
-      expect(say('draft-outcome')).toContain('Applied: the agent is changed.');
+      expect(say('draft-outcome')).toContain('The agent is changed');
     });
   });
 });

@@ -99,9 +99,9 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
 
         await page.goto(appPath('/inbox'));
         const row = page.locator('[data-kind=DRAFTS]').filter({ hasText: name });
-        await expect(row).toContainText(`${name} drafted 2 changes`);
+        await expect(row).toContainText('Drafted 2 changes');
         await shoot(page, testInfo, 'w8', 'inbox');
-        await row.getByRole('link', { name: 'Review' }).click();
+        await row.getByRole('link').click();
 
         // The agent: what it may do, and which of it asks first.
         await expect(review(page)).toContainText(names.agent);
@@ -114,9 +114,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
         if (phone) await expectNoHorizontalOverflow(page);
         await shoot(page, testInfo, 'w8', 'review-agent');
         await page.getByTestId('draft-apply').click();
-        await expect(page.getByTestId('draft-outcome')).toContainText(
-          'Applied: the agent is there to use.',
-        );
+        await expect(page.getByTestId('draft-outcome')).toContainText('The agent is ready');
         await expect(page.getByTestId('draft-outcome')).toBeFocused();
 
         // Then its trigger, which had to wait for it: Alice's own accounts and budget.
@@ -125,11 +123,11 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
         const rows = page.getByTestId('draft-rows');
         await expect(rows).toContainText(names.agent);
         await expect(rows).toContainText('Every Friday at 15:00 (Europe/Prague)');
-        await expect(page.getByTestId('draft-applies')).toContainText('fires from then on');
+        await expect(page.getByTestId('draft-applies')).toContainText('as soon as you apply it');
         await expectNoAxeViolations(page, testInfo);
         await shoot(page, testInfo, 'w8', 'review-trigger');
         await page.getByTestId('draft-apply').click();
-        await expect(page.getByTestId('draft-outcome')).toContainText('the trigger fires from now');
+        await expect(page.getByTestId('draft-outcome')).toContainText('It fires from now on');
         await page.getByTestId('draft-open').click();
         await expect(page.getByRole('heading', { level: 1, name: names.trigger })).toBeVisible();
 
@@ -174,7 +172,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
         await page.getByLabel('Name', { exact: true }).fill(renamed);
         await page.getByTestId('save-agent').click();
         await expect(page).toHaveURL(new URL(appPath(`/drafts/${agent.id}`), page.url()).href);
-        await expect(page.getByTestId('draft-outcome')).toContainText('Applied');
+        await expect(page.getByTestId('draft-outcome')).toContainText('The agent is ready');
         const agents: Body[] = await alice.all(apiPath('/agents'));
         const saved = agents.find((a) => a.name === renamed);
         expect(saved).toBeDefined();
@@ -219,7 +217,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
         note: 'It asked for the same read 14 times.',
       });
       await page.goto(appPath(`/drafts/${draft.id}`));
-      await expect(page.getByTestId('change-rows')).toContainText('Jira · Get an issue');
+      await expect(page.getByTestId('change-rows')).toContainText('Tools of Jira');
       await expect(page.getByTestId('change-widens')).toContainText(
         'Jira · Get an issue: Allowed, where it needed your approval',
       );
@@ -227,10 +225,10 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
       await shoot(page, testInfo, 'w8', 'review-change');
 
       await page.getByTestId('draft-discard').click();
-      await expect(page.getByTestId('draft-outcome')).toContainText('Discarded. Nothing changed.');
+      await expect(page.getByTestId('draft-outcome')).toContainText('Discarded');
       await page.getByRole('button', { name: 'Undo' }).click();
       await page.getByTestId('draft-apply').click();
-      await expect(page.getByTestId('draft-outcome')).toContainText('the agent is changed');
+      await expect(page.getByTestId('draft-outcome')).toContainText('The agent is changed');
       const changed: Body = await alice.get(apiPath(`/agents/${agent.id}`));
       expect(changed.version).toBe(2);
       expect(changed.systems[0].tools.map((t: Body) => [t.name, t.mode]).sort()).toEqual([

@@ -81,9 +81,9 @@ describe('what a draft says of what it makes', () => {
 
   it('says whom an agent is shared with, by name', () => {
     const shared = (body: Record<string, unknown>) =>
-      agentRows(body, FACTS).find((r) => r.label === 'Who can use it')?.text;
-    expect(shared({ shareGroupIds: [IDS.analysts] })).toBe('You and Analysts');
-    expect(shared({})).toMatch(/^Only you/);
+      agentRows(body, FACTS).find((r) => r.label === 'Shared')?.text;
+    expect(shared({ shareGroupIds: [IDS.analysts] })).toBe('With you and Analysts');
+    expect(shared({})).toBe('With you only');
   });
 
   it('names the skills it brings, and a level its turns are held to', () => {
@@ -105,8 +105,9 @@ describe('what a draft says of what it makes', () => {
     const rows = (body: Record<string, unknown>, facts = NO_FACTS) =>
       Object.fromEntries(triggerRows(body, facts, 'Analyst').map((r) => [r.label, r.text]));
     expect(rows(aTriggerDraft().body)).toEqual({
-      Agent: 'Analyst',
-      'Starts when': 'On a schedule',
+      Name: 'Monthly',
+      Starts: 'Analyst',
+      When: 'On a schedule',
       Schedule: 'On day 1 of each month at 09:00 (Europe/Prague)',
       Team: 'No team: you decide what it asks',
     });

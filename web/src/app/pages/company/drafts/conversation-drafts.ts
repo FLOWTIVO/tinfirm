@@ -16,6 +16,7 @@ import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import type { Draft } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
+import { ApplyDrafts } from './apply-drafts';
 import { DraftDesk } from './draft-desk';
 import { DraftLine } from './draft-line';
 import { DraftReview } from './draft-review';
@@ -29,7 +30,16 @@ import { applicableDrafts } from './drafts';
  */
 @Component({
   selector: 'app-conversation-drafts',
-  imports: [RouterLink, NgIcon, HlmButton, HlmSheetImports, HlmSpinner, DraftLine, DraftReview],
+  imports: [
+    RouterLink,
+    NgIcon,
+    HlmButton,
+    HlmSheetImports,
+    HlmSpinner,
+    ApplyDrafts,
+    DraftLine,
+    DraftReview,
+  ],
   providers: [DraftDesk, provideIcons({ lucideWandSparkles })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
@@ -69,14 +79,14 @@ import { applicableDrafts } from './drafts';
               class="max-sm:h-10"
               data-testid="apply-all"
               [disabled]="desk.busy() !== null"
-              (click)="applyAll()"
+              (click)="asked.set(applicable())"
             >
               @if (desk.busy() === 'all') {
                 <hlm-spinner aria-hidden="true" />
               }
               {{
                 applicable().length === desk.waiting().length
-                  ? 'Apply all (' + applicable().length + ')'
+                  ? 'Apply all ' + applicable().length
                   : 'Apply ' + applicable().length + ' new'
               }}
             </button>
@@ -115,16 +125,18 @@ import { applicableDrafts } from './drafts';
       </p>
     }
 
+    <app-apply-drafts [drafts]="asked()" (apply)="applyAll()" (closed)="asked.set([])" />
+
     <hlm-sheet side="right" [state]="open() ? 'open' : 'closed'" (closed)="openId.set(null)">
       <hlm-sheet-content
         *hlmSheetPortal="let ctx"
-        class="gap-0 overflow-y-auto p-0 data-[side=right]:w-full data-[side=right]:sm:w-[min(42rem,92vw)] data-[side=right]:sm:max-w-none"
+        class="gap-0 overflow-clip p-0 data-[side=right]:w-full data-[side=right]:sm:w-[min(42rem,92vw)] data-[side=right]:sm:max-w-none"
         data-testid="draft-sheet"
       >
         <h2 hlmSheetTitle class="sr-only">Review a draft</h2>
         @if (open(); as d) {
           <app-draft-review
-            class="min-h-full [&_header]:pe-12"
+            class="[&_header]:pe-12"
             [companyId]="companyId()"
             [draft]="d"
             [showConversation]="false"
@@ -150,6 +162,8 @@ export class ConversationDrafts {
   });
   protected readonly drafts = this.desk.drafts;
   protected readonly applicable = computed(() => applicableDrafts(this.drafts()));
+  /** What "Apply all" asks about before it applies. */
+  protected readonly asked = signal<readonly Draft[]>([]);
   protected readonly loadMessage = computed(() => problemMessage(this.desk.error()));
 
   constructor() {
@@ -165,6 +179,7 @@ export class ConversationDrafts {
 
   /** Applies the new things in order; the first refused one opens, with why. */
   protected async applyAll(): Promise<void> {
+    this.asked.set([]);
     const refused = await this.desk.applyAll('all', this.drafts());
     if (refused) this.openId.set(refused.id);
   }

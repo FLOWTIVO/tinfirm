@@ -167,19 +167,22 @@ describe('changeView', () => {
     expect(view.rows).toEqual([
       {
         key: `tool:${IDS.github}:create_pull_request`,
-        label: 'GitHub · Open a pull request',
+        label: 'Tools of GitHub',
+        item: 'Open a pull request',
         before: 'Needs your approval',
         after: 'Allowed',
       },
       {
         key: `tool:${IDS.github}:search_code`,
-        label: 'GitHub · Search the code',
+        label: 'Tools of GitHub',
+        item: 'Search the code',
         before: null,
         after: 'Needs your approval',
       },
       {
         key: `tool:${IDS.github}:get_file_contents`,
-        label: 'GitHub · Read a file',
+        label: 'Tools of GitHub',
+        item: 'Read a file',
         before: 'Allowed',
         after: null,
       },
