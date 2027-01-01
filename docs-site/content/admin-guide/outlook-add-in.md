@@ -4,7 +4,7 @@ Tinfirm's Outlook add-in lets members ask one of the company's agents about the 
 
 !!! note "Pro and Enterprise"
 
-    The Outlook add-in needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, **Settings**, **General** shows a **Pro** badge beside **Outlook** and offers no manifest, and the add-in's requests are refused.
+    The Outlook add-in needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, **Settings**, **Mail add-ins** says so beside **Outlook** and offers no manifest, and the add-in's requests are refused.
 
 ## How it works
 
@@ -27,7 +27,7 @@ Each company has its own add-in: a person in two companies uses two add-ins, eac
 
 ## Download the manifest
 
-On **Settings**, **General**, under **Outlook**, choose **Download manifest** beside **Outlook add-in**. It saves `tinfirm-outlook-manifest.xml`, the add-in's manifest for this company. It names the task pane at your Tinfirm's address with the company's id, the icons, and one button, **Ask an agent**, in a group **Tinfirm** on the toolbar of an open email.
+Under **Settings**, **Mail add-ins**, choose **Manifest** beside **Outlook**. It saves `tinfirm-outlook-manifest.xml`, the add-in's manifest for this company. It names the task pane at your Tinfirm's address with the company's id, the icons, and one button, **Ask an agent**, in a group **Tinfirm** on the toolbar of an open email.
 
 Nothing in it is secret. Every download is the same add-in, whose id is made from Tinfirm's address and the company, so you may download it again at any time.
 

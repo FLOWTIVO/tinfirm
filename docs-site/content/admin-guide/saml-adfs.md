@@ -4,7 +4,7 @@ This guide adds Tinfirm to Active Directory Federation Services as a relying par
 
 !!! info "Before you start"
     - Your instance has an Enterprise licence.
-    - Whoever runs it chose the provider's id, such as `adfs`. **Settings**, **Sign-in** shows its URLs once they added it; until then they give them to you.
+    - Whoever runs it chose the provider's id, such as `adfs`. **Settings**, **Sign-in** lists it with its URLs once they added it; until then they give them to you.
     - AD FS reaches nothing of Tinfirm's: the person's browser carries every message. Tinfirm reads AD FS's metadata, so whoever runs it needs its URL, or the document as a file.
 
 Checked against Microsoft's documentation; not yet checked against a live AD FS farm.

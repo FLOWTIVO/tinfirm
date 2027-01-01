@@ -12,7 +12,7 @@ Everything is recorded in the audit log in every edition. Proving it to an audit
 |---|---|---|---|
 | Agents, [as files too](../user-guide/agents.md#keep-an-agent-as-a-file), runtimes, skills, memory, conversations, steering, inbox, questions, approvals, outputs, retries | :lucide-check: | :lucide-check: | :lucide-check: |
 | Every system and trigger: Jira Data Center and Cloud, Linear, GitHub, GitLab, Bitbucket Cloud and Data Center, git hosts, MCP servers, Slack, Teams, webhooks, schedules | :lucide-check: | :lucide-check: | :lucide-check: |
-| The MCP endpoint for people's AI clients, personal access tokens | :lucide-check: | :lucide-check: | :lucide-check: |
+| The MCP endpoint for people's AI clients, access tokens | :lucide-check: | :lucide-check: | :lucide-check: |
 | The Outlook add-in and the Gmail add-on | – | :lucide-check: | :lucide-check: |
 | Model access: LiteLLM, per-person budgets, spend views and alerts, the company's key | :lucide-check: | :lucide-check: | :lucide-check: |
 | Safety: sandboxes, the outbound guard, kill switches, suspension, access reviews for agents, [two approvers for a tool](../user-guide/agents.md#two-approvers), [shadow mode for a trigger](../user-guide/triggers.md#shadow-mode-let-an-agent-work-without-acting), [test cases for an agent](../user-guide/agents.md#try-a-change-on-test-cases) | :lucide-check: | :lucide-check: | :lucide-check: |
@@ -56,7 +56,7 @@ A small regulated firm that needs legal holds talks to us about Enterprise too.
 
 ## See the licence
 
-Owners and Admins see the company's licence in the company's **Settings**, under **Licence**: the edition, the seats used of those licensed, and the end date. It is read-only there. Where a feature needs a paid edition, the app shows a **Pro** or **Enterprise** badge beside it, such as the Outlook add-in and the Gmail add-on in **Settings**, **General**, or legal holds on **Retention**. One licence covers the whole instance, so an instance admin enters and changes it, never a company.
+Owners and Admins see the company's licence in the company's **Settings**, under **Licence**: the edition, the seats used of those licensed, and the end date. It is read-only there. Where a feature needs a paid edition, the app says so beside it, such as at the Outlook and Gmail add-ins in **Settings**, **Mail add-ins**, or at legal holds in **Settings**, **Retention**. One licence covers the whole instance, so an instance admin enters and changes it, never a company.
 
 ## When the licence ends
 
@@ -72,7 +72,7 @@ When a Pro or Enterprise licence ends, the paid features go. Work in progress, y
 After the grace, these stay as they were, so that the end of a licence never deletes data or breaks a compliance promise:
 
 - the audit's export keeps working for 90 days more;
-- the retention periods in force keep running, and cannot be changed: the **Retention** page shows them read-only, with a **Pro** badge. Stopping them would keep data past the periods your company agreed to;
+- the retention periods in force keep running, and cannot be changed: **Settings**, **Retention** shows them read-only, and says that changing them needs Pro again. Stopping them would keep data past the periods your company agreed to;
 - open legal holds stay in force, and can be lifted, but no new one can be set: **Setting a hold** shows an **Enterprise** badge;
 - [SAML sign-in](saml.md) keeps working, and [SCIM](scim.md) stops: an identity provider's requests are refused, and a person who leaves is removed in **Members**;
 - the companies beyond the first keep working;
@@ -82,7 +82,7 @@ After the grace, these stay as they were, so that the end of a licence never del
 
 On an instance that has never held a licence, retention keeps everything: conversations, transcripts, files and run events are never purged. Community has no retention periods of its own and no legal holds, so a company could not stop a purge it did not want; Tinfirm does not delete a company's data by default.
 
-On an instance that has never held a licence, the **Retention** page shows the periods read-only, with a **Pro** badge, and says that nothing is removed by retention. After a licence has run out, it is different: the periods that were in force keep running and keep removing content, as [When the licence ends](#when-the-licence-ends) says, and the page says they cannot be changed until a new key. Under a Pro or Enterprise key, the Owner sets the retention periods there. They start at run events 90 days, chat and webhook content 30 days, and other content and files 365 days.
+On an instance that has never held a licence, **Settings**, **Retention** shows the periods read-only, and says that everything is kept and that periods of your own need Pro. After a licence has run out, it is different: the periods that were in force keep running and keep removing content, as [When the licence ends](#when-the-licence-ends) says, and the page says they cannot be changed until a new key. Under a Pro or Enterprise key, the Owner sets the retention periods there. They start at run events 90 days, chat and webhook content 30 days, and other content and files 365 days.
 
 Some tidying runs in every edition: Tinfirm removes chat events, webhook bodies, revoked relay tokens and other operational records it no longer needs, and memory notes keep their own period. To remove a person's content in Community, erase it.
 

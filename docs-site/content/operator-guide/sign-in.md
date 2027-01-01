@@ -80,7 +80,7 @@ A person who works for two companies gets an account from one provider; the othe
 
 ## Sign in with a password
 
-While `TINFIRM_AUTH_LOCAL_ENABLED` is `true` (the default; Helm `auth.localEnabled`), the login page shows **Email**, **Password** and **Sign in**. Local accounts are made by an instance admin on **Users** with **New user**, with an initial password of at least 12 characters, which the person changes on their **Profile**. On the first start, while the instance has no users, the server creates the bootstrap admin from `TINFIRM_BOOTSTRAP_ADMIN_EMAIL` and `TINFIRM_BOOTSTRAP_ADMIN_PASSWORD`.
+While `TINFIRM_AUTH_LOCAL_ENABLED` is `true` (the default; Helm `auth.localEnabled`), the login page shows **Email**, **Password** and **Sign in**. Local accounts are made by an instance admin on **Users** with **New user**, with a first password of at least 12 characters, which the person changes on their **Profile**. On the first start, while the instance has no users, the server creates the bootstrap admin from `TINFIRM_BOOTSTRAP_ADMIN_EMAIL` and `TINFIRM_BOOTSTRAP_ADMIN_PASSWORD`.
 
 The login allows 5 attempts a minute per email and 30 a minute per address, on each replica; beyond them it answers **Too many sign-in attempts. Wait a minute, then try again.**
 
@@ -257,7 +257,7 @@ One identity provider can fill several companies from the same claim, instead of
 
 **When the app decides** (`roleSource: APP`), a new person joins each company the claim names, once, and the provider's own company with `role` when the claim maps none there; after that Owners and Admins manage memberships and roles on **Members**.
 
-Each company's **Settings**, **Sign-in** lists every provider that fills it, marks one that fills it through its claim, and shows the claim's values that give each role there. The server does not start on a `companies` entry without `roleClaim`, with an undeclared key, with the provider's own company, without a role map, or on a deciding provider whose own company has no `roleMap`, and its message names the setting.
+Each company's **Settings**, **Sign-in** lists every provider that fills it, says which fills it through its claim, and shows the claim's values that give each role there. The server does not start on a `companies` entry without `roleClaim`, with an undeclared key, with the provider's own company, without a role map, or on a deciding provider whose own company has no `roleMap`, and its message names the setting.
 
 The same works for a SAML provider, with `companies` on it and `TINFIRM_AUTH_SAML_PROVIDERS_<ID>_COMPANIES_<KEY>_ROLE_MAP_*` ([Sign in with a SAML provider](saml.md)).
 

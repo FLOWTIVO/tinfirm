@@ -62,7 +62,7 @@ Every 30 days, Tinfirm tidies each memory that changed. It removes duplicate not
 
 ## How long notes are kept
 
-A note nobody used for two years is deleted, unless the company's retention says otherwise (**Agents' memory notes** on its **Retention** page). Tidying does not make a note last longer. A legal hold keeps notes, and an erasure of your content removes them, as they do your conversations. [Retention, legal holds and erasure](../admin-guide/retention.md) explains these.
+A note nobody used for two years is deleted, unless the company's retention says otherwise (**Agents' memory** under **Settings**, **Retention**). Tidying does not make a note last longer. A legal hold keeps notes, and an erasure of your content removes them, as they do your conversations. [Retention, legal holds and erasure](../admin-guide/retention.md) explains these.
 
 ## A trigger's memory
 

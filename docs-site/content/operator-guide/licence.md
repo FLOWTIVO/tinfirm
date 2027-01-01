@@ -10,7 +10,7 @@ One key covers the whole instance, every company in it. It is not bound to anyth
 
 **One production install per key.** A key covers one production installation. You may also use it on your staging and test installations. Your contract sets this, not the key: nothing in the key ties it to an installation, and nothing is reported to FLOWTIVO. The customer's name shows on the licence page, and the licence's id is in the instance audit log.
 
-- An **instance admin** enters the key, on the **Licence** page of the **Instance admin** section.
+- An **instance admin** enters the key, under **Instance**, **Licence**.
 - Each company's **Owners** and **Admins** see the edition, the seats used of those licensed and the end date in their company's **Settings**, under **Licence**, read-only.
 
 The key is never a file the deployment mounts, an environment variable or a Helm value. The server keeps the key in its database, and the instance audit log records each key applied (`licence.key.applied`) and each renewal that takes over on its start date (`licence.key.activated`, recorded by the system).
@@ -18,10 +18,10 @@ The key is never a file the deployment mounts, an environment variable or a Helm
 ## Enter a key
 
 1. Copy the key from the email or the file FLOWTIVO sent you. It is one line that starts with `TINFIRM1.`.
-2. Sign in as an instance admin, and open **Licence** under **Instance admin**.
-3. Under **Paste a new key**, paste it into **Licence key**, and choose **Enter key**.
+2. Sign in as an instance admin, and open **Instance**, **Licence**.
+3. Choose **Paste a new key**, paste it into **Licence key**, and choose **Enter the key**.
 
-The page confirms **Key entered**, **Key replaced** or **Next key entered**. The **This instance** card shows the edition and its state, the customer, the end, the end of the grace, the seats used of those licensed, and the paid features. Under an Enterprise key the list also names **Streaming the audit to a SIEM**, **High availability** and **Air-gapped installation**: they are planned, not built in Tinfirm 1.0 ([Editions and prices](../admin-guide/editions.md)). Under **Key**, the page shows the key in force, marked **In force**, and a renewal held for later, marked **Next, from** its start date. The page lists no other keys, and a key cannot be removed. When the server refuses a key, the page says why; [Licence keys](../reference/licence.md#problems) lists every reason.
+The page confirms **Key entered**, **Key replaced** or **Next key entered**. The page shows the edition and its state, the seats used of those licensed, the end and the grace after it, how many companies the licence allows, and, under **What it unlocks**, the paid features. Under an Enterprise key the list also names **Streaming the audit to a SIEM**, **High availability** and **Air-gapped installation**: they are planned, not built in Tinfirm 1.0 ([Editions and prices](../admin-guide/editions.md)). **The key in force** opens to its customer, licence id, revision, seats and dates, and **The next key**, a renewal held for later, says when it takes over. The page lists no other keys, and a key cannot be removed. When the server refuses a key, the page says why; [Licence keys](../reference/licence.md#problems) lists every reason.
 
 ## One key at a time
 
@@ -35,7 +35,7 @@ A key of the same licence with an older or the same revision is refused (`LICENC
 
 ## Renew
 
-FLOWTIVO sends the renewal key before the end date. It starts later than today, so the server holds it as the next key, shown as **Next, from** its start date, beside the key in force, and it takes over on its start date, with no gap. Paste it as soon as you receive it. The server holds at most one next key: a renewal pasted while another is held replaces the held one.
+FLOWTIVO sends the renewal key before the end date. It starts later than today, so the server holds it as the next key, shown as **The next key** with the day it takes over, below the key in force, and it takes over on its start date, with no gap. Paste it as soon as you receive it. The server holds at most one next key: a renewal pasted while another is held replaces the held one.
 
 While a renewal waits to take over, the instance's admins and the companies' Owners see no notice of the end.
 

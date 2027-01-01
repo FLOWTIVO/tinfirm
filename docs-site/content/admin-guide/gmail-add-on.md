@@ -4,7 +4,7 @@ Tinfirm's Gmail add-on lets members ask one of the company's agents about the em
 
 !!! note "Pro and Enterprise"
 
-    The Gmail add-on needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, **Settings**, **General** shows a **Pro** badge beside **Gmail** and offers no deployment file, and the add-on's card in Gmail says that it needs Tinfirm's Pro edition.
+    The Gmail add-on needs a Pro or Enterprise licence: [Editions and prices](editions.md). Without one, **Settings**, **Mail add-ins** says so beside **Gmail** and offers no deployment file, and the add-on's card in Gmail says that it needs Tinfirm's Pro edition.
 
 ## How it works
 
@@ -53,11 +53,11 @@ Do this once for the instance.
 
     It answers `serviceAccountEmail` (`service-<number>@gcp-sa-gsuiteaddons.iam.gserviceaccount.com`) and `oauthClientId`.
 
-4. Give both to Tinfirm's operator, who sets them as `TINFIRM_GMAIL_SERVICE_ACCOUNT` and `TINFIRM_GMAIL_CLIENT_ID`: [Server configuration](../reference/configuration.md). Until both are set, Tinfirm refuses Google's requests, and **Settings**, **General** says so under **Gmail**.
+4. Give both to Tinfirm's operator, who sets them as `TINFIRM_GMAIL_SERVICE_ACCOUNT` and `TINFIRM_GMAIL_CLIENT_ID`: [Server configuration](../reference/configuration.md). Until both are set, Tinfirm refuses Google's requests, and **Settings**, **Mail add-ins** says **Not set up yet** beside **Gmail**.
 
 ## Create the company's deployment
 
-1. On **Settings**, **General**, under **Gmail**, choose **Download deployment file** beside **Gmail add-on**. It saves `tinfirm-gmail-deployment.json`. Nothing in it is secret.
+1. Under **Settings**, **Mail add-ins**, choose **File** beside **Gmail**. It saves `tinfirm-gmail-deployment.json`. Nothing in it is secret.
 2. Create the deployment in the project:
 
     ```sh
@@ -104,7 +104,7 @@ A deployment created before **Use as reply** has only three scopes, without `gma
 3. An **Agent** to choose, and **Summarise**, **Triage**, **Investigate**, **Draft a reply**, or their own question with **Ask**. **Send its attachments too** adds the email's attachments: at most 20 files and 25 MB in all, each scanned for credentials as an upload is. Google waits only about half a minute for Tinfirm's answer, which is why a start sends no more.
 4. The conversation in the card, with **Refresh**, **Send**, **Open in Tinfirm** and **Ask something else**. **Use as reply** saves an answer as a draft reply in the email's thread, which they edit and send from Gmail: the add-on never sends an email.
 
-Their conversations are personal, shown in Tinfirm with the badge **AI client**, and the audit log of what they do names the Gmail link. As for every AI client, a person may start a limited number of conversations an hour (30 by default, which your operator can change). Each person's **Profile** lists their linked Google accounts under **Gmail**, where **Disconnect** ends one. A link also ends after 30 days without use, and when the person leaves the company. An **Investigate** reads the repositories the agent works with: give an agent meant for customer emails its repositories read-only.
+Their conversations are personal, shown in Tinfirm with the badge **AI client**, and the audit log of what they do names the Gmail link. As for every AI client, a person may start a limited number of conversations an hour (30 by default, which your operator can change). Each person's **Profile** lists their linked Google accounts under **Connected apps**, where **Disconnect** ends one. A link also ends after 30 days without use, and when the person leaves the company. An **Investigate** reads the repositories the agent works with: give an agent meant for customer emails its repositories read-only.
 
 ## What your operator must allow
 
@@ -126,6 +126,6 @@ Tinfirm uses the Google tokens of a request for that request only, to read the o
 | The log says a request **is signed with an unknown key** | The server could not read Google's keys | Check its egress to `www.googleapis.com` |
 | **Gmail did not give the email to Tinfirm** | The Gmail API is not on in the project, or the server does not reach `gmail.googleapis.com` | Turn the API on; check the egress |
 | **Gmail did not save the draft** | The deployment predates **Use as reply** | [Replace the deployment](#replace-the-deployment); people then open the add-on again and allow the new scope |
-| **This Google account is someone else's** | Another member of the company linked this Google account | They disconnect it on their **Profile** first |
+| **This Google account is someone else's** | Another member of the company linked this Google account | They disconnect it under **Connected apps** on their **Profile** first |
 | An attachment left out because **Gmail did not give it** | Tinfirm could not read the attachment; its log says why | Check the egress to `gmail.googleapis.com` |
 | The card says the add-on needs Tinfirm's Pro edition | The instance has no Pro or Enterprise licence | An instance admin enters a licence key: [Enter and renew a licence key](../operator-guide/licence.md) |

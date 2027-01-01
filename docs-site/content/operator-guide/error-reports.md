@@ -30,24 +30,19 @@ In an exception's message, URLs, email addresses, UUIDs, quoted strings, IP addr
 
 ## The Errors page
 
-Instance admins open **Instance** in the menu, then **Errors**. The page says what it holds: "what you see here is what would be sent, and nothing more."
+Instance admins open **Instance** in the menu, then **Errors**. What the page lists is all that is ever sent, and it says so at its end.
 
-**Sending errors to the vendor** shows how reports are handled:
-
-| Item | What it says |
+| Line | What it says |
 |---|---|
-| **Send automatically** | The switch for delivery: on, "Sent to" the tracker's host; off, "Kept on this installation; nothing is sent." Greyed out, with the reason, when the operator set the mode, or when there is no destination. |
-| **Installation** | The installation's id, made at random at its first start: the vendor knows your installation by it |
-| **Name in reports** | The label the operator gave the installation, if any |
-| **Waiting to be sent** | The reports with occurrences not sent yet |
-| **Last delivery**, **Last failure** | When reports were last delivered, and why the last delivery failed |
+| **Send them to FLOWTIVO** | The switch for delivery. On, it says where the errors go, how many wait to be sent and when the last were sent; off, that they stay here. Greyed out, with the reason, when the operator set the mode, or when there is no destination. When the last delivery failed, the reason stands below it. |
+| **This installation** | Its id, made at random at its first start, with a button to copy it: the vendor knows your installation by it. Before it stands the label the operator gave the installation, if any. |
 
-Below, the reports, the most recently seen first, with **Error**, **Where** (**Server** or **Web app**), **Count**, **Last seen** and **Version**. Choose a report to open its sample: how often and since when it happened, the logger, and each exception with its frames, Tinfirm's own code apart from the libraries'.
+Below are the errors, the most recently seen first, each with how often it happened, where (**Server** or **Web app**), when it was last seen and in which version. Choose one for its sample: how often and since when it happened, the route, the logger, and the stack trace, which **Copy** copies.
 
-- :lucide-trash-2: deletes a report once you understand it. If the error happens again, it starts again as a new report.
-- **Download** saves every report as one JSON file, `tinfirm-error-reports-<installation id>.json`, in exactly the form delivery sends. It is everything that would leave the installation, and works in every mode.
+- **Delete**, there, deletes a report once you understand it. If the error happens again, it starts again as a new report.
+- **Download**, on the page, saves every report as one JSON file, `tinfirm-error-reports-<installation id>.json`, in exactly the form delivery sends. It is everything that would leave the installation, and works in every mode.
 
-Each change of **Send automatically** is recorded in the instance audit log.
+Each change of **Send them to FLOWTIVO** is recorded in the instance audit log.
 
 ## Choose the mode
 
@@ -55,12 +50,12 @@ The operator sets the mode with `TINFIRM_ERROR_REPORTS`, or leaves it to the ins
 
 | `TINFIRM_ERROR_REPORTS` | What happens |
 |---|---|
-| unset, the default | The instance admins choose on the **Errors** page: **Send automatically** off (the default) or on |
-| `off` | Nothing is captured. The page says "Error reporting is off: nothing is captured." |
+| unset, the default | The instance admins choose on the **Errors** page: **Send them to FLOWTIVO** off (the default) or on |
+| `off` | Nothing is captured. The page says so. |
 | `local` | Captured and shown, never sent. The page cannot turn delivery on. |
 | `automatic` | Captured, shown and sent. The page cannot turn it off. |
 
-**Send automatically** also needs a destination, `TINFIRM_ERROR_REPORTS_DSN`. Without one the switch stays off, and the page says the operator sets it.
+**Send them to FLOWTIVO** also needs a destination, `TINFIRM_ERROR_REPORTS_DSN`. Without one the switch stays off, and the page says the operator sets it.
 
 ## Send reports to the vendor
 
@@ -110,4 +105,4 @@ How delivery works:
 
 ## Without internet
 
-An installation that cannot reach the vendor keeps `local`, or leaves the mode to the instance admins with **Send automatically** off. When FLOWTIVO asks for the reports, an instance admin chooses **Download** on the **Errors** page and sends the file through your support channel. The file holds nothing that delivery would not send.
+An installation that cannot reach the vendor keeps `local`, or leaves the mode to the instance admins with **Send them to FLOWTIVO** off. When FLOWTIVO asks for the reports, an instance admin chooses **Download** on the **Errors** page and sends the file through your support channel. The file holds nothing that delivery would not send.

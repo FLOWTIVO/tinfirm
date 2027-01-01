@@ -232,7 +232,7 @@ The trigger's turns show on **Spend** under its name, for you and its team ([You
 
 A trigger can also run on a subscription of yours, such as a Claude or ChatGPT subscription, on your own personal runner host, instead of a budget. All of these must hold:
 
-- The company allows it: an Owner or Admin turns on **Its author's subscription**, under **Triggers** in the company's **Settings**, **General** ([Company settings](../admin-guide/settings.md)). It is off by default.
+- The company allows it: an Owner or Admin turns on **Triggers on a subscription** in the company's **Settings**, **What members may use** ([Company settings](../admin-guide/settings.md#triggers-on-a-subscription)). It is off by default.
 - You pay yourself: **Paid by** is **Your budget**. Picking a service account's budget sets the trigger back to a budget.
 - You choose it yourself, as the author: an admin editing your trigger cannot, since only you see your own runner hosts.
 - The subscription is still reported by your runner host and serves the trigger's runtime.

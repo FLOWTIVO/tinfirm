@@ -260,7 +260,7 @@ tinfirm-runner-host credential add codex --label chatgpt           # ChatGPT Plu
 - `--pool N`, 1 to 16 and 3 by default, is the most runs at once with that credential; the runs share the login.
 - The sandbox user, uid 1000, reads and renews the logins: run a personal host as uid 1000.
 
-The member then picks the subscription under **Who pays** in **My settings** of an agent: [My settings for an agent](../user-guide/my-settings.md). A trigger may pay with its author's subscription only where the company allows it in **Settings**. `credential list` shows the credentials' metadata, and `credential remove <label>` deletes one, which the server stops using at once.
+The member then picks the subscription under **Who pays** in **My settings** of an agent: [My settings for an agent](../user-guide/my-settings.md). A trigger may pay with its author's subscription only where the company allows it in **Settings**, **What members may use**. `credential list` shows the credentials' metadata, and `credential remove <label>` deletes one, which the server stops using at once.
 
 ## Capacity: ceilings and Runs at a time
 

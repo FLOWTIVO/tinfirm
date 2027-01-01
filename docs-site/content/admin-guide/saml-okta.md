@@ -4,7 +4,7 @@ This guide adds Tinfirm to Okta as a SAML application, so that your people sign 
 
 !!! info "Before you start"
     - Your instance has an Enterprise licence.
-    - Whoever runs it chose the provider's id, such as `okta`. **Settings**, **Sign-in** shows its URLs once they added it; until then they give them to you.
+    - Whoever runs it chose the provider's id, such as `okta`. **Settings**, **Sign-in** lists it with its URLs once they added it; until then they give them to you.
 
 Checked against Okta's documentation; not yet checked against a live Okta org.
 

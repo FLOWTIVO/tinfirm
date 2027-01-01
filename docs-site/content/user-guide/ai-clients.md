@@ -84,15 +84,15 @@ Your client can draft a new agent or trigger, a change of one you may edit, an M
 
 ## Disconnect a client
 
-On your **Profile**, **Connected apps** lists every client you allowed, for each company, with its level, when you allowed it and when it was last used. **Disconnect** stops it at once. Tinfirm's Outlook add-in is listed there too, as **Tinfirm for Outlook**. The Google accounts you linked for the Gmail add-on are under **Gmail**, below it, each with **Disconnect**.
+On your **Profile**, **Connected apps** lists every client you allowed, for each company, with what it may do, when it was last used and since when you allow it. **Disconnect** stops it at once. Tinfirm's Outlook add-in is listed there too, as **Tinfirm for Outlook**. The Google accounts you linked for the Gmail add-on are under **Mail**, below it, each with **Disconnect**.
 
 Removing the server from Claude Code (`claude mcp remove tinfirm-acme`) does not disconnect it in Tinfirm. If you lose a computer, disconnect its client on your Profile.
 
 When you leave a company, are suspended in it, or your Tinfirm account is deactivated, your clients stop working there.
 
-## Without a browser: a personal access token
+## Without a browser: an access token
 
-For a script, a CI job, or a machine without a browser, create a token under **Profile**, **Personal access tokens**, with **New token**. Its **Scope** is one of the same three levels, named **Read**, **Write** and **Decide** there. Choose the lowest the work needs: **Read** for anything that runs unattended.
+For a script, a CI job, or a machine without a browser, create a token under **Profile**, **Access tokens**, with **New token**. **It may** offers the same three levels, named **Read**, **Write** and **Decide** there. Choose the lowest the work needs: **Read** for anything that runs unattended.
 
 Give the token to the client as a header, and keep it out of files you commit. In Claude Code, refer to an environment variable:
 
@@ -102,7 +102,7 @@ claude mcp add --transport http --scope project tinfirm-acme \
   --header 'Authorization: Bearer ${TINFIRM_TOKEN}'
 ```
 
-The single quotes keep `${TINFIRM_TOKEN}` as written; set `TINFIRM_TOKEN` where Claude Code starts. A token is yours, not a company's: it works in the companies you name when you create it, or in every company you are a member of when you name none. Creating one asks for your current password; if you sign in through your organisation's identity provider, sign in again first when your sign-in is more than 10 minutes old. A token expires 90 days after you create it; renew it on your **Profile** before then. Changing your password, an administrator's reset of it, and leaving a company the token names revoke it. Create one token per purpose, and revoke a token you no longer use on your **Profile**.
+The single quotes keep `${TINFIRM_TOKEN}` as written; set `TINFIRM_TOKEN` where Claude Code starts. A token is yours, not a company's: it works in the companies you choose when you create it, or in every company you are a member of. Creating one asks for your current password; if you sign in through your organisation's identity provider, sign in again first when your sign-in is more than 10 minutes old. A token ends 7, 30 or 90 days after you create it, as you choose; renew it on your **Profile** before then. Changing your password, an administrator's reset of it, and leaving a company you chose for the token revoke it. Create one token per purpose, and revoke a token you no longer use on your **Profile**.
 
 ## Other clients
 

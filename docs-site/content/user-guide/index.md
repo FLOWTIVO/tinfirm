@@ -17,7 +17,7 @@ Your own pages are under **your name**, at the foot of the menu:
 
 - **Accounts**: who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts.
 - **Notifications**: how agents may reach you outside Tinfirm.
-- **Profile**: your sign-in, the AI clients you have connected (**Connected apps**), your **Personal access tokens**, the theme and **Log out**. It belongs to you rather than to a company.
+- **Profile**: your password, your **Access tokens**, the AI clients you have connected (**Connected apps**), the theme and **Log out**. It belongs to you rather than to a company.
 
 Owners and Admins also see **Company**, with **Systems**, **Models and spend**, **People**, **Security** and **Settings**: the [Admin guide](../admin-guide/index.md) is about them. A place with more than one page shows them as tabs under its title. The button beside the logo folds the menu to its icons.
 
@@ -69,7 +69,7 @@ The conversation keeps the accounts it started with until it ends. [Concepts](..
 
 - [Connect your accounts](accounts.md): your accounts on the company's systems, your MCP servers and your runner hosts.
 - [Your budget and spend](spend.md): what your work costs, and what happens when your budget runs out.
-- [Your profile, sign-in and tokens](profile.md): your password, connected apps and personal access tokens.
+- [Your profile, sign-in and tokens](profile.md): your password, access tokens and connected apps.
 
 ### Outside Tinfirm
 
