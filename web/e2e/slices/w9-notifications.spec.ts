@@ -147,13 +147,15 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
         await fakePushService(page, endpoint);
         await page.goto(appPath('/notifications'));
         await expect(page.getByTestId('channels-off')).toContainText(
-          'email, Slack, Teams and Telegram',
+          'Email, Slack, Teams and Telegram are off for the whole company.',
         );
-        const here = page.getByRole('switch', { name: 'Notify me on this browser' });
+        const here = page.getByRole('switch', {
+          name: phone ? 'Notify me on this phone' : 'Notify me on this browser',
+        });
         await expect(here).toBeEnabled();
         await here.click();
-        await expect(page.getByTestId('test-push')).toBeVisible();
         await expect(here).toBeChecked();
+        await expect(page.getByTestId('send-test')).toContainText('To everything that is on');
         await expectNoAxeViolations(page, testInfo);
         if (phone) await expectNoHorizontalOverflow(page);
         await shoot(page, testInfo, 'w9', 'my-notifications');
@@ -249,8 +251,10 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
         await page.goto(appPath('/notifications'));
         await expect(page.getByTestId('slack-account')).toHaveText('Alice Analyst');
         await expect(page.getByRole('switch', { name: 'Notify me by Slack' })).toBeChecked();
-        await page.getByTestId('test-slack').click();
-        await expect(page.getByTestId('tested')).toHaveText('Sent. It arrives in a moment.');
+        await page.getByTestId('send-test').click();
+        await expect(page.getByTestId('tested')).toHaveText(
+          'Sent to Slack. It arrives in a moment.',
+        );
         await expectNoAxeViolations(page, testInfo);
         if (phone) await expectNoHorizontalOverflow(page);
         await shoot(page, testInfo, 'w9', 'my-notifications-slack');

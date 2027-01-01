@@ -30,6 +30,7 @@ export const companyRoutes: Routes = [
   {
     path: 'notifications',
     title: 'Notifications',
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/notifications/notifications-page').then((m) => m.NotificationsPage),
   },

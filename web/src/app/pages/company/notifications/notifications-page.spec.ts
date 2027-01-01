@@ -18,7 +18,7 @@ import {
   settle,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { NotificationsPage } from './notifications-page';
+import { NotificationsPage, offChannels } from './notifications-page';
 
 const MINE = '/api/companies/c1/me/notifications';
 const AT = '2026-12-29T10:00:00Z';
@@ -84,12 +84,24 @@ describe('NotificationsPage (ADR-0133)', () => {
   }
 
   const q = <E extends HTMLElement = HTMLElement>(id: string) =>
-    el.querySelector<E>(`[data-testid=${id}]`);
+    // The panel stands outside the page.
+    document.querySelector<E>(`[data-testid=${id}]`);
   const toggle = (id: string) => el.querySelector<HTMLButtonElement>(`#${id}`)!;
   const isOn = (id: string) => toggle(id).getAttribute('aria-checked');
 
+  /** Presses "Send a test", and answers each channel in turn. */
+  const sendTest = async (answers: Record<string, object>) => {
+    q('send-test')!.click();
+    await settle();
+    const sent = http.match({ method: 'POST', url: `${MINE}/test` });
+    expect(sent.map((req) => req.request.body.channel)).toEqual(Object.keys(answers));
+    for (const req of sent) req.flush(answers[req.request.body.channel]);
+    await settle();
+  };
+
   afterEach(() => {
     http.verify();
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
     vi.useRealTimers();
   });
 
@@ -104,9 +116,9 @@ describe('NotificationsPage (ADR-0133)', () => {
       }),
       { role: 'ADMIN' },
     );
-    expect(words(q('my-notifications'))).toContain('Inbox Every message, for 30 days.');
+    expect(words(q('my-notifications'))).toBe('Inbox Always, and kept for 30 days');
     expect(words(q('channels-off'))).toBe(
-      'Your company has not switched on email, push notifications, Slack, Teams and Telegram. Choose the company’s channels',
+      'Email, push notifications, Slack, Teams and Telegram are off for the whole company. Choose the company’s channels.',
     );
     expect(q('channels-off')!.querySelector('a')!.getAttribute('href')).toBe(
       '/c/c1/settings/notifications',
@@ -114,23 +126,31 @@ describe('NotificationsPage (ADR-0133)', () => {
     expect(toggle('notify-email')).toBeNull();
     expect(toggle('notify-slack')).toBeNull();
     expect(q('telegram-connect')).toBeNull();
+    expect(words(q('send-test'))).toBe('Send a test Nothing is on yet');
+    expect(q<HTMLButtonElement>('send-test')!.disabled).toBe(true);
+  });
+
+  it.each<[Partial<MyNotifications>, string]>([
+    [{}, ''],
+    [{ teams: { offered: false, enabled: true, linked: false } }, 'Teams is'],
+    [{ push: { offered: false, devices: [] } }, 'Push notifications are'],
+  ])('names what is off for the whole company: %o', (change, text) => {
+    expect(offChannels(mine(change))).toBe(text);
   });
 
   it('sends to the linked chat user, and shows how to link one', async () => {
     await open(mine());
-    expect(words(q('teams-unlinked'))).toContain('Link your Teams user first');
+    expect(words(q('teams-unlinked'))).toBe(
+      'Not linked. Write to the Tinfirm bot in Teams, and open the link it answers with.',
+    );
     expect(q('link-teams')!.getAttribute('href')).toBe('/c/c1/accounts');
     expect(toggle('notify-teams')).toBeNull();
 
     expect(words(q('slack-account'))).toBe('Me');
-    expect(words(el)).toContain('in Acme Slack, in your direct messages with the Tinfirm bot.');
-    q('test-slack')!.click();
-    await settle();
-    const test = http.expectOne({ method: 'POST', url: `${MINE}/test` });
-    expect(test.request.body).toEqual({ channel: 'SLACK' });
-    test.flush({ delivered: true });
-    await settle();
-    expect(words(q('tested'))).toBe('Sent. It arrives in a moment.');
+    expect(words(el)).toContain('To Me in Acme Slack, from the Tinfirm bot');
+    await sendTest({ EMAIL: { delivered: true }, SLACK: { delivered: true } });
+    expect(words(q('tested'))).toBe('Sent to your email and Slack. It arrives in a moment.');
+    expect(q('test-failed')).toBeNull();
 
     toggle('notify-slack').click();
     await settle();
@@ -139,13 +159,16 @@ describe('NotificationsPage (ADR-0133)', () => {
     put.flush(mine({ slack: { offered: true, enabled: false, linked: true, chat: 'Acme Slack' } }));
     await settle();
     expect(isOn('notify-slack')).toBe('false');
-    expect(q('test-slack')).toBeNull();
+    // A channel that is off takes no test.
+    expect(q('tested')).toBeNull();
+    await sendTest({ EMAIL: { delivered: true } });
+    expect(words(q('tested'))).toBe('Sent to your email. It arrives in a moment.');
     expect(words(q('slack-account'))).toBe('your linked user');
   });
 
   it('switches email off, and back when the server refuses', async () => {
     await open(mine());
-    expect(words(el)).toContain('To me@example.com, your account’s address.');
+    expect(words(el)).toContain('To me@example.com');
     expect(q('channels-off')).toBeNull();
     toggle('notify-email').click();
     await settle();
@@ -154,7 +177,6 @@ describe('NotificationsPage (ADR-0133)', () => {
     put.flush(mine({ email: { offered: true, enabled: false, address: 'me@example.com' } }));
     await settle();
     expect(isOn('notify-email')).toBe('false');
-    expect(q('test-email')).toBeNull();
 
     toggle('notify-email').click();
     await settle();
@@ -185,13 +207,18 @@ describe('NotificationsPage (ADR-0133)', () => {
     expect(words(q('other-devices'))).toContain('Safari on iPhone');
     expect(words(q('other-devices'))).not.toContain('Chrome on Linux');
 
-    q('test-push')!.click();
-    await settle();
-    const test = http.expectOne({ method: 'POST', url: `${MINE}/test` });
-    expect(test.request.body).toEqual({ channel: 'PUSH' });
-    test.flush({ delivered: false, problem: 'The push service answered 503.' });
-    await settle();
-    expect(words(q('tested'))).toBe('Not sent. The push service answered 503.');
+    await sendTest({
+      PUSH: { delivered: false, problem: 'The push service answered 503.' },
+      EMAIL: { delivered: true },
+      SLACK: { delivered: false },
+    });
+    expect(words(q('tested'))).toBe('Sent to your email. It arrives in a moment.');
+    expect(
+      Array.from(el.querySelectorAll('[data-testid=test-failed]')).map((p) => words(p)),
+    ).toEqual([
+      'Not sent to your browsers. The push service answered 503.',
+      'Not sent to Slack. The channel did not take it.',
+    ]);
 
     toggle('notify-push').click();
     await settle();
@@ -206,7 +233,7 @@ describe('NotificationsPage (ADR-0133)', () => {
     http.expectOne({ method: 'DELETE', url: `${MINE}/devices/phone` }).flush(null);
     await settle();
     expect(q('other-devices')).toBeNull();
-    expect(notify.success).toHaveBeenCalledWith('Stopped on Safari on iPhone');
+    expect(notify.success).toHaveBeenCalledWith('Safari on iPhone is removed');
   });
 
   it('says what helps when the browser does not allow it, or has no push service', async () => {
@@ -245,6 +272,7 @@ describe('NotificationsPage (ADR-0133)', () => {
       .expectOne({ method: 'POST', url: `${MINE}/telegram` })
       .flush({ url: 'https://t.me/acme_bot?start=abc', expiresAt: '2026-12-29T10:15:00Z' });
     await settle();
+    expect(words(q('telegram-panel'))).toContain('Open @acme_bot in Telegram. Press Start.');
     const link = q<HTMLAnchorElement>('telegram-open')!;
     expect(link.href).toBe('https://t.me/acme_bot?start=abc');
     expect(link.rel).toBe('noopener noreferrer');
@@ -262,7 +290,7 @@ describe('NotificationsPage (ADR-0133)', () => {
     );
     await settle();
     expect(q('telegram-open')).not.toBeNull();
-    expect(words(el)).toContain('Telegram did not answer.');
+    expect(words(q('telegram-panel'))).toContain('Telegram did not answer.');
 
     await tick();
     http
@@ -281,6 +309,27 @@ describe('NotificationsPage (ADR-0133)', () => {
     http.expectOne(MINE).flush(mine());
     await settle();
     expect(q('telegram-connect')).not.toBeNull();
+  });
+
+  it('keeps a link that waits when its panel is closed, and shows it again', async () => {
+    await open(mine());
+    q('telegram-connect')!.click();
+    await settle();
+    http
+      .expectOne(`${MINE}/telegram`)
+      .flush({ url: 'https://t.me/acme_bot?start=abc', expiresAt: '2026-12-29T10:15:00Z' });
+    await settle();
+    await fixture.whenStable();
+    q('telegram-panel')!.querySelector<HTMLButtonElement>('[aria-label=Close], button')!.click();
+    await settle();
+    await fixture.whenStable();
+    expect(q('telegram-panel')).toBeNull();
+    expect(words(el)).toMatch(/Telegram Waits until .+ for Start in Telegram Connect/);
+    q('telegram-connect')!.click();
+    await settle();
+    await fixture.whenStable();
+    http.expectNone(`${MINE}/telegram`);
+    expect(q<HTMLAnchorElement>('telegram-open')!.href).toBe('https://t.me/acme_bot?start=abc');
   });
 
   it('offers a new link when one ran out, and when the bot was blocked', async () => {

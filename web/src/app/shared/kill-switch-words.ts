@@ -1,6 +1,7 @@
 import type { RunsStop } from '../api/generated/models';
 import { dayPhrase } from './audit-event-view';
 import { formatClock, formatShort } from './time';
+import { capitalised } from './words';
 
 const weekday = new Intl.DateTimeFormat('en', { weekday: 'long' });
 const WEEK = 7 * 24 * 60 * 60_000;
@@ -31,8 +32,7 @@ export function pulledSentence(
 /** "Alice Analyst, 2 min ago: “a leaked key”": the line over every page while all is stopped. */
 export function stoppedBy(stop: RunsStop): string {
   const who = stop.byName ? `${stop.byName}, ` : '';
-  const text = `${who}${pulledWhen(stop.stoppedAt)}: “${stop.reason}”`;
-  return text.charAt(0).toUpperCase() + text.slice(1);
+  return capitalised(`${who}${pulledWhen(stop.stoppedAt)}: “${stop.reason}”`);
 }
 
 /** The words as a whole sentence: a reason that ends with its own full stop needs no other. */

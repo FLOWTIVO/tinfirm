@@ -1,15 +1,28 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
+  ElementRef,
   inject,
+  Injector,
   linkedSignal,
   resource,
   signal,
+  viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideExternalLink, lucideTrash2 } from '@ng-icons/lucide';
+import {
+  lucideBellRing,
+  lucideExternalLink,
+  lucideInbox,
+  lucideMail,
+  lucideMessagesSquare,
+  lucideMonitor,
+  lucideSend,
+  lucideSmartphone,
+} from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -41,13 +54,16 @@ import {
 } from '../../../core/browser-push';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { managesCompany } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
 import { Session } from '../../../core/session';
 import { ErrorState } from '../../../shared/error-state';
-import { PageHeader } from '../../../shared/page-header';
-import { formatClock, Time } from '../../../shared/time';
-import { SettingRow } from '../settings/setting-row';
+import { PANEL } from '../../../shared/place/panel';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { formatClock, formatDay } from '../../../shared/time';
+import { capitalised, joinWords } from '../../../shared/words';
 
 /** How often the page asks whether Telegram's Start was pressed, while a link waits. */
 const LINK_POLL_MS = 3_000;
@@ -72,7 +88,7 @@ const SAVES = {
   TEAMS: putMyTeamsNotifications,
 } as const;
 
-/** "email, push and Telegram": the channels the company has not switched on; empty for none. */
+/** "Email, push notifications and Telegram": what the company has not switched on; empty for none. */
 export function offChannels(settings: MyNotifications): string {
   const off = [
     settings.email.offered ? null : 'email',
@@ -81,337 +97,405 @@ export function offChannels(settings: MyNotifications): string {
     settings.teams.offered ? null : 'Teams',
     settings.telegram.offered ? null : 'Telegram',
   ].filter((name) => name !== null);
-  return off.length > 1 ? `${off.slice(0, -1).join(', ')} and ${off.at(-1)}` : (off[0] ?? '');
+  if (off.length === 0) return '';
+  const many = off.length > 1 || !settings.push.offered;
+  return `${capitalised(joinWords(off))} ${many ? 'are' : 'is'}`;
+}
+
+/** What a test message came to, for each channel it was sent on. */
+interface Tested {
+  readonly name: string;
+  /** Why the channel did not take it. */
+  readonly problem?: string;
 }
 
 /**
- * The reader's notifications in the company, `/c/:companyId/notifications` (ADR-0133): the channels
- * on which its agents may tell them something outside Tinfirm. Every message is in their inbox
- * whatever is set here. Email goes to their account's address; push to each browser they switch it
- * on in, this one by its switch, the others listed to be removed; Slack and Teams to the user they
- * linked under Accounts; Telegram once they press Start in the company's bot, which a link of one
- * use opens. A channel the company has not switched on is
- * only named, with the way there for who may.
+ * Where agents reach the reader, `/c/:companyId/notifications` (ADR-0133): a line for each channel
+ * outside Tinfirm with its switch. Every message is in their inbox whatever is set here. Email goes
+ * to their account's address; push to each browser they switch it on in, this one by its switch, the
+ * others listed to be removed; Slack and Teams to the user they linked under Accounts; Telegram once
+ * they press Start in the company's bot, which a link of one use opens. A channel the company has
+ * not switched on is only named, with the way there for who may.
  */
 @Component({
   selector: 'app-notifications-page',
   imports: [
-    RouterLink,
-    NgIcon,
+    ErrorState,
     HlmButton,
     HlmSkeleton,
     HlmSpinner,
     HlmSwitchImports,
-    ErrorState,
-    PageHeader,
-    SettingRow,
-    Time,
+    NgIcon,
+    PANEL,
+    PlacePage,
+    ROWS,
+    RouterLink,
   ],
-  providers: [provideIcons({ lucideExternalLink, lucideTrash2 })],
+  providers: [
+    provideIcons({
+      lucideBellRing,
+      lucideExternalLink,
+      lucideInbox,
+      lucideMail,
+      lucideMessagesSquare,
+      lucideMonitor,
+      lucideSend,
+      lucideSmartphone,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex max-w-3xl flex-col gap-6' },
+  host: { class: 'contents' },
   template: `
-    <app-page-header
-      title="Notifications"
-      description="Where agents may reach you outside Tinfirm. They write to you only about your own conversations and the triggers you look after."
-    />
-    @if (settings.isLoading() && !settings.hasValue()) {
-      <hlm-skeleton class="h-72 w-full rounded-xl" aria-busy="true" />
-    } @else if (settings.error()) {
-      <app-error-state
-        [error]="settings.error()"
-        heading="Couldn’t load your notifications"
-        (retry)="settings.reload()"
-      />
-    } @else if (settings.value(); as s) {
-      <section
-        class="bg-card rounded-xl border [&>app-setting-row:first-child]:border-t-0"
-        aria-label="Your channels"
-        data-testid="my-notifications"
-      >
-        <app-setting-row rowId="notify-inbox" kind="switch" label="Inbox">
-          <span help>Every message, for 30 days.</span>
-          <span class="text-muted-foreground text-[0.8125rem] font-semibold whitespace-nowrap"
-            >Always on</span
-          >
-        </app-setting-row>
+    <app-place-page id="you" [ground]="true">
+      @if (settings.isLoading() && !settings.hasValue()) {
+        <hlm-skeleton class="h-80 w-full rounded-[14px] md:max-w-[760px]" aria-busy="true" />
+      } @else if (settings.error()) {
+        <app-error-state
+          [error]="settings.error()"
+          heading="Couldn’t load your notifications"
+          (retry)="settings.reload()"
+        />
+      } @else if (settings.value(); as s) {
+        <div class="flex flex-col gap-5 md:max-w-[760px]">
+          <section class="flex flex-col gap-2" aria-labelledby="channels-title">
+            <h2 id="channels-title" [class]="sectionTitle">Agents reach you here</h2>
+            <app-sheet card data-testid="my-notifications">
+              <app-row-group label="Your channels">
+                <li>
+                  <div
+                    app-setting
+                    wrap
+                    class="min-h-16"
+                    name="Inbox"
+                    value="Always, and kept for 30 days"
+                    [opens]="false"
+                  >
+                    <app-tile settingLead icon="lucideInbox" />
+                  </div>
+                </li>
 
-        @if (s.email.offered) {
-          <app-setting-row rowId="notify-email" kind="switch" label="Email">
-            <span help
-              >To {{ s.email.address }}, your account’s address.
-              @if (s.email.enabled) {
-                <button
-                  type="button"
-                  data-testid="test-email"
-                  [class]="linkClass"
-                  [disabled]="testing() !== null"
-                  (click)="test('EMAIL')"
-                >
-                  Send a test
-                </button>
-              }
-              @if (tested()?.channel === 'EMAIL') {
-                <span class="block" role="status" data-testid="tested">{{ tested()!.text }}</span>
-              }
-            </span>
-            <span class="text-muted-foreground text-[0.8125rem] font-semibold" aria-hidden="true">{{
-              on().EMAIL ? 'On' : 'Off'
-            }}</span>
-            <hlm-switch
-              inputId="notify-email"
-              aria-label="Notify me by email"
-              aria-describedby="notify-email-help"
-              [checked]="on().EMAIL"
-              [disabled]="saving() !== null"
-              (checkedChange)="setOn('EMAIL', $event)"
-            />
-          </app-setting-row>
-        }
-
-        @if (s.push.offered) {
-          <app-setting-row rowId="notify-push" kind="switch" label="This browser">
-            <span help>
-              @if (thisDevice()) {
-                Messages show on this device, also while Tinfirm is closed. Signing out ends it.
-                <button
-                  type="button"
-                  data-testid="test-push"
-                  [class]="linkClass"
-                  [disabled]="testing() !== null"
-                  (click)="test('PUSH')"
-                >
-                  Send a test
-                </button>
-              } @else if (pushHelp()) {
-                <span data-testid="push-help">{{ pushHelp() }}</span>
-              } @else {
-                Messages show on this device, also while Tinfirm is closed. Your browser asks you to
-                allow it.
-              }
-              @if (tested()?.channel === 'PUSH') {
-                <span class="block" role="status" data-testid="tested">{{ tested()!.text }}</span>
-              }
-            </span>
-            @if (saving() === 'PUSH') {
-              <hlm-spinner aria-hidden="true" />
-            }
-            <span class="text-muted-foreground text-[0.8125rem] font-semibold" aria-hidden="true">{{
-              pushOn() ? 'On' : 'Off'
-            }}</span>
-            <hlm-switch
-              inputId="notify-push"
-              aria-label="Notify me on this browser"
-              aria-describedby="notify-push-help"
-              [checked]="pushOn()"
-              [disabled]="saving() !== null || (!thisDevice() && support() !== 'ready')"
-              (checkedChange)="setPush($event)"
-            />
-          </app-setting-row>
-          @if (otherDevices().length > 0) {
-            <div class="border-t px-4 py-3 sm:px-5" data-testid="other-devices">
-              <h2 class="text-[0.8125rem] font-semibold" id="other-devices-title">
-                Your other browsers
-              </h2>
-              <ul class="mt-1 flex flex-col" aria-labelledby="other-devices-title">
-                @for (device of otherDevices(); track device.id) {
-                  <li class="flex min-h-10 items-center gap-2 text-sm">
-                    <span class="min-w-0 flex-1 truncate"
-                      >{{ device.label }}
-                      <span class="text-muted-foreground text-xs"
-                        >since <app-time [value]="device.createdAt" /></span
-                    ></span>
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      size="icon-sm"
-                      type="button"
-                      class="text-muted-foreground max-md:size-11"
-                      [title]="'Stop on ' + device.label"
-                      [attr.aria-label]="'Stop notifications on ' + device.label"
-                      [disabled]="saving() !== null"
-                      (click)="removeDevice(device)"
+                @if (s.push.offered) {
+                  <li>
+                    <div
+                      app-setting
+                      wrap
+                      class="min-h-16"
+                      [name]="phone() ? 'This phone' : 'This browser'"
+                      [opens]="false"
                     >
-                      <ng-icon name="lucideTrash2" aria-hidden="true" />
-                    </button>
+                      <app-tile
+                        settingLead
+                        [icon]="phone() ? 'lucideSmartphone' : 'lucideMonitor'"
+                      />
+                      <span settingValue id="notify-push-help">
+                        @if (!thisDevice() && pushHelp()) {
+                          <span data-testid="push-help">{{ pushHelp() }}</span>
+                        } @else {
+                          A notification, also when Tinfirm is closed.
+                          {{
+                            thisDevice()
+                              ? 'Logging out ends it.'
+                              : 'Your browser asks you to allow it.'
+                          }}
+                        }
+                      </span>
+                      @if (saving() === 'PUSH') {
+                        <hlm-spinner settingEnd aria-hidden="true" />
+                      }
+                      <hlm-switch
+                        settingEnd
+                        inputId="notify-push"
+                        [aria-label]="'Notify me on this ' + (phone() ? 'phone' : 'browser')"
+                        aria-describedby="notify-push-help"
+                        [checked]="pushOn()"
+                        [disabled]="saving() !== null || (!thisDevice() && support() !== 'ready')"
+                        (checkedChange)="setPush($event)"
+                      />
+                    </div>
                   </li>
                 }
-              </ul>
-            </div>
-          }
-        }
 
-        @for (chat of chats(); track chat.channel) {
-          <app-setting-row [rowId]="'notify-' + chat.id" kind="switch" [label]="chat.name">
-            <span help>
-              @if (chat.mine.linked) {
-                To
-                <b
-                  class="text-foreground font-semibold"
-                  [attr.data-testid]="chat.id + '-account'"
-                  >{{ chat.mine.account ?? 'your linked user' }}</b
-                >
-                in {{ chat.mine.chat }}, in your direct messages with the Tinfirm bot.
-                {{ chat.name }} can read them.
-                @if (chat.mine.enabled) {
-                  <button
-                    type="button"
-                    [attr.data-testid]="'test-' + chat.id"
-                    [class]="linkClass"
-                    [disabled]="testing() !== null"
-                    (click)="test(chat.channel)"
-                  >
-                    Send a test
-                  </button>
+                @if (s.email.offered) {
+                  <li>
+                    <div app-setting wrap class="min-h-16" name="Email" [opens]="false">
+                      <app-tile settingLead icon="lucideMail" />
+                      <span settingValue id="notify-email-help" class="wrap-anywhere"
+                        >To {{ s.email.address }}</span
+                      >
+                      <hlm-switch
+                        settingEnd
+                        inputId="notify-email"
+                        aria-label="Notify me by email"
+                        aria-describedby="notify-email-help"
+                        [checked]="on().EMAIL"
+                        [disabled]="saving() !== null"
+                        (checkedChange)="setOn('EMAIL', $event)"
+                      />
+                    </div>
+                  </li>
                 }
-              } @else {
-                <span [attr.data-testid]="chat.id + '-unlinked'"
-                  >Link your {{ chat.name }} user first: send the Tinfirm bot a direct message in
-                  {{ chat.name }}, and confirm the link it answers with.</span
-                >
-              }
-              @if (tested()?.channel === chat.channel) {
-                <span class="block" role="status" data-testid="tested">{{ tested()!.text }}</span>
-              }
-            </span>
-            @if (chat.mine.linked) {
-              <span
-                class="text-muted-foreground text-[0.8125rem] font-semibold"
-                aria-hidden="true"
-                >{{ on()[chat.channel] ? 'On' : 'Off' }}</span
-              >
-              <hlm-switch
-                [inputId]="'notify-' + chat.id"
-                [aria-label]="'Notify me by ' + chat.name"
-                [aria-describedby]="'notify-' + chat.id + '-help'"
-                [checked]="on()[chat.channel]"
-                [disabled]="saving() !== null"
-                (checkedChange)="setOn(chat.channel, $event)"
-              />
-            } @else {
-              <a
-                hlmBtn
-                variant="outline"
-                size="sm"
-                class="max-md:h-11"
-                [attr.data-testid]="'link-' + chat.id"
-                [attr.aria-describedby]="'notify-' + chat.id + '-help'"
-                [routerLink]="['/c', current.id(), 'accounts']"
-                >Your accounts</a
-              >
-            }
-          </app-setting-row>
-        }
 
-        @if (s.telegram.offered) {
-          <app-setting-row rowId="notify-telegram" kind="switch" label="Telegram">
-            <span help>
-              @if (link(); as open) {
-                <span data-testid="telegram-link-help"
-                  >Open the bot and press <b class="text-foreground font-semibold">Start</b> there.
-                  The link works once, until {{ clock(open.expiresAt) }}. Keep it to yourself:
-                  whoever opens it gets your messages.</span
-                >
-                @if (s.telegram.linkProblem; as problem) {
-                  <span class="text-destructive block" role="alert">{{ problem }}</span>
+                @for (chat of chats(); track chat.channel) {
+                  <li>
+                    <div app-setting wrap class="min-h-16" [name]="chat.name" [opens]="false">
+                      <app-tile settingLead icon="lucideMessagesSquare" />
+                      <span settingValue [id]="'notify-' + chat.id + '-help'">
+                        @if (chat.mine.linked) {
+                          To
+                          <span [attr.data-testid]="chat.id + '-account'">{{
+                            chat.mine.account ?? 'your linked user'
+                          }}</span>
+                          in {{ chat.mine.chat }}, from the Tinfirm bot
+                        } @else {
+                          <span [attr.data-testid]="chat.id + '-unlinked'"
+                            >Not linked. Write to the Tinfirm bot in {{ chat.name }}, and open the
+                            link it answers with.</span
+                          >
+                        }
+                      </span>
+                      @if (chat.mine.linked) {
+                        <hlm-switch
+                          settingEnd
+                          [inputId]="'notify-' + chat.id"
+                          [aria-label]="'Notify me by ' + chat.name"
+                          [aria-describedby]="'notify-' + chat.id + '-help'"
+                          [checked]="on()[chat.channel]"
+                          [disabled]="saving() !== null"
+                          (checkedChange)="setOn(chat.channel, $event)"
+                        />
+                      } @else {
+                        <a
+                          settingEnd
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          class="max-md:h-10"
+                          [attr.data-testid]="'link-' + chat.id"
+                          [attr.aria-describedby]="'notify-' + chat.id + '-help'"
+                          [routerLink]="['/c', current.id(), 'accounts']"
+                          >Your accounts</a
+                        >
+                      }
+                    </div>
+                  </li>
                 }
-              } @else if (s.telegram.connected) {
-                @if (s.telegram.problem; as problem) {
-                  <span class="text-destructive" data-testid="telegram-problem">{{ problem }}</span>
-                } @else {
-                  Messages come from &#64;{{ s.telegram.botUsername }} to
-                  <b class="text-foreground font-semibold" data-testid="telegram-account">{{
-                    s.telegram.account
-                  }}</b>. Telegram can read them.
-                  <button
-                    type="button"
-                    data-testid="test-telegram"
-                    [class]="linkClass"
-                    [disabled]="testing() !== null"
-                    (click)="test('TELEGRAM')"
-                  >
-                    Send a test
-                  </button>
+
+                @if (s.telegram.offered) {
+                  @let connected = s.telegram.connected && !s.telegram.problem;
+                  <li>
+                    <div
+                      app-setting
+                      wrap
+                      class="min-h-16"
+                      name="Telegram"
+                      [tone]="s.telegram.problem && !link() ? 'fail' : 'muted'"
+                      [opens]="false"
+                    >
+                      <app-tile settingLead icon="lucideSend" />
+                      <span settingValue>
+                        @if (link(); as waiting) {
+                          Waits until {{ clock(waiting.expiresAt) }} for
+                          <b class="font-semibold">Start</b> in Telegram
+                        } @else if (s.telegram.problem; as problem) {
+                          <span data-testid="telegram-problem">{{ problem }}</span>
+                        } @else if (connected) {
+                          To <span data-testid="telegram-account">{{ s.telegram.account }}</span>,
+                          from &#64;{{ s.telegram.botUsername }}
+                        } @else {
+                          Not connected
+                        }
+                      </span>
+                      @if (connected && !link()) {
+                        <button
+                          settingEnd
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="max-md:h-10"
+                          data-testid="telegram-disconnect"
+                          aria-label="Disconnect Telegram"
+                          [disabled]="saving() !== null"
+                          (click)="disconnectTelegram()"
+                        >
+                          Disconnect
+                        </button>
+                      } @else {
+                        <button
+                          settingEnd
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="max-md:h-10"
+                          data-testid="telegram-connect"
+                          [attr.aria-label]="
+                            s.telegram.connected ? 'Connect again to Telegram' : 'Connect Telegram'
+                          "
+                          [disabled]="saving() !== null"
+                          (click)="connectTelegram()"
+                        >
+                          @if (saving() === 'TELEGRAM') {
+                            <hlm-spinner aria-hidden="true" />
+                          }
+                          {{ s.telegram.connected ? 'Connect again' : 'Connect' }}
+                        </button>
+                      }
+                    </div>
+                  </li>
                 }
-              } @else {
-                Messages come from your company’s bot, &#64;{{ s.telegram.botUsername }}. Telegram
-                can read them.
-              }
-              @if (tested()?.channel === 'TELEGRAM') {
-                <span class="block" role="status" data-testid="tested">{{ tested()!.text }}</span>
-              }
-            </span>
-            @if (link(); as open) {
-              <a
-                hlmBtn
-                size="sm"
-                class="max-md:h-11"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-testid="telegram-open"
-                [href]="open.url"
-              >
-                Open Telegram
-                <ng-icon name="lucideExternalLink" aria-hidden="true" />
-                <span class="sr-only">(opens in a new tab)</span>
-              </a>
-            } @else if (s.telegram.connected && !s.telegram.problem) {
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                type="button"
-                class="max-md:h-11"
-                data-testid="telegram-disconnect"
-                [disabled]="saving() !== null"
-                (click)="disconnectTelegram()"
-              >
-                Disconnect
-              </button>
-            } @else {
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                type="button"
-                class="max-md:h-11"
-                data-testid="telegram-connect"
-                [disabled]="saving() !== null"
-                (click)="connectTelegram()"
-              >
-                @if (saving() === 'TELEGRAM') {
-                  <hlm-spinner aria-hidden="true" />
-                }
-                {{ s.telegram.connected ? 'Connect again' : 'Connect' }}
-              </button>
+              </app-row-group>
+            </app-sheet>
+            @if (error(); as message) {
+              <p class="text-destructive text-sm" role="alert" data-testid="notifications-error">
+                {{ message }}
+              </p>
             }
-          </app-setting-row>
-        }
-      </section>
-      @if (error(); as message) {
-        <p class="text-destructive px-1 text-sm" role="alert" data-testid="notifications-error">
-          {{ message }}
-        </p>
-      }
-      @if (off(); as names) {
-        <p class="text-muted-foreground px-1 text-sm text-pretty" data-testid="channels-off">
-          Your company has not switched on {{ names }}.
-          @if (manages()) {
-            <a
-              class="text-primary font-semibold underline underline-offset-4"
-              [routerLink]="['/c', current.id(), 'settings', 'notifications']"
-              >Choose the company’s channels</a
+          </section>
+
+          @if (s.push.offered && otherDevices().length > 0) {
+            <section
+              class="flex flex-col gap-2"
+              aria-labelledby="devices-title"
+              data-testid="other-devices"
             >
-          } @else {
-            An owner or an admin can.
+              <h2 id="devices-title" [class]="sectionTitle">Your other browsers</h2>
+              <app-sheet card>
+                <app-row-group label="Your other browsers">
+                  @for (device of otherDevices(); track device.id) {
+                    <li>
+                      <div
+                        app-setting
+                        class="min-h-16"
+                        [name]="device.label"
+                        [value]="'Since ' + day(device.createdAt)"
+                        [opens]="false"
+                      >
+                        <app-tile settingLead [icon]="deviceIcon(device)" />
+                        <button
+                          settingEnd
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="max-md:h-10"
+                          [attr.aria-label]="'Remove ' + device.label"
+                          [disabled]="saving() !== null"
+                          (click)="removeDevice(device)"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  }
+                </app-row-group>
+              </app-sheet>
+            </section>
           }
-        </p>
+
+          <div class="flex flex-col gap-2">
+            <app-sheet card>
+              <button
+                app-setting
+                type="button"
+                class="disabled:opacity-60"
+                name="Send a test"
+                icon="lucideBellRing"
+                data-testid="send-test"
+                [value]="testable().length ? 'To everything that is on' : 'Nothing is on yet'"
+                [disabled]="testing() || testable().length === 0"
+                (click)="test()"
+              >
+                @if (testing()) {
+                  <hlm-spinner settingEnd aria-hidden="true" />
+                }
+              </button>
+            </app-sheet>
+            <div
+              #results
+              class="flex scroll-mb-4 flex-col gap-1 text-sm empty:hidden"
+              role="status"
+            >
+              @if (tested(); as results) {
+                @if (sentTo(); as names) {
+                  <p data-testid="tested">Sent to {{ names }}. It arrives in a moment.</p>
+                }
+                @for (result of results; track result.name) {
+                  @if (result.problem; as problem) {
+                    <p class="text-destructive" data-testid="test-failed">
+                      Not sent to {{ result.name }}. {{ problem }}
+                    </p>
+                  }
+                }
+              }
+            </div>
+          </div>
+
+          <p
+            class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+            data-testid="notifications-notes"
+          >
+            @if (off(); as names) {
+              <span data-testid="channels-off">
+                {{ names }} off for the whole company.
+                @if (manages()) {
+                  <a
+                    class="text-primary font-semibold underline underline-offset-4"
+                    [routerLink]="['/c', current.id(), 'settings', 'notifications']"
+                    >Choose the company’s channels</a
+                  >.
+                } @else {
+                  Admins switch that on under Settings.
+                }
+              </span>
+            }
+            Slack, Teams and Telegram can read the messages they bring you. Of a confidential
+            conversation only the agent’s name is sent.
+          </p>
+        </div>
       }
-      <p class="text-muted-foreground px-1 text-sm text-pretty">
-        An agent writes to you only while whoever edits it allows that. When a conversation holds
-        confidential data, the message outside Tinfirm says only that something waits for you here.
-      </p>
-    }
+    </app-place-page>
+
+    <app-panel
+      heading="Connect Telegram"
+      width="narrow"
+      testId="telegram-panel"
+      [open]="linkOpen() && link() !== null"
+      (closed)="linkOpen.set(false)"
+    >
+      @if (link(); as waiting) {
+        <div class="flex flex-col gap-3.5">
+          <ol class="m-0 list-decimal ps-5 text-[0.9375rem] leading-[1.625rem]">
+            <li>Open &#64;{{ settings.value()?.telegram?.botUsername }} in Telegram.</li>
+            <li>Press <b class="font-semibold">Start</b>.</li>
+          </ol>
+          <p class="text-muted-foreground flex items-center gap-2.5 text-sm" role="status">
+            <hlm-spinner class="text-primary" aria-hidden="true" />
+            This page sees it when you have done it.
+          </p>
+          <p class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] text-pretty">
+            The link works once, until {{ clock(waiting.expiresAt) }}. Keep it to yourself: whoever
+            opens it gets your messages.
+          </p>
+          @if (settings.value()?.telegram?.linkProblem; as problem) {
+            <p class="text-destructive text-sm" role="alert">{{ problem }}</p>
+          }
+        </div>
+      }
+      <a
+        panelFoot
+        hlmBtn
+        class="max-md:flex-1"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid="telegram-open"
+        [href]="link()?.url"
+      >
+        <ng-icon name="lucideExternalLink" aria-hidden="true" />
+        Open Telegram
+        <span class="sr-only">(opens in a new tab)</span>
+      </a>
+    </app-panel>
   `,
 })
 export class NotificationsPage {
@@ -421,8 +505,10 @@ export class NotificationsPage {
   private readonly push = inject(BrowserPush);
   protected readonly current = inject(CurrentCompany);
 
-  protected readonly linkClass =
-    'text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3 disabled:opacity-50';
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  protected readonly sectionTitle =
+    'text-muted-foreground text-[0.8125rem] leading-[1.125rem] font-semibold';
+  protected readonly day = formatDay;
   protected readonly clock = (iso: string) => formatClock(new Date(iso));
 
   protected readonly settings = resource({
@@ -447,8 +533,14 @@ export class NotificationsPage {
   /** What waits for the server; the page changes one thing at a time. */
   protected readonly saving = signal<NotificationChannel | null>(null);
   protected readonly error = signal<string | null>(null);
-  protected readonly testing = signal<NotificationChannel | null>(null);
-  protected readonly tested = signal<{ channel: NotificationChannel; text: string } | null>(null);
+  protected readonly testing = signal(false);
+  private readonly results = viewChild<ElementRef<HTMLElement>>('results');
+  private readonly injector = inject(Injector);
+  protected readonly tested = signal<readonly Tested[] | null>(null);
+  /** The channels that took the test, in words. */
+  protected readonly sentTo = computed(() =>
+    joinWords((this.tested() ?? []).filter(({ problem }) => !problem).map(({ name }) => name)),
+  );
 
   protected readonly support = signal(this.push.support());
   /** Why this browser gave no subscription, after the person asked for one. */
@@ -485,8 +577,38 @@ export class NotificationsPage {
   });
   protected readonly pushOn = linkedSignal(() => this.thisDevice() !== null);
 
-  /** The link that connects Telegram, while it waits to be opened. */
+  /** The link that connects Telegram, while it waits to be opened, and whether its panel is open. */
   protected readonly link = signal<TelegramLink | null>(null);
+  protected readonly linkOpen = signal(false);
+
+  /** Every channel that is on, as a test message names it. */
+  protected readonly testable = computed(() => {
+    const settings = this.loaded();
+    if (!settings) return [];
+    const { push, telegram } = settings;
+    const devices = push.offered ? push.devices.length : 0;
+    const here = this.phone() ? 'this phone' : 'this browser';
+    const on = this.on();
+    const channels: { channel: NotificationChannel; name: string; on: boolean }[] = [
+      {
+        channel: 'PUSH',
+        name: this.thisDevice() && devices === 1 ? here : 'your browsers',
+        on: devices > 0,
+      },
+      { channel: 'EMAIL', name: 'your email', on: settings.email.offered && on.EMAIL },
+      ...this.chats().map(({ channel, name, mine }) => ({
+        channel,
+        name,
+        on: mine.linked && on[channel],
+      })),
+      {
+        channel: 'TELEGRAM',
+        name: 'Telegram',
+        on: telegram.offered && telegram.connected && !telegram.problem,
+      },
+    ];
+    return channels.filter((channel) => channel.on);
+  });
 
   constructor() {
     pollWhileVisible(() => void this.checkLink(), LINK_POLL_MS);
@@ -527,11 +649,18 @@ export class NotificationsPage {
     await this.save('PUSH', async (companyId) => {
       await this.api.invoke(deleteMyPushDevice, { companyId, deviceId: device.id });
       this.forget(device);
-      this.notify.success(`Stopped on ${device.label}`);
+      this.notify.success(`${device.label} is removed`);
     });
   }
 
+  protected deviceIcon(device: PushDevice): string {
+    return /Android|iPhone|iPad/.test(device.label) ? 'lucideSmartphone' : 'lucideMonitor';
+  }
+
   protected async connectTelegram(): Promise<void> {
+    this.linkOpen.set(true);
+    // One that waits still works.
+    if (this.link()) return;
     await this.save('TELEGRAM', async (companyId) => {
       this.link.set(await this.api.invoke(startMyTelegramLink, { companyId }));
     });
@@ -545,22 +674,32 @@ export class NotificationsPage {
     });
   }
 
-  protected async test(channel: NotificationChannel): Promise<void> {
+  /** Sends a test message on every channel that is on, and says what each came to. */
+  protected async test(): Promise<void> {
     const companyId = this.current.id();
     if (!companyId || this.testing()) return;
-    this.testing.set(channel);
+    this.testing.set(true);
     this.tested.set(null);
-    let text: string;
-    try {
-      const result = await this.api.invoke(testMyNotifications, { companyId, body: { channel } });
-      text = result.delivered
-        ? 'Sent. It arrives in a moment.'
-        : `Not sent. ${result.problem ?? 'The channel did not take it.'}`;
-    } catch (error) {
-      text = `Not sent. ${problemMessage(error)}`;
-    }
-    this.tested.set({ channel, text });
-    this.testing.set(null);
+    const results = await Promise.all(
+      this.testable().map(async ({ channel, name }): Promise<Tested> => {
+        try {
+          const result = await this.api.invoke(testMyNotifications, {
+            companyId,
+            body: { channel },
+          });
+          if (result.delivered) return { name };
+          return { name, problem: result.problem ?? 'The channel did not take it.' };
+        } catch (error) {
+          return { name, problem: problemMessage(error) };
+        }
+      }),
+    );
+    this.tested.set(results);
+    this.testing.set(false);
+    // On a phone they are under the last line of the page.
+    afterNextRender(() => this.results()?.nativeElement.scrollIntoView?.({ block: 'nearest' }), {
+      injector: this.injector,
+    });
   }
 
   /** While a link waits: whether Start was pressed, or its time ran out. */
