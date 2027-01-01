@@ -1,8 +1,8 @@
 # The Instance admin pages
 
-This page is for the instance admins of a Tinfirm installation: the people who manage its users, see its companies, read the instance's own audit log, and enter its licence key. It says who is an instance admin, how the first one comes about, and what each page of the **Instance admin** section does.
+This page is for the instance admins of a Tinfirm installation: the people who manage its users, see its companies, read the instance's own audit log, and enter its licence key. It says who is an instance admin, how the first one comes about, and what each page of **Instance** does.
 
-An instance admin sees the section **Instance admin** in the sidebar, with **Users**, **Companies**, **Instance audit log**, **Errors** and **Licence**. In the company switcher, **All companies** opens **Companies**.
+An instance admin sees **Instance** in the menu, under **Tinfirm**, with the tabs **Users**, **Companies**, **Audit log**, **Errors** and **Licence**. In the company switcher, **All companies** opens **Companies**.
 
 ## Who is an instance admin
 

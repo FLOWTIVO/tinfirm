@@ -29,6 +29,7 @@ import { RoleBadge } from '../../shared/role-badge';
 import { ConnectedApps } from './connected-apps';
 import { GmailLinks } from './gmail-links';
 import { PersonalTokens } from './personal-tokens';
+import { ThisDevice } from './this-device';
 
 const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -50,6 +51,7 @@ const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword:
     GmailLinks,
     PersonalTokens,
     RoleBadge,
+    ThisDevice,
   ],
   providers: [provideIcons({ lucideChevronRight, lucideShieldCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -204,6 +206,8 @@ const EMPTY_PASSWORDS = { currentPassword: '', newPassword: '', confirmPassword:
         <app-gmail-links />
 
         <app-personal-tokens />
+
+        <app-this-device />
       }
     </div>
   `,

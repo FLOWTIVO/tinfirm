@@ -16,7 +16,7 @@ Kill switches are in every edition. A switch stays on until a person turns it of
 
 ## The Kill switches page
 
-**Kill switches**, in the sidebar's **Company** section, shows everything that is switched off in the company, who did it, when and why:
+**Kill switches**, a tab of **Security** in the menu, shows everything that is switched off in the company, who did it, when and why:
 
 - **The company's runs**: **Runs go as usual**, or **Stopped** with who stopped them and why.
 - A count of each kind that is on, such as *2 paused systems* or *1 suspended member*.

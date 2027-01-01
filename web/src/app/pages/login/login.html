@@ -129,7 +129,7 @@
       <button
         type="button"
         class="hover:text-foreground focus-visible:ring-ring/50 inline-flex items-center gap-1 rounded outline-none focus-visible:ring-2"
-        (click)="theme.toggle()"
+        (click)="theme.set(theme.isDark() ? 'light' : 'dark')"
       >
         <ng-icon [name]="theme.isDark() ? 'lucideSun' : 'lucideMoon'" aria-hidden="true" />
         {{ theme.isDark() ? 'Light theme' : 'Dark theme' }}

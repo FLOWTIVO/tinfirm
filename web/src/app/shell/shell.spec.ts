@@ -30,7 +30,6 @@ describe('Shell', () => {
     const role = user.memberships[0]?.role;
     http.expectOne('/api/companies/c1').flush(aCompany({ myRole: role }));
     http.expectOne('/api/companies/c1/inbox').flush(inbox);
-    http.expectOne('/api/system/info').flush({ version: '0.6.0' });
     await settle();
     await fixture.whenStable();
     return fixture.nativeElement as HTMLElement;
@@ -43,19 +42,12 @@ describe('Shell', () => {
 
   afterEach(() => http.verify());
 
-  it('shows a member seven items, and the inbox badge of what needs them', async () => {
+  it('shows a member four places, and the inbox badge of what needs them', async () => {
     const el = await render(aCurrentUser());
-    expect(items(el, 'work')).toEqual([
-      'inbox',
-      'conversations',
-      'agents',
-      'skills',
-      'triggers',
-      'accounts',
-      'assistant',
-    ]);
+    expect(items(el, 'work')).toEqual(['inbox', 'conversations', 'agents', 'triggers']);
     expect(el.querySelector('[data-nav-group=company]')).toBeNull();
     expect(el.querySelector('a[data-nav=agents]')?.getAttribute('href')).toBe('/c/c1/agents');
+    expect(el.querySelector('[data-testid=menu-you]')?.getAttribute('href')).toBe('/c/c1/accounts');
 
     // One open decision and one Connect card; failed and waiting turns are left out.
     const badge = el.querySelector('[data-testid=inbox-badge]')!;
@@ -64,20 +56,32 @@ describe('Shell', () => {
     expect(el.querySelector('a[data-nav=inbox]')?.textContent).toContain('2 need you');
   });
 
-  it('adds the company’s setup for an admin', async () => {
+  it('adds the company’s setup for an admin, and the server’s for who runs it', async () => {
+    const el = await render(
+      aCurrentUser({ instanceAdmin: true, memberships: [aMembership('ADMIN')] }),
+    );
+    expect(items(el, 'company')).toEqual(['systems', 'models', 'people', 'security', 'settings']);
+    expect(items(el, 'tinfirm')).toEqual(['instance']);
+  });
+
+  it('marks the place a page is of, and gives its tabs above a page that draws none', async () => {
     const el = await render(aCurrentUser({ memberships: [aMembership('ADMIN')] }));
-    expect(items(el, 'company')).toEqual([
-      'systems',
-      'service-identities',
-      'model-access',
-      'runner-hosts',
-      'members',
-      'kill-switches',
-      'audit',
-      'findings',
-      'retention',
-      'settings',
-    ]);
+    const marked = () =>
+      [...el.querySelectorAll('[aria-current=page]')].map(
+        (a) => a.getAttribute('data-nav') ?? a.getAttribute('data-page'),
+      );
+    const open = async (url: string) => {
+      await TestBed.inject(Router).navigateByUrl(url);
+      await settle();
+    };
+    expect(marked()).toEqual(['inbox']);
+    await open('/c/c1/drafts/d1');
+    expect(marked()).toEqual(['inbox']);
+    await open('/c/c1/runner-hosts?q=x');
+    expect(marked()).toEqual(['systems', 'runner-hosts']);
+    await open('/c/c1/systems/s1');
+    expect(marked()).toEqual(['systems']);
+    expect(el.querySelector('[data-testid=place-tabs]')).toBeNull();
   });
 
   it('shows no badge while nothing needs the person', async () => {

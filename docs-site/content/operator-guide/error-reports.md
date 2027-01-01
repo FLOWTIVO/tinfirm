@@ -30,7 +30,7 @@ In an exception's message, URLs, email addresses, UUIDs, quoted strings, IP addr
 
 ## The Errors page
 
-Instance admins open **Errors** in the sidebar's **Instance admin** section. The page says what it holds: "what you see here is what would be sent, and nothing more."
+Instance admins open **Instance** in the menu, then **Errors**. The page says what it holds: "what you see here is what would be sent, and nothing more."
 
 **Sending errors to the vendor** shows how reports are handled:
 

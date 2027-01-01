@@ -4,25 +4,28 @@ This guide is for every member of a company in Tinfirm: you talk to agents, answ
 
 ## Find your way around
 
-Tinfirm opens on your **Inbox**. The sidebar's **Work** section holds the pages every member uses:
+Tinfirm opens on your **Inbox**. The menu at the left has four places under **Work**, for every member:
 
-| Page | What it is for |
+| Place | What it is for |
 |---|---|
-| **Inbox** | What needs you comes first: questions, approvals and accounts to connect. Then the turns that stopped, and notices. |
+| **Inbox** | What needs you comes first: questions, approvals and accounts to connect. Then the turns that stopped, and notices. What the Setup assistant or your own AI client proposes waits there too, as **drafts**. |
 | **Conversations** | Your conversations with agents. What needs you comes first, then the newest activity. Start one with **New conversation**. |
-| **Agents** | The AI agents you talk to. Open one to see what it does, or to change **My settings** for it. Any member can make a new agent. |
-| **Skills** | The company's library of know-how that agents read when a task fits. |
+| **Agents** | The AI agents you talk to. Open one to see what it does, or to change **My settings** for it. Any member can make a new agent. Its tabs are **Agents**, **Skills**, the company's library of know-how that agents read when a task fits, and **Templates**, the agents that come with Tinfirm to start from. |
 | **Triggers** | Standing rules that start an agent when something happens on a system, or on a schedule. You see the triggers you wrote and those whose team you are in. |
-| **Accounts** | Who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts. |
-| **Setup assistant** | An agent that comes with Tinfirm and helps you set it up: it drafts agents, triggers, account connections and changes, reviews how an agent's run went, and you apply its drafts. |
 
-What the Setup assistant or your own AI client proposes waits on the **Drafts** page, which you open from the **Inbox**.
+Your own pages are under **your name**, at the foot of the menu:
 
-Your **Profile** belongs to you rather than to a company. It holds your sign-in, the AI clients you have connected (**Connected apps**) and your **Personal access tokens**.
+- **Accounts**: who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts.
+- **Notifications**: how agents may reach you outside Tinfirm.
+- **Profile**: your sign-in, the AI clients you have connected (**Connected apps**), your **Personal access tokens**, the theme and **Log out**. It belongs to you rather than to a company.
 
-On a phone, a bar at the bottom replaces the sidebar: **Inbox**, **Conversations**, a new conversation, **Agents** and **More**. **More** holds every other page, the company and your account menu.
+Owners and Admins also see **Company**, with **Systems**, **Models and spend**, **People**, **Security** and **Settings**: the [Admin guide](../admin-guide/index.md) is about them. A place with more than one page shows them as tabs under its title. The button beside the logo folds the menu to its icons.
 
-If you are a member of more than one company, each has its own inbox, conversations and accounts.
+On a phone, a bar at the bottom replaces the menu: **Inbox**, **Conversations**, a new conversation, **Agents** and **More**. **More** holds your own pages, every other place with what is in it, and the company.
+
+The **Setup assistant** is an agent that comes with Tinfirm and helps you set it up: it drafts agents, triggers, account connections and changes, reviews how an agent's run went, and you apply its drafts. Start it with **Setup assistant** on the **Agents** page ([The Setup assistant](setup-assistant.md)).
+
+If you are a member of more than one company, each has its own inbox, conversations and accounts. Choose another one with the company's name at the top of the menu, on a phone at the end of **More**.
 
 ## Install Tinfirm on your phone
 

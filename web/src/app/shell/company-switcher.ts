@@ -1,16 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideBuilding2, lucideCheck, lucideChevronsUpDown } from '@ng-icons/lucide';
 import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSidebarImports } from '@spartan-ng/helm/sidebar';
-import type { Role } from '../api/generated/models';
-import { CurrentCompany } from '../core/current-company';
-import { type CompanyAccess, ROLE_LABELS } from '../core/permissions';
 import { Session } from '../core/session';
-import { navSectionOf } from './navigation';
+import { Companies, letterOf } from './companies';
 
-/** Sidebar header: the current company and a menu to switch to another one. */
+/** At the top of the menu: the company it is of, and a menu with the reader's others. */
 @Component({
   selector: 'app-company-switcher',
   imports: [HlmDropdownMenuImports, HlmSidebarImports, NgIcon],
@@ -21,30 +17,26 @@ import { navSectionOf } from './navigation';
       <li hlmSidebarMenuItem>
         <button
           hlmSidebarMenuButton
-          size="lg"
           type="button"
-          class="data-open:bg-sidebar-accent"
-          [hlmDropdownMenuTrigger]="menu"
+          class="data-open:bg-sidebar-accent h-11 rounded-[10px] group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0!"
+          data-testid="company-switcher"
           align="start"
+          [hlmDropdownMenuTrigger]="menu"
+          [tooltip]="companies.name()"
         >
           <span
-            class="bg-primary text-primary-foreground flex size-8 shrink-0 items-center justify-center rounded-md text-sm font-semibold"
+            class="bg-primary text-primary-foreground hidden size-8 shrink-0 items-center justify-center rounded-[10px] text-[0.8125rem] font-semibold group-data-[collapsible=icon]:flex"
             aria-hidden="true"
+            >{{ letter() }}</span
           >
-            @if (current.navName(); as name) {
-              {{ name.charAt(0).toUpperCase() }}
-            } @else {
-              <ng-icon name="lucideBuilding2" />
-            }
-          </span>
-          <span class="grid min-w-0 flex-1 text-start leading-tight">
-            <span class="truncate font-medium">{{ current.navName() ?? 'Tinfirm' }}</span>
-            <span class="text-muted-foreground truncate text-xs">{{ subtitle() }}</span>
-          </span>
+          <span
+            class="min-w-0 flex-1 truncate font-semibold group-data-[collapsible=icon]:sr-only"
+            >{{ companies.name() }}</span
+          >
           <span class="sr-only">&ngsp;Switch company</span>
           <ng-icon
             name="lucideChevronsUpDown"
-            class="text-muted-foreground ms-auto"
+            class="group-data-[collapsible=icon]:hidden!"
             aria-hidden="true"
           />
         </button>
@@ -52,19 +44,29 @@ import { navSectionOf } from './navigation';
     </ul>
 
     <ng-template #menu>
-      <hlm-dropdown-menu class="w-64">
+      <hlm-dropdown-menu class="w-70">
         <hlm-dropdown-menu-label>Your companies</hlm-dropdown-menu-label>
-        @for (m of session.memberships(); track m.companyId) {
-          <button hlmDropdownMenuItem type="button" (triggered)="switchTo(m.companyId, m.role)">
+        @for (company of companies.all(); track company.membership.companyId) {
+          <button
+            hlmDropdownMenuItem
+            type="button"
+            class="min-h-11 gap-3 text-start"
+            (triggered)="companies.switchTo(company.membership)"
+          >
             <span
-              class="bg-muted flex size-6 shrink-0 items-center justify-center rounded text-xs font-medium"
+              class="flex size-7 shrink-0 items-center justify-center rounded-[8px] text-xs font-semibold"
               aria-hidden="true"
-              >{{ m.companyName.charAt(0).toUpperCase() }}</span
+              [class]="
+                company.current
+                  ? 'bg-primary text-primary-foreground'
+                  : 'bg-secondary text-muted-foreground'
+              "
+              >{{ company.letter }}</span
             >
-            <span class="min-w-0 flex-1 truncate">{{ m.companyName }}</span>
-            <span class="text-muted-foreground text-xs">{{ roleLabel(m.role) }}</span>
-            @if (m.companyId === current.navTargetId()) {
-              <ng-icon name="lucideCheck" aria-label="current" />
+            <span class="min-w-0 flex-1 truncate font-semibold">{{ company.name }}</span>
+            <span class="text-muted-foreground text-[0.8125rem]">{{ company.role }}</span>
+            @if (company.current) {
+              <ng-icon name="lucideCheck" class="text-primary" aria-label="current" />
             }
           </button>
         } @empty {
@@ -74,9 +76,14 @@ import { navSectionOf } from './navigation';
         }
         @if (session.isInstanceAdmin()) {
           <hlm-dropdown-menu-separator />
-          <button hlmDropdownMenuItem type="button" (triggered)="openAllCompanies()">
-            <ng-icon name="lucideBuilding2" aria-hidden="true" />
-            All companies
+          <button
+            hlmDropdownMenuItem
+            type="button"
+            class="min-h-11 gap-3 text-start"
+            (triggered)="companies.openAll()"
+          >
+            <ng-icon name="lucideBuilding2" class="mx-1.5" aria-hidden="true" />
+            <span class="font-semibold">All companies</span>
           </button>
         }
       </hlm-dropdown-menu>
@@ -85,29 +92,6 @@ import { navSectionOf } from './navigation';
 })
 export class CompanySwitcher {
   protected readonly session = inject(Session);
-  protected readonly current = inject(CurrentCompany);
-  private readonly router = inject(Router);
-
-  protected readonly subtitle = computed(() => {
-    const access = this.current.navAccess();
-    if (!this.current.navTargetId()) return 'No company';
-    if (access.role) return ROLE_LABELS[access.role];
-    return access.instanceAdmin ? 'Instance admin' : '';
-  });
-
-  protected roleLabel(role: Role): string {
-    return ROLE_LABELS[role];
-  }
-
-  /** Opens the same section in the other company when the caller sees it there, else the inbox. */
-  protected switchTo(companyId: string, role: Role): void {
-    const access: CompanyAccess = { role, instanceAdmin: this.session.isInstanceAdmin() };
-    const section = navSectionOf(this.router.url);
-    const path = section?.visible(access) ? section.path : 'inbox';
-    void this.router.navigate(['/c', companyId, path]);
-  }
-
-  protected openAllCompanies(): void {
-    void this.router.navigate(['/admin/companies']);
-  }
+  protected readonly companies = inject(Companies);
+  protected readonly letter = computed(() => letterOf(this.companies.name()));
 }

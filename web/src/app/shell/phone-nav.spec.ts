@@ -45,9 +45,6 @@ describe('PhoneNav', () => {
   async function more(el: HTMLElement): Promise<HTMLElement> {
     el.querySelector<HTMLButtonElement>('[data-testid=tab-more]')!.click();
     await settle();
-    // The account menu says which version runs.
-    for (const req of http.match('/api/system/info')) req.flush({ version: '0.6.0' });
-    await settle();
     return document.querySelector<HTMLElement>('[data-testid=more-sheet]')!;
   }
 
@@ -77,44 +74,74 @@ describe('PhoneNav', () => {
     expect(el.querySelector('[data-nav=agents]')).not.toBeNull();
   });
 
-  it('lists every other page under “More”, and closes as one opens', async () => {
+  it.each([
+    ['MEMBER', 'Accounts, notifications, profile', '/c/c1/accounts'],
+    ['VIEWER', 'Notifications, profile', '/c/c1/notifications'],
+  ] as const)('names only the pages a %s has under their name', async (role, note, href) => {
+    const sheet = await more(await render(aCurrentUser({ memberships: [aMembership(role)] })));
+    const you = sheet.querySelector<HTMLElement>('[data-testid=more-you]')!;
+    expect(words(you)).toContain(note);
+    expect(you.getAttribute('href')).toBe(href);
+  });
+
+  it('lists every other place under “More”, and closes as one opens', async () => {
     const el = await render(aCurrentUser({ memberships: [aMembership('ADMIN')] }));
     const sheet = await more(el);
-    const pages = [...sheet.querySelectorAll('nav')].map((nav) => [
+    const places = [...sheet.querySelectorAll('nav')].map((nav) => [
       nav.getAttribute('aria-label'),
-      [...nav.querySelectorAll('a')].map((a) => words(a)),
+      [...nav.querySelectorAll('a')].map((a) => a.getAttribute('data-nav')),
     ]);
-    expect(pages).toEqual([
-      ['Work', ['Skills', 'Triggers', 'Accounts', 'Setup assistant']],
-      [
-        'Company',
-        [
-          'Systems',
-          'Service accounts',
-          'Model access',
-          'Runner hosts',
-          'Members',
-          'Kill switches',
-          'Audit log',
-          'Findings',
-          'Retention',
-          'Settings',
-        ],
-      ],
+    expect(places).toEqual([
+      ['Work', ['triggers']],
+      ['Company', ['systems', 'models', 'people', 'security', 'settings']],
     ]);
-    expect(sheet.querySelector('app-user-menu')).not.toBeNull();
+    expect(words(sheet.querySelector('[data-nav=security]')!)).toBe(
+      'Security Findings, audit log, kill switches',
+    );
+    expect(sheet.querySelector('[data-testid=more-you]')?.getAttribute('href')).toBe(
+      '/c/c1/accounts',
+    );
     // One company: nothing to switch to.
-    expect(sheet.querySelector('app-company-switcher')).toBeNull();
+    expect(sheet.querySelector('[data-testid=more-company]')).toBeNull();
     expect(sheet.querySelector('[data-testid=install-app]')).toBeNull();
 
-    sheet.querySelector<HTMLAnchorElement>('a[href="/c/c1/skills"]')!.click();
+    sheet.querySelector<HTMLAnchorElement>('a[href="/c/c1/triggers"]')!.click();
     await settle();
-    expect(TestBed.inject(Router).url).toBe('/c/c1/skills');
+    expect(TestBed.inject(Router).url).toBe('/c/c1/triggers');
     await vi.waitFor(() =>
       expect(
         document.querySelector('[data-testid=more-sheet]')?.getAttribute('data-state'),
       ).not.toBe('open'),
     );
+  });
+
+  it('goes to the same place of another company, or to the inbox where the reader has none', async () => {
+    const member = aMembership('MEMBER', { companyId: 'c2', companyName: 'Northwind' });
+    const el = await render(aCurrentUser({ memberships: [aMembership('ADMIN'), member] }));
+    const router = TestBed.inject(Router);
+    const change = async () => {
+      const sheet = await more(el);
+      sheet.querySelector<HTMLButtonElement>('[data-testid=more-company]')!.click();
+      await settle();
+      const companies = document.querySelector<HTMLElement>('[data-testid=companies-sheet]')!;
+      expect([...companies.querySelectorAll('li')].map((li) => words(li))).toEqual([
+        'A Acme Admin',
+        'N Northwind Member',
+      ]);
+      companies.querySelectorAll('button')[1].click();
+      await settle();
+    };
+    await change();
+    expect(router.url).toBe('/c/c2/conversations');
+    http.match(() => true);
+
+    await router.navigateByUrl('/c/c1/findings');
+    await settle();
+    http.match(() => true);
+    expect(el.querySelector('[data-testid=tab-more]')?.classList).toContain('text-primary');
+    await change();
+    expect(router.url).toBe('/c/c2/inbox');
+    http.match(() => true);
   });
 
   it('installs the app with a button, or says how on an iPhone', async () => {

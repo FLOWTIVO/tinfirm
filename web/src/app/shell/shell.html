@@ -4,107 +4,106 @@
   >Skip to content</a
 >
 
-<div hlmSidebarWrapper>
+<div hlmSidebarWrapper sidebarWidth="14rem" sidebarWidthIcon="3.75rem">
   @if (!phone()) {
-    <hlm-sidebar>
-      <div hlmSidebarHeader>
-        <ul hlmSidebarMenu>
-          <li hlmSidebarMenuItem>
-            <a
-              hlmSidebarMenuButton
-              routerLink="/"
-              aria-label="Tinfirm home"
-              class="h-10"
-              data-testid="sidebar-logo"
-            >
-              <app-logo wordmark quiet class="h-7" />
-            </a>
-            @if (screen()) {
-              <button
-                hlmSidebarTrigger
-                class="absolute end-1 top-1.5"
-                srOnlyText="Toggle navigation"
-                aria-label="Toggle navigation"
-              ></button>
-            }
-          </li>
-        </ul>
+    <hlm-sidebar collapsible="icon">
+      <div hlmSidebarHeader class="gap-0 px-2.5 pt-3 pb-0">
+        <div
+          class="flex h-10 items-center justify-between ps-2.5 pe-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
+        >
+          <a
+            class="focus-visible:ring-sidebar-ring rounded-md outline-none group-data-[collapsible=icon]:hidden focus-visible:ring-2"
+            routerLink="/"
+            aria-label="Tinfirm home"
+            data-testid="sidebar-logo"
+          >
+            <app-logo wordmark quiet class="h-7" />
+          </a>
+          <button
+            hlmSidebarTrigger
+            class="text-muted-foreground"
+            [srOnlyText]="folded() ? 'Unfold the menu' : 'Fold the menu'"
+            [attr.aria-expanded]="!folded()"
+            [title]="folded() ? 'Unfold the menu' : 'Fold the menu'"
+          ></button>
+        </div>
         <app-company-switcher />
       </div>
 
-      <div hlmSidebarContent>
-        @if (current.navTargetId(); as companyId) {
-          @for (section of companyNav(); track section.group) {
-            <nav
-              hlmSidebarGroup
-              [attr.aria-label]="section.label"
-              [attr.data-nav-group]="section.group"
-            >
-              <div hlmSidebarGroupLabel>{{ section.label }}</div>
-              <div hlmSidebarGroupContent>
-                <ul hlmSidebarMenu>
-                  @for (item of section.items; track item.path) {
-                    <li hlmSidebarMenuItem>
-                      <a
-                        hlmSidebarMenuButton
-                        [routerLink]="['/c', companyId, item.path]"
-                        routerLinkActive
-                        #rla="routerLinkActive"
-                        ariaCurrentWhenActive="page"
-                        [isActive]="rla.isActive || (item.path === 'inbox' && onDrafts())"
-                        [attr.data-nav]="item.path"
-                      >
-                        <ng-icon [name]="item.icon" aria-hidden="true" />
-                        <span>{{ item.label }}</span>
-                        @if (item.path === 'inbox' && inbox.needsYou(); as count) {
-                          <span class="sr-only">, {{ count }} need you</span>
-                        }
-                      </a>
-                      @if (item.path === 'inbox' && inbox.needsYou(); as count) {
-                        <span
-                          hlmSidebarMenuBadge
-                          class="bg-human-soft text-human rounded-full px-1.5 font-semibold"
-                          data-testid="inbox-badge"
-                          aria-hidden="true"
-                          >{{ count > 99 ? '99+' : count }}</span
-                        >
-                      }
-                    </li>
-                  }
-                </ul>
-              </div>
-            </nav>
-          }
-        }
-
-        @if (session.isInstanceAdmin()) {
-          <nav hlmSidebarGroup aria-label="Instance administration">
-            <div hlmSidebarGroupLabel>Instance admin</div>
-            <div hlmSidebarGroupContent>
-              <ul hlmSidebarMenu>
-                @for (item of adminNav; track item.path) {
-                  <li hlmSidebarMenuItem>
-                    <a
-                      hlmSidebarMenuButton
-                      [routerLink]="item.path"
-                      routerLinkActive
-                      #rla="routerLinkActive"
-                      ariaCurrentWhenActive="page"
-                      [isActive]="rla.isActive"
-                    >
-                      <ng-icon [name]="item.icon" aria-hidden="true" />
-                      <span>{{ item.label }}</span>
-                    </a>
-                  </li>
-                }
-              </ul>
+      <div hlmSidebarContent class="px-2.5">
+        @for (group of menu(); track group.id) {
+          <nav
+            hlmSidebarGroup
+            class="p-0 pt-2 group-data-[collapsible=icon]:pt-3.5"
+            [attr.aria-label]="group.label"
+            [attr.data-nav-group]="group.id"
+          >
+            <div hlmSidebarGroupLabel class="group-data-[collapsible=icon]:hidden">
+              {{ group.label }}
             </div>
+            <ul hlmSidebarMenu class="gap-0.5">
+              @for (item of group.items; track item.place.id) {
+                <li hlmSidebarMenuItem>
+                  <a
+                    hlmSidebarMenuButton
+                    class="rounded-[10px] group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0! group-data-[collapsible=icon]:[&_ng-icon]:text-lg"
+                    [routerLink]="item.link"
+                    [isActive]="item.place.id === placeId()"
+                    [tooltip]="item.place.label"
+                    [attr.aria-current]="item.place.id === placeId() ? 'page' : null"
+                    [attr.data-nav]="item.place.id"
+                  >
+                    <ng-icon aria-hidden="true" [name]="item.place.icon" />
+                    <span class="group-data-[collapsible=icon]:sr-only">{{
+                      item.place.label
+                    }}</span>
+                    @if (item.place.id === 'inbox' && inbox.needsYou(); as count) {
+                      <span class="sr-only">, {{ count }} need you</span>
+                    }
+                  </a>
+                  @if (item.place.id === 'inbox' && inbox.needsYou(); as count) {
+                    <span
+                      hlmSidebarMenuBadge
+                      class="bg-human-soft text-human rounded-full px-1.5 font-semibold"
+                      data-testid="inbox-badge"
+                      aria-hidden="true"
+                      >{{ count > 99 ? '99+' : count }}</span
+                    >
+                    <span
+                      class="bg-human pointer-events-none absolute end-1.5 top-1.5 hidden size-2 rounded-full group-data-[collapsible=icon]:block"
+                      aria-hidden="true"
+                    ></span>
+                  }
+                </li>
+              }
+            </ul>
           </nav>
         }
       </div>
 
-      <div hlmSidebarFooter>
-        <app-user-menu />
+      <div hlmSidebarFooter class="px-2.5 pb-3">
+        @if (session.user(); as user) {
+          <ul hlmSidebarMenu>
+            <li hlmSidebarMenuItem>
+              <a
+                hlmSidebarMenuButton
+                size="lg"
+                class="rounded-[10px] px-2 group-data-[collapsible=icon]:size-10! group-data-[collapsible=icon]:justify-center"
+                data-testid="menu-you"
+                [routerLink]="youLink()"
+                [isActive]="placeId() === 'you'"
+                [tooltip]="user.displayName"
+                [attr.aria-current]="placeId() === 'you' ? 'page' : null"
+              >
+                <app-tile small [person]="user.displayName" />
+                <span class="font-semibold group-data-[collapsible=icon]:sr-only">{{
+                  user.displayName
+                }}</span>
+                <span class="sr-only">: {{ youNote() }}</span>
+              </a>
+            </li>
+          </ul>
+        }
       </div>
     </hlm-sidebar>
   }
@@ -115,27 +114,13 @@
     [class]="screen() ? 'h-[var(--screen-height,100dvh)] overflow-clip' : ''"
     [style.--tab-bar]="tabs() ? '4rem' : '0px'"
   >
-    <!-- A page that is a screen of its own has its title; its bar is only the way back to a folded sidebar. -->
-    @if (!screen() || (!phone() && sidebar.state() === 'collapsed')) {
-      <header
-        class="bg-background/85 supports-backdrop-filter:bg-background/70 sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 px-4 backdrop-blur md:px-5"
-      >
-        @if (!phone()) {
-          <button
-            hlmSidebarTrigger
-            srOnlyText="Toggle navigation"
-            aria-label="Toggle navigation"
-          ></button>
-          <div hlmSeparator orientation="vertical" class="me-1 h-4 data-vertical:self-center"></div>
-        }
-        <p class="flex min-w-0 items-center gap-1.5 text-sm" aria-live="polite">
-          @if (crumb(); as name) {
-            <span class="text-muted-foreground truncate">{{ name }}</span>
-            <span class="text-muted-foreground/60" aria-hidden="true">/</span>
-          }
-          <span class="truncate font-semibold">{{ page().title }}</span>
-        </p>
-      </header>
+    <!-- A page that scrolls with the window does not draw the tabs of its place itself. -->
+    @if (tabsOf(); as id) {
+      <app-place-tabs
+        class="mx-auto w-full shrink-0 md:px-8 md:pt-4"
+        [class]="page().wide ? 'max-w-[100rem]' : 'max-w-6xl'"
+        [id]="id"
+      />
     }
 
     <div
@@ -146,7 +131,7 @@
       [class]="
         screen()
           ? 'flex min-h-0 flex-1 flex-col'
-          : 'mx-auto px-4 pt-2 pb-10 md:px-8 md:pt-3 ' +
+          : 'mx-auto px-4 pt-4 pb-10 md:px-8 md:pt-5 ' +
             (page().wide ? 'max-w-[100rem]' : 'max-w-6xl')
       "
     >

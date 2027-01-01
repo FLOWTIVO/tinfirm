@@ -28,6 +28,7 @@ describe('Profile', () => {
     http.expectOne('/api/me/oauth/grants').flush([]);
     http.expectOne('/api/me/gmail/links').flush({ items: [] });
     http.expectOne('/api/me/tokens').flush([]);
+    http.expectOne('/api/system/info').flush({ version: '1.1.0' });
     await settle();
     await fixture.whenStable();
   }

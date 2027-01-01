@@ -12,7 +12,7 @@ Ask for it: *Tell me when it is done*, or in a trigger's instruction *Notify me 
 
 ## Choose your channels
 
-Open the account menu at the foot of the sidebar (on a phone, of **More**), under your name and email, and choose **Notifications**. The page is about the company you are in; each company has its own.
+Choose your name at the foot of the menu (on a phone, at the top of **More**), then the tab **Notifications**. The page is about the company you are in; each company has its own.
 
 | Channel | What it needs | Who can read the messages |
 |---|---|---|

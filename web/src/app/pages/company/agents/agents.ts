@@ -89,6 +89,10 @@ const SHOWN: readonly SegmentedOption[] = [
         description="The AI agents you talk to. An agent holds no credentials: it acts as whoever uses it."
       >
         @if (member()) {
+          <a hlmBtn variant="outline" [routerLink]="['/c', companyId, 'assistant']">
+            <ng-icon name="lucideWandSparkles" aria-hidden="true" />
+            Setup assistant
+          </a>
           <button
             hlmBtn
             variant="outline"

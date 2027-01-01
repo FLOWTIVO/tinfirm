@@ -3,36 +3,19 @@ import { expect, expectNoAxeViolations, expectNoHorizontalOverflow, test } from 
 import { Api } from '../harness/api';
 import { password, root, urls } from '../harness/config';
 
-/** The items of each group of the sidebar, in order (src/app/shell/navigation.ts). */
-const WORK = [
-  'Inbox',
-  'Conversations',
-  'Agents',
-  'Skills',
-  'Triggers',
-  'Accounts',
-  'Setup assistant',
-];
-const COMPANY = [
-  'Systems',
-  'Service accounts',
-  'Model access',
-  'Runner hosts',
-  'Members',
-  'Kill switches',
-  'Audit log',
-  'Findings',
-  'Retention',
-  'Settings',
-];
+/** The places of each group of the menu, in order (src/app/core/places.ts). */
+const WORK = ['Inbox', 'Conversations', 'Agents', 'Triggers'];
+const COMPANY = ['Systems', 'Models and spend', 'People', 'Security', 'Settings'];
 
 function nav(page: Page, name: string) {
   return page.getByRole('navigation', { name, exact: true });
 }
 
-/** The labels of a group's links, without the inbox's count for a screen reader. */
-function links(page: Page, group: string) {
-  return nav(page, group).locator('a > span:not(.sr-only)');
+/** A group's places, in order: a link has the name of its own, and the inbox's count or what "More" says of it. */
+async function expectPlaces(page: Page, group: string, places: string[]) {
+  const links = nav(page, group).getByRole('link');
+  await expect(links).toHaveCount(places.length);
+  await expect(links).toContainText(places);
 }
 
 /** On a phone these have a place in the bottom bar; "More" lists the rest of Work (src/app/shell/phone-nav.ts). */
@@ -63,14 +46,14 @@ async function check(page: Page, testInfo: TestInfo) {
  * owner, and an instance admin who is no member), and the shell while a long page scrolls.
  */
 test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
-  test('a member sees the seven items of Work, and nothing of Company', async ({
+  test('a member sees the four places of Work, and nothing of Company', async ({
     alicePage,
     appPath,
   }, testInfo) => {
     await openNavigation(alicePage, appPath('/inbox'), 'Inbox', testInfo);
-    await expect(links(alicePage, 'Work')).toHaveText(work(testInfo));
+    await expectPlaces(alicePage, 'Work', work(testInfo));
     await expect(nav(alicePage, 'Company')).toHaveCount(0);
-    await expect(nav(alicePage, 'Instance administration')).toHaveCount(0);
+    await expect(nav(alicePage, 'Tinfirm')).toHaveCount(0);
     await check(alicePage, testInfo);
   });
 
@@ -81,9 +64,9 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
   }, testInfo) => {
     for (const page of [adminPage, ownerPage]) {
       await openNavigation(page, appPath('/inbox'), 'Inbox', testInfo);
-      await expect(links(page, 'Work')).toHaveText(work(testInfo));
-      await expect(links(page, 'Company')).toHaveText(COMPANY);
-      await expect(nav(page, 'Instance administration')).toHaveCount(0);
+      await expectPlaces(page, 'Work', work(testInfo));
+      await expectPlaces(page, 'Company', COMPANY);
+      await expect(nav(page, 'Tinfirm')).toHaveCount(0);
     }
     await check(adminPage, testInfo);
 
@@ -121,21 +104,18 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     try {
       const adminPage = await context.newPage();
       await openNavigation(adminPage, '/admin/users', 'Users', testInfo);
-      await expect(links(adminPage, 'Instance administration')).toHaveText([
-        'Users',
-        'Companies',
-        'Instance audit log',
-        'Errors',
-        'Licence',
-      ]);
+      await expectPlaces(adminPage, 'Tinfirm', ['Instance']);
       await expect(nav(adminPage, 'Work')).toHaveCount(0);
       await expect(nav(adminPage, 'Company')).toHaveCount(0);
       await check(adminPage, testInfo);
-      for (const [path, title] of [
-        ['/admin/companies', 'Companies'],
-        ['/admin/audit', 'Instance audit log'],
+      await adminPage.goto('/admin/users');
+      const tabs = adminPage.getByTestId('place-tabs').getByRole('link');
+      await expect(tabs).toHaveText(['Users', 'Companies', 'Audit log', 'Errors', 'Licence']);
+      for (const [tab, title] of [
+        ['Companies', 'Companies'],
+        ['Audit log', 'Instance audit log'],
       ]) {
-        await adminPage.goto(path);
+        await tabs.filter({ hasText: tab }).click();
         await expect(adminPage.getByRole('heading', { level: 1, name: title })).toBeVisible();
       }
     } finally {
@@ -173,9 +153,34 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     await more.getByRole('button', { name: 'Install' }).click();
     await expect(page.locator('body[data-asked]')).toBeAttached();
     await expect(more.getByTestId('install-app')).toHaveCount(0);
-    await more.getByRole('link', { name: 'Skills' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Skills' })).toBeVisible();
+    await more.getByRole('link', { name: 'Triggers' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Triggers' })).toBeVisible();
     await expect(more).toHaveCount(0);
+  });
+
+  test('the menu folds to its icons, and still leads everywhere', async ({
+    adminPage: page,
+    appPath,
+  }, testInfo) => {
+    test.skip(!!testInfo.project.use.isMobile, 'a phone has the bottom bar');
+    await page.goto(appPath('/runner-hosts'));
+    const company = nav(page, 'Company');
+    await expect(company.getByRole('link', { name: 'Systems' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await expect(
+      page.getByTestId('place-tabs').getByRole('link', { name: 'Runner hosts' }),
+    ).toHaveAttribute('aria-current', 'page');
+    await page.getByRole('button', { name: 'Fold the menu' }).click();
+    const rail = page.locator('[data-slot="sidebar-container"]');
+    await expect.poll(async () => (await rail.boundingBox())!.width).toBe(60);
+    await expect(company.getByRole('link', { name: 'Security' })).toBeVisible();
+    await expectNoAxeViolations(page, testInfo);
+    await company.getByRole('link', { name: 'Security' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Findings' })).toBeVisible();
+    await page.getByRole('button', { name: 'Unfold the menu' }).click();
+    await expect.poll(async () => (await rail.boundingBox())!.width).toBe(224);
   });
 
   test.describe('the shell while a long page scrolls', () => {
@@ -188,7 +193,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
       return page.evaluate(() => window.scrollY);
     }
 
-    test('the sidebar and the header stay at the top of the viewport', async ({
+    test('the sidebar, and on a phone the bar, stay where they are', async ({
       page,
       appPath,
     }, testInfo) => {
@@ -199,9 +204,6 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
       const viewport = page.viewportSize()!;
       const scrolled = await scrollToEnd(page);
       expect(scrolled, 'the page is longer than the viewport').toBeGreaterThan(100);
-
-      const header = await page.locator('main > header').boundingBox();
-      expect(header?.y).toBe(0);
 
       if (testInfo.project.use.isMobile) {
         // On a phone the bottom bar stays too; the company's pages are under its "More".

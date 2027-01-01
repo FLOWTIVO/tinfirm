@@ -4,7 +4,7 @@ An agent holds no credentials. When it works for you, it acts on each system as 
 
 ## The Accounts page
 
-Open **Accounts** in the sidebar: *Who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts.* It has three tabs:
+Choose your name at the foot of the menu, on a phone at the top of **More**; your pages open on **Accounts**: *Who you act as and who pays: your accounts on the company's systems, your budget and your runner hosts.* It has three tabs:
 
 | Tab | What it holds |
 |---|---|

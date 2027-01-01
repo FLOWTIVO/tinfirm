@@ -20,7 +20,7 @@ A skill adds no rights. Its scripts run in the agent's sandbox, with the agent's
 
 ## The Skills page
 
-**Skills**, in the sidebar's **Work** section, lists the skills you see: yours, those shared with you or your groups, and for Owners and Admins every skill. **Find a skill by name or description** filters the list. Each row shows the skill's name, latest version and description, and a line such as **Owned by Alice Novak · shared with Analysts · used by 2 agents**.
+**Skills**, a tab of **Agents** in the menu, lists the skills you see: yours, those shared with you or your groups, and for Owners and Admins every skill. **Find a skill by name or description** filters the list. Each row shows the skill's name, latest version and description, and a line such as **Owned by Alice Novak · shared with Analysts · used by 2 agents**.
 
 ## Create a skill
 

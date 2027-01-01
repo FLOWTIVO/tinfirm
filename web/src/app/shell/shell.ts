@@ -13,23 +13,23 @@ import {
   NavigationEnd,
   Router,
   RouterLink,
-  RouterLinkActive,
   RouterOutlet,
 } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { HlmSeparator } from '@spartan-ng/helm/separator';
 import { HlmSidebarImports, HlmSidebarService } from '@spartan-ng/helm/sidebar';
 import { filter, map } from 'rxjs';
 import { CurrentCompany } from '../core/current-company';
 import { InboxCounts } from '../core/inbox-counts';
 import { mediaQuery, PHONE_SCREEN } from '../core/media-query';
+import { PLACE_ICONS, placeOf } from '../core/places';
 import { pollWhileVisible } from '../core/polling';
 import { Session } from '../core/session';
 import { Logo } from '../shared/logo';
+import { PlaceTabs } from '../shared/place/place-tabs';
+import { Tile } from '../shared/place/tile';
 import { CompanySwitcher } from './company-switcher';
-import { ADMIN_NAV, companyNav, NAV_ICONS } from './navigation';
+import { Menu } from './menu';
 import { PhoneNav } from './phone-nav';
-import { UserMenu } from './user-menu';
 
 /** How often the inbox badge is read again while the page is visible. */
 const INBOX_POLL_MS = 30_000;
@@ -63,41 +63,41 @@ function shownPage(router: Router): ShownPage {
 }
 
 /**
- * App frame for logged-in pages: the sidebar (company switcher, nav, user menu) and the content; on
- * a phone the bottom bar (`PhoneNav`) in place of the sidebar.
+ * App frame for logged-in pages: the menu of the app's places (ADR-0146) in the sidebar, which folds
+ * to their icons, and the page; on a phone the bottom bar (`PhoneNav`) in place of the sidebar.
  */
 @Component({
   selector: 'app-shell',
   imports: [
     RouterOutlet,
     RouterLink,
-    RouterLinkActive,
     NgIcon,
     HlmSidebarImports,
-    HlmSeparator,
     Logo,
     CompanySwitcher,
     PhoneNav,
-    UserMenu,
+    PlaceTabs,
+    Tile,
   ],
-  providers: [provideIcons(NAV_ICONS)],
+  providers: [provideIcons(PLACE_ICONS)],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.html',
 })
 export class Shell {
   protected readonly session = inject(Session);
-  protected readonly current = inject(CurrentCompany);
+  private readonly current = inject(CurrentCompany);
   private readonly router = inject(Router);
 
   private readonly view = inject(DOCUMENT).defaultView;
 
-  protected readonly sidebar = inject(HlmSidebarService);
+  private readonly sidebar = inject(HlmSidebarService);
+  protected readonly folded = computed(() => this.sidebar.state() === 'collapsed');
   protected readonly inbox = inject(InboxCounts);
 
-  /** The company's navigation by group (plan §3): five items for a member, and the setup for admins. */
-  protected readonly companyNav = computed(() => companyNav(this.current.navAccess()));
-
-  protected readonly adminNav = ADMIN_NAV;
+  private readonly places = inject(Menu);
+  protected readonly menu = this.places.groups;
+  protected readonly youLink = this.places.youLink;
+  protected readonly youNote = this.places.youNote;
 
   constructor() {
     pollWhileVisible(() => {
@@ -123,17 +123,16 @@ export class Shell {
   /** The bottom bar, which a page opened from a list covers. */
   protected readonly tabs = computed(() => this.phone() && this.screen() !== 'page');
 
-  protected readonly inCompany = computed(() => this.current.id() !== undefined);
+  private readonly at = computed(() => placeOf(this.page().url));
+  /** The place of the page shown, which the menu marks. */
+  protected readonly placeId = computed(() => this.at()?.place.id);
 
-  /** The drafts page has no item of its own: it is reached from the inbox, whose item stays marked. */
-  protected readonly onDrafts = computed(() =>
-    /^\/c\/[^/]+\/drafts(\/|$|\?)/.test(this.page().url),
-  );
-
-  /** First crumb of the top bar: the company, or the instance-admin area. */
-  protected readonly crumb = computed(() => {
-    if (this.inCompany()) return this.current.name();
-    return this.page().url.startsWith('/admin') ? 'Instance admin' : undefined;
+  /** The place whose tabs stand above the page: of a page that is one of them and no screen. */
+  protected readonly tabsOf = computed(() => {
+    const { url } = this.page();
+    const at = this.at();
+    const isTab = at?.page && url.split(/[?#]/)[0].endsWith(at.page.path);
+    return !this.screen() && isTab ? at.place.id : undefined;
   });
 
   /**

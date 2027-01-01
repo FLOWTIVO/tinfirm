@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 
 /** One choice of a segmented control. */
 export interface SegmentedOption {
@@ -73,5 +73,5 @@ export class Segmented {
   readonly labelledBy = input('');
   readonly disabled = input(false);
   /** Keep each pill's width and scroll the row sideways, rather than squeeze the pills. */
-  readonly scroll = input(false);
+  readonly scroll = input(false, { transform: booleanAttribute });
 }

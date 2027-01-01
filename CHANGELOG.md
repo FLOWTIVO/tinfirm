@@ -57,6 +57,7 @@ The first release with new features since 1.0.0. An agent can now earn trust bef
 
 - **The conversations list and the conversation page are new** ([ADR-0145](docs/adr/0145-a-conversation-is-a-screen.md)). The list comes back where you left it, and stands beside the open conversation on a wide screen. A conversation opens at what waits for you, or at its newest answer, and nothing moves while you read. Its files and its details are one tap away on a phone, each detail on a line that unfolds. The filters of the list, its grouping by issue and the Owner's **Everyone's** are under **Filter**. A question is answered with an option or, with **My own answer**, in the one message box.
 - **On a phone a bar at the bottom replaces the side menu**: Inbox, Conversations, a new conversation, Agents, and More for every other page.
+- **The menu has nine places instead of up to 22 pages** ([ADR-0146](docs/adr/0146-nine-places-in-the-menu.md)). Work: Inbox, Conversations, Agents, Triggers. Company: Systems, Models and spend, People, Security, Settings. Pages that belong together are tabs of one place: Skills and Templates are with the agents, Service accounts and Runner hosts with the systems, and Findings, the Audit log and the Kill switches are Security. Your accounts, notifications and profile are under your name, and so are the theme and **Log out**. The menu folds to its icons, and on a phone **More** says what is in each place. The Setup assistant starts from the Agents page. Every address stays.
 
 ### Fixed
 

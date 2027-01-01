@@ -20,14 +20,15 @@ test.describe('login', { tag: ['@app', '@phone'] }, () => {
     await loginToFirstCompany(page);
     // The company's home is its inbox: what needs a person (the plan §3).
     await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible();
-    // On a phone the company's pages, the account menu with them, are under "More" in the bottom bar.
+    // On a phone the company's places, and the reader's own pages, are under "More" in the bottom bar.
     if (testInfo.project.use.isMobile) {
       await page.getByRole('button', { name: 'More', exact: true }).click();
     }
     await expect(page.getByRole('navigation', { name: 'Company', exact: true })).toBeVisible();
 
-    await page.getByRole('button', { name: 'Account menu' }).click();
-    await page.getByRole('menuitem', { name: 'Log out' }).click();
+    await page.getByRole('link', { name: /profile$/ }).click();
+    await page.getByTestId('place-tabs').getByRole('link', { name: 'Profile' }).click();
+    await page.getByRole('button', { name: 'Log out' }).click();
     await expect(page).toHaveURL(/\/login/);
 
     // The session is really gone: protected pages send us back to login.
