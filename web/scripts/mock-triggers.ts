@@ -13,6 +13,7 @@ import {
   IDS,
   someTriggerChoices,
 } from '../src/app/testing/fixtures';
+import type { Answer } from './mock-answers';
 
 /** The time the given minutes before now, as the API writes it. */
 function ago(minutes: number): string {
@@ -98,19 +99,19 @@ function summary(t: Trigger): TriggerSummary {
 }
 
 /** The answers of the triggers' pages (tag `Triggers`), for `mockApi`. */
-export function triggerAnswers(company: string): [RegExp, (path: string) => unknown][] {
-  const at = (rest: string) => new RegExp(`^${company}${rest}$`);
+export function triggerAnswers(company: string): Answer[] {
+  const at = (rest: string) => `${company}${rest}`;
   const one = (path: string) =>
     TRIGGERS.find((t) => path.includes(`/triggers/${t.id}`)) ?? TRIGGERS[0];
   return [
     [at('/triggers'), () => ({ items: TRIGGERS.map(summary) })],
     [at('/triggers/choices'), () => someTriggerChoices()],
     [at('/triggers/preview'), () => aTriggerPreview({ openToAnyone: anOpenToAnyone() })],
-    [at('/triggers/[^/]+'), one],
-    [at('/triggers/[^/]+/settings'), () => anAgentSettings({ widening: aWidening() })],
-    [at('/triggers/[^/]+/firings'), () => ({ items: FIRINGS })],
+    [at('/triggers/*'), one],
+    [at('/triggers/*/settings'), () => anAgentSettings({ widening: aWidening() })],
+    [at('/triggers/*/firings'), () => ({ items: FIRINGS })],
     [
-      at('/triggers/[^/]+/subjects'),
+      at('/triggers/*/subjects'),
       () => ({
         items: [
           { key: 'SHOP-241', title: 'Saved addresses at checkout', status: 'Ready' },
@@ -119,7 +120,7 @@ export function triggerAnswers(company: string): [RegExp, (path: string) => unkn
       }),
     ],
     [
-      at('/systems/[^/]+/chat/channels'),
+      at('/systems/*/chat/channels'),
       () => ({
         items: [
           channel('C1', 'release', true),

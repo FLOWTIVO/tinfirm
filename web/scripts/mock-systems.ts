@@ -20,7 +20,9 @@ import {
   aWebhookDelivery,
   aWebhookSystem,
   IDS,
+  TRIGGER_IDS,
 } from '../src/app/testing/fixtures';
+import type { Answer } from './mock-answers';
 
 /** The time the given minutes before now, as the API writes it. */
 function ago(minutes: number): string {
@@ -105,7 +107,7 @@ const CREDENTIALS: readonly SystemCredential[] = [
     serviceAccounts: [lent('Release robot', 'WRITE', 2)],
     openTriggers: [
       {
-        id: IDS.trigger,
+        id: TRIGGER_IDS.trigger,
         name: 'Review each change request',
         serviceIdentityId: 'svc-Release robot',
         serviceIdentityName: 'Release robot',
@@ -186,15 +188,15 @@ const DELIVERIES: WebhookDelivery[] = [
 ];
 
 /** The answers of the systems' pages (tag `Systems`), for `mockApi`. */
-export function systemAnswers(company: string): [RegExp, (path: string) => unknown][] {
-  const at = (rest: string) => new RegExp(`^${company}${rest}$`);
+export function systemAnswers(company: string): Answer[] {
+  const at = (rest: string) => `${company}${rest}`;
   const one = (path: string) =>
     SYSTEMS.find((s) => path.includes(`/systems/${s.id}`)) ?? SYSTEMS[0];
   return [
     [at('/systems'), () => ({ items: SYSTEMS })],
-    [at('/systems/[^/]+'), one],
+    [at('/systems/*'), one],
     [
-      at('/systems/[^/]+/tools'),
+      at('/systems/*/tools'),
       (path) => {
         const system = one(path);
         if (system.kind !== 'MCP') return { items: TRACKER_TOOLS };
@@ -205,7 +207,7 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
       },
     ],
     [
-      at('/systems/[^/]+/repositories'),
+      at('/systems/*/repositories'),
       () => ({
         items: ['acme/shop', 'acme/mobile', 'acme/design-tokens'].map((name) =>
           aSystemRepository({ id: name, name, url: `https://github.com/${name}` }),
@@ -213,11 +215,11 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
       }),
     ],
     [
-      at('/systems/[^/]+/credentials'),
+      at('/systems/*/credentials'),
       (path) => aSystemCredentialList(one(path).kind === 'GITHUB' ? [...CREDENTIALS] : []),
     ],
     [
-      at('/systems/[^/]+/github-app'),
+      at('/systems/*/github-app'),
       () => ({
         appId: 412003,
         name: 'Acme Tinfirm',
@@ -237,7 +239,7 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
       }),
     ],
     [
-      at('/systems/[^/]+/github-app/installations'),
+      at('/systems/*/github-app/installations'),
       () => ({
         items: [
           {
@@ -250,7 +252,7 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
       }),
     ],
     [
-      at('/systems/[^/]+/webhook/deliveries'),
+      at('/systems/*/webhook/deliveries'),
       (path) => ({
         items: DELIVERIES,
         lastSevenDays: { since: ago(7 * 24 * 60), deliveries: 38, failed: 1, refused: 3 },
@@ -261,7 +263,7 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
       }),
     ],
     [
-      at('/systems/[^/]+/chat/channels'),
+      at('/systems/*/chat/channels'),
       () => ({
         items: [
           aChatChannel({ channelId: 'C1', name: 'release', kind: 'PRIVATE' }),

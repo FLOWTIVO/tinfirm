@@ -40,6 +40,7 @@ import {
 } from '../src/app/testing/fixtures';
 import { MY_ACCOUNTS } from './mock-accounts';
 import { HOSTS } from './mock-hosts';
+import { type Answer, answersPath } from './mock-answers';
 import { serviceAccountAnswers } from './mock-service-accounts';
 import { systemAnswers } from './mock-systems';
 import { triggerAnswers } from './mock-triggers';
@@ -76,7 +77,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     aMember({ userId: IDS.daveUser, displayName: 'Dave Malý', email: 'dave@acme.test' }),
   ];
 
-  const answers: [RegExp, (path: string) => unknown][] = [
+  const answers: Answer[] = [
     ...serviceAccountAnswers(company),
     ...systemAnswers(company),
     ...triggerAnswers(company),
@@ -318,7 +319,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
 
   await page.route('**/api/**', async (route: Route) => {
     const url = new URL(route.request().url());
-    const answer = answers.find(([pattern]) => pattern.test(url.pathname));
+    const answer = answers.find(([asked]) => answersPath(asked, url.pathname));
     if (answer) {
       await route.fulfill({ json: answer[1](url.pathname) });
       return;

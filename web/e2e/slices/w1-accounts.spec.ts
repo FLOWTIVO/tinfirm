@@ -337,9 +337,11 @@ test.describe('W1: Accounts', { tag: ['@app', '@phone'] }, () => {
       // a documentation range: the guard refuses those as special-use, as no internet host is in them.
       await dialog.getByLabel('Address').fill('https://140.82.112.3/mcp');
       await dialog.getByRole('button', { name: 'Add', exact: true }).click();
-      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
       await expect(carol).toHaveURL(
-        new RegExp(`${appPath('/systems/')}[0-9a-f-]{36}\\?tab=tools$`),
+        ({ pathname, search }) =>
+          pathname.startsWith(appPath('/systems/')) &&
+          /\/[0-9a-f-]{36}$/.test(pathname) &&
+          search === '?tab=tools',
       );
 
       await openAccounts(carol, appPath('/accounts'));

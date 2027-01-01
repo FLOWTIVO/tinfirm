@@ -10,7 +10,9 @@ import {
   aSystemRef,
   IDS,
   noSwitches,
+  TRIGGER_IDS,
 } from '../src/app/testing/fixtures';
+import type { Answer } from './mock-answers';
 
 /** The time the given days before now, as the API writes it. */
 function daysAgo(days: number): string {
@@ -106,7 +108,7 @@ const BORROWED: Readonly<Record<string, readonly BorrowedCredential[]>> = {
       {},
       {
         openTriggers: [
-          { id: IDS.trigger, name: 'Review each change request', source: 'TRACKER' },
+          { id: TRIGGER_IDS.trigger, name: 'Review each change request', source: 'TRACKER' },
         ] as BorrowedCredential['openTriggers'],
       },
     ),
@@ -116,23 +118,21 @@ const BORROWED: Readonly<Record<string, readonly BorrowedCredential[]>> = {
 };
 
 /** What the server says of the company's service accounts, for looking at their pages. */
-export function serviceAccountAnswers(
-  company: string,
-): readonly (readonly [RegExp, (path: string) => unknown])[] {
-  const at = (path: string) => new RegExp(`^${company}${path}$`);
-  const idIn = (path: string) => /(?:service-identities|principals)\/([^/]+)/.exec(path)![1];
-  const one = (path: string) => ACCOUNTS.find((account) => account.id === idIn(path));
+export function serviceAccountAnswers(company: string): readonly Answer[] {
+  const at = (path: string) => `${company}${path}`;
   return [
     [at('/service-identities'), () => ({ items: ACCOUNTS })],
-    [at('/service-identities/svc-[a-z]+'), (path) => one(path)],
-    [
-      at('/service-identities/svc-[a-z]+/credentials'),
-      (path) => ({ items: BORROWED[idIn(path)] ?? [] }),
-    ],
-    [
-      at('/principals/svc-[a-z]+/model-access'),
-      (path) => aModelAccess({ principalId: idIn(path) }),
-    ],
+    ...ACCOUNTS.flatMap((account): Answer[] => [
+      [at(`/service-identities/${account.id}`), () => account],
+      [
+        at(`/service-identities/${account.id}/credentials`),
+        () => ({ items: BORROWED[account.id] ?? [] }),
+      ],
+      [
+        at(`/principals/${account.id}/model-access`),
+        () => aModelAccess({ principalId: account.id }),
+      ],
+    ]),
     [
       at('/kill-switches'),
       () => ({
