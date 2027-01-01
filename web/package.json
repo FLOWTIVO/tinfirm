@@ -27,7 +27,7 @@
     "screenshots": "playwright test -c scripts/screenshots.config.ts"
   },
   "dependencies": {
-    "@angular/cdk": "^22.3.4",
+    "@angular/cdk": "^22.3.5",
     "@angular/common": "^22.3.4",
     "@angular/compiler": "^22.3.4",
     "@angular/core": "^22.2.1",
@@ -48,7 +48,7 @@
     "@tiptap/starter-kit": "^3.35.3",
     "class-variance-authority": "^0.7.0",
     "clsx": "^2.1.1",
-    "marked": "^18.4.2",
+    "marked": "^18.4.5",
     "rxjs": "~7.8.0",
     "tailwind-merge": "^3.7.3",
     "tslib": "^2.9.1"
@@ -62,16 +62,16 @@
     "@playwright/test": "^1.66.1",
     "@spartan-ng/cli": "^1.11.3",
     "@tailwindcss/postcss": "^4.3.5",
-    "angular-eslint": "22.8.0",
+    "angular-eslint": "22.9.0",
     "eslint": "^10.17.0",
     "jsdom": "^31.3.0",
-    "ng-openapi-gen": "^1.1.0",
+    "ng-openapi-gen": "^1.1.1",
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",
     "tailwindcss": "^4.1.12",
     "tw-animate-css": "^1.5.0",
     "typescript": "~6.0.2",
-    "typescript-eslint": "8.77.0",
+    "typescript-eslint": "8.79.0",
     "vitest": "^5.1.2"
   },
   "overrides": {
