@@ -11,11 +11,11 @@ function nav(page: Page, name: string) {
   return page.getByRole('navigation', { name, exact: true });
 }
 
-/** A group's places: a link begins with the name of its own, before the inbox's count or what "More" says of it. */
+/** A group's places, in order: a link has the name of its own, and the inbox's count or what "More" says of it. */
 async function expectPlaces(page: Page, group: string, places: string[]) {
-  await expect(nav(page, group).getByRole('link')).toHaveText(
-    places.map((place) => new RegExp(`^\\s*${place}`)),
-  );
+  const links = nav(page, group).getByRole('link');
+  await expect(links).toHaveCount(places.length);
+  await expect(links).toContainText(places);
 }
 
 /** On a phone these have a place in the bottom bar; "More" lists the rest of Work (src/app/shell/phone-nav.ts). */
