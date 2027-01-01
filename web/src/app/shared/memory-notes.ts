@@ -416,9 +416,10 @@ export class MemoryNotesPanel {
     return aboutName(note, this.agent());
   }
 
-  /** "4 notes · Briefs are in English": how many there are, and the first. */
+  /** "4 notes · Briefs are in English": how many, and the first of a group that stands closed. */
   protected countOf(group: MemoryGroup): string {
-    return `${plural(group.notes.length, 'note')} · ${group.notes[0].text}`;
+    const count = plural(group.notes.length, 'note');
+    return this.owner().kind === 'person' ? count : `${count} · ${group.notes[0].text}`;
   }
 
   /** What a proposal replaces: the accepted note's text, or that it is gone. */

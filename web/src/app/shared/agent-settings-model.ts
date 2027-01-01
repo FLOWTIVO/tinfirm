@@ -32,6 +32,17 @@ import { hostingMeets, MODEL_HOSTING_LABELS, SECURITY_LEVEL_LABELS } from './sec
  * "Allowed" is offered only on one's own MCP servers.
  */
 
+/** Trackers, whose projects a conversation may start in. */
+export const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
+  'JIRA_DC',
+  'JIRA_CLOUD',
+  'GITHUB',
+  'GITLAB',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
+]);
+
 /** How the settings choose a tool of the agent: as the agent says, ask first, or off. */
 /**
  * A choice on a tool of the agent. `ASK_TWO` is `ASK` with two approvers (ADR-0124): settings only

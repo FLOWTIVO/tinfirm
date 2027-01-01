@@ -48,6 +48,7 @@ import {
   withPayer,
   type WithoutPrice,
   withToolChoice,
+  PROJECT_KINDS,
 } from './agent-settings-model';
 import {
   ACCESS_LABELS,
@@ -69,17 +70,6 @@ export type SettingsAgent = Pick<
   Partial<Pick<Agent, 'skills' | 'securityLevel'>>;
 
 const EFFORTS: readonly AgentEffort[] = ['DEFAULT', 'LOW', 'MEDIUM', 'HIGH', 'XHIGH', 'MAX'];
-
-/** Trackers, whose projects a conversation may start in. */
-const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
-  'JIRA_DC',
-  'JIRA_CLOUD',
-  'GITHUB',
-  'GITLAB',
-  'LINEAR',
-  'BITBUCKET_CLOUD',
-  'BITBUCKET_DC',
-]);
 
 /** Whose settings these are: a person's own, or a trigger's (package 4). */
 export type SettingsSubject = 'person' | 'trigger';

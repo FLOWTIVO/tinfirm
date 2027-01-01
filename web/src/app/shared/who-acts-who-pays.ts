@@ -89,9 +89,14 @@ let nextId = 0;
             }
           </div>
         }
-        <dl class="grid gap-3" [class]="columns() ? 'sm:grid-cols-3 sm:gap-5' : ''">
+        <dl
+          class="grid"
+          [class]="(columns() ? 'sm:grid-cols-3 sm:gap-5 ' : '') + (flat() ? 'gap-1' : 'gap-3')"
+        >
           <div class="flex min-w-0 flex-col gap-1" data-part="acts">
-            <dt class="text-muted-foreground text-xs font-semibold">Acts as</dt>
+            <dt class="text-muted-foreground text-xs font-semibold" [class.sr-only]="flat()">
+              Acts as
+            </dt>
             <dd class="flex flex-col gap-1">
               <ul class="flex flex-col gap-1">
                 @for (line of v.acts; track line.key) {
@@ -107,7 +112,9 @@ let nextId = 0;
             </dd>
           </div>
           <div class="flex min-w-0 flex-col gap-1" data-part="pays">
-            <dt class="text-muted-foreground text-xs font-semibold">Pays</dt>
+            <dt class="text-muted-foreground text-xs font-semibold" [class.sr-only]="flat()">
+              Pays
+            </dt>
             <dd>
               <ul>
                 <ng-container
@@ -119,7 +126,9 @@ let nextId = 0;
           </div>
           @if (v.runs; as runs) {
             <div class="flex min-w-0 flex-col gap-1" data-part="runs">
-              <dt class="text-muted-foreground text-xs font-semibold">Runs on</dt>
+              <dt class="text-muted-foreground text-xs font-semibold" [class.sr-only]="flat()">
+                Runs on
+              </dt>
               <dd>
                 <ul>
                   <ng-container
@@ -181,6 +190,9 @@ export class WhoActsWhoPays {
   readonly framed = input(true);
   /** The three parts side by side from `sm`, for a page header. */
   readonly columns = input(false);
+
+  /** One list of lines, without the names of its three parts. */
+  readonly flat = input(false);
 
   protected readonly headingId = `who-acts-who-pays-${nextId++}`;
   protected readonly icons = ICONS;
