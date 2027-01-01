@@ -131,3 +131,21 @@ export function fakeLicence(value: Licence | null = anEnterpriseLicence()) {
     provider: { provide: LicenceState, useValue: fake as unknown as LicenceState },
   };
 }
+
+/**
+ * A window of this size for `core/media-query`, in rem: 24 is a phone, 64 a computer, 90 has room for
+ * a list beside its page. Call `vi.unstubAllGlobals()` after the test.
+ */
+export function fakeScreen(rem: number): void {
+  const matches = (query: string) => {
+    const min = /min-width: ([\d.]+)rem/.exec(query)?.[1];
+    const max = /max-width: ([\d.]+)rem/.exec(query)?.[1];
+    return (!min || rem >= +min) && (!max || rem <= +max) && !!(min ?? max);
+  };
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: matches(query),
+    media: query,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}

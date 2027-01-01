@@ -76,7 +76,7 @@ export class HlmNativeSelect implements ControlValueAccessor {
 
   protected readonly _computedSelectClass = computed(() =>
     hlm(
-      'border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground hover:bg-accent/40 focus-visible:border-ring focus-visible:ring-ring/50 data-[matches-spartan-invalid=true]:ring-destructive/20 dark:data-[matches-spartan-invalid=true]:ring-destructive/40 data-[matches-spartan-invalid=true]:border-destructive dark:data-[matches-spartan-invalid=true]:border-destructive/50 h-9 w-full min-w-0 appearance-none rounded-lg border bg-card py-1 ps-3 pe-8 text-sm transition-colors select-none focus-visible:ring-3 data-[matches-spartan-invalid=true]:ring-3 data-[size=sm]:h-8 data-[size=sm]:py-0.5 outline-none disabled:pointer-events-none disabled:cursor-not-allowed',
+      'border-input placeholder:text-muted-foreground selection:bg-primary selection:text-primary-foreground hover:bg-accent/40 focus-visible:border-ring focus-visible:ring-ring/50 data-[matches-spartan-invalid=true]:ring-destructive/20 dark:data-[matches-spartan-invalid=true]:ring-destructive/40 data-[matches-spartan-invalid=true]:border-destructive dark:data-[matches-spartan-invalid=true]:border-destructive/50 h-9 max-md:h-11 w-full min-w-0 appearance-none rounded-lg border bg-card py-1 ps-3 pe-8 text-sm transition-colors select-none focus-visible:ring-3 data-[matches-spartan-invalid=true]:ring-3 data-[size=sm]:h-8 data-[size=sm]:py-0.5 outline-none disabled:pointer-events-none disabled:cursor-not-allowed',
       this.selectClass(),
     ),
   );

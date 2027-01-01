@@ -10,8 +10,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideEye,
@@ -25,7 +24,6 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { filter, map } from 'rxjs';
 import { Api } from '../../../api/generated/api';
 import {
   listAgents,
@@ -37,7 +35,7 @@ import {
 import type { ConversationSummary, Subject } from '../../../api/generated/models';
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
-import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
+import { listAndPage } from '../../../core/list-and-page';
 import { pagedResource, sameParams } from '../../../core/paged-resource';
 import { isViewer, mayWork } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
@@ -516,25 +514,13 @@ export class Conversations {
   private readonly router = inject(Router);
   private readonly caller = inject(CallerPrincipal);
   protected readonly current = inject(CurrentCompany);
-  private readonly route = inject(ActivatedRoute);
 
+  private readonly at = listAndPage('conversationId');
   /** The conversation open beside or over the list. */
-  protected readonly openId = toSignal(
-    this.router.events.pipe(
-      filter((event) => event instanceof NavigationEnd),
-      map(() => this.openOf()),
-    ),
-    { initialValue: this.openOf() },
-  );
-  /** Room for the list beside a conversation. */
-  protected readonly beside = mediaQuery(THREE_COLUMNS);
-  /** The list is in view. */
-  protected readonly shown = computed(() => this.beside() || !this.openId());
-  /** The list was in view once: a link to a conversation does not read it behind it. */
-  protected readonly seen = linkedSignal<boolean, boolean>({
-    source: this.shown,
-    computation: (shown, before) => shown || !!before?.value,
-  });
+  protected readonly openId = this.at.openId;
+  protected readonly beside = this.at.beside;
+  protected readonly shown = this.at.shown;
+  protected readonly seen = this.at.seen;
   protected readonly filtering = signal(false);
   /** A skeleton inside the list's sheet. */
   protected readonly bare = 'block [&>div]:rounded-none [&>div]:border-0';
@@ -842,10 +828,6 @@ export class Conversations {
 
   protected clearFilters(): void {
     this.navigate(Object.fromEntries(LIST_PARAMS.map((p) => [p, null])));
-  }
-
-  private openOf(): string | null {
-    return this.route.snapshot.firstChild?.params['conversationId'] ?? null;
   }
 
   protected navigate(queryParams: Record<string, string | null>): void {
