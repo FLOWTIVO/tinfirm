@@ -1,4 +1,14 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+} from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucideArrowLeft } from '@ng-icons/lucide';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { placeById, type PlaceId } from '../../core/places';
 import { PlaceTabs } from './place-tabs';
 
@@ -13,7 +23,8 @@ import { PlaceTabs } from './place-tabs';
  */
 @Component({
   selector: 'app-place-page',
-  imports: [PlaceTabs],
+  imports: [HlmButton, NgIcon, PlaceTabs, RouterLink],
+  providers: [provideIcons({ lucideArrowLeft })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: '@container flex min-h-0 min-w-0 flex-1 flex-col',
@@ -22,6 +33,20 @@ import { PlaceTabs } from './place-tabs';
   },
   template: `
     <div class="flex h-14 shrink-0 items-center gap-2 ps-4 pe-2 md:px-0">
+      @if (back(); as to) {
+        <a
+          hlmBtn
+          variant="ghost"
+          size="icon"
+          class="-ms-2 shrink-0 text-xl"
+          data-testid="place-back"
+          [attr.aria-label]="'Back to ' + backLabel()"
+          [title]="backLabel()"
+          [routerLink]="to"
+        >
+          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+        </a>
+      }
       <h1
         class="min-w-0 flex-1 truncate text-2xl leading-9 font-bold tracking-tight"
         [class.md:text-lg]="beside()"
@@ -53,7 +78,10 @@ export class PlacePage {
   readonly id = input.required<PlaceId>();
   /** The title, where it is not the place's name. */
   readonly heading = input<string>();
-  readonly beside = input(false);
+  /** The way back of a list that is reached from another page, and where it leads, in words. */
+  readonly back = input<readonly unknown[]>();
+  readonly backLabel = input('');
+  readonly beside = input(false, { transform: booleanAttribute });
   /** Takes more room than a list of rows needs. */
   readonly wide = input(false);
   /** On a phone the content is cards on the ground, rather than one white sheet. */

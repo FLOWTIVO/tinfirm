@@ -6,6 +6,9 @@ export const WIDE_SCREEN = '(min-width: 64rem)';
 /** A phone: below Tailwind's `md`, where the bottom bar stands in for the sidebar. */
 export const PHONE_SCREEN = '(max-width: 47.99rem)';
 
+/** Room for an open item beside a list of what waits; on a smaller screen it opens over the list. */
+export const LIST_AND_ITEM = '(min-width: 72rem)';
+
 /** Room for a conversation between the list and its details (ADR-0145). */
 export const THREE_COLUMNS = '(min-width: 90rem)';
 
