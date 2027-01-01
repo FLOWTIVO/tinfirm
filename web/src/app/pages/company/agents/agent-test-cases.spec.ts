@@ -357,6 +357,13 @@ describe('AgentTestCases (ADR-0138)', () => {
     expect(el.querySelector('a[aria-label="Back to the test cases"]')).not.toBeNull();
   });
 
+  it('shows the list for a case that is gone, as an old address may name one', async () => {
+    await open([WRITTEN], { caseId: 'case-deleted', screen: 24 });
+    expect(el.querySelector('[data-testid=test-comparison]')).toBeNull();
+    expect(el.querySelector('section.invisible')).toBeNull();
+    expect(words(row('case-2'))).toContain('A vague bug');
+  });
+
   it('says what is not known any more, and what there is nothing to compare with', async () => {
     await open([aTestCase({ latestTest: anAgentTest() })], { testId: 'test-1' });
     http

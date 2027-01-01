@@ -352,7 +352,11 @@ export class AgentTestCases {
     caseId: this.caseId() ?? null,
     testId: this.testId() ?? null,
   }));
-  protected readonly opened = computed(() => !!(this.at().caseId ?? this.at().testId));
+  /** A case that is gone shows the list: an old address names it, or someone else deleted it. */
+  protected readonly opened = computed(() => {
+    const { caseId, testId } = this.at();
+    return !!testId || (!!caseId && (!!this.openCase() || this.listed.status() === 'loading'));
+  });
   /** The case of a test that is not its latest, known once the test is read. */
   private readonly caseOfTest = signal<string | null>(null);
   protected readonly openCase = computed(() => {
