@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Decided by: the owner. On 2027-01-01 they wrote: "The UI is too complicated and hard to navigate. On mobile the scroll is sometimes broken and lot of information not accessible without long scrolls". After the conversation pages (ADR-0145) they asked for the same for the rest of the app, drawn first on one canvas with every screen, and chose "Build it as drawn": every page gets the new look, in one pull request per area.
-- Changes: `core/places.ts` in place of `shell/navigation.ts`; the web app's shell, its company switcher and the phone's "More"; `shared/place/`, the parts the pages are made of; the profile page, which takes what the account menu held; the sizes of buttons, fields and selects on a phone; [DESIGN.md](../../DESIGN.md) (Layout, Navigation); the [user guide](../../docs-site/content/user-guide/index.md). No address of a page changes here, and nothing in the API
+- Changes: `core/places.ts` in place of `shell/navigation.ts`; the web app's shell, its company switcher and the phone's "More"; `shared/place/`, the parts the pages are made of; the profile page, which takes what the account menu held; the pages outside the app (`pages/entry-page.ts`); the Outlook pane; the sizes of buttons, fields and selects on a phone; [DESIGN.md](../../DESIGN.md) (Layout, Navigation); the [user guide](../../docs-site/content/user-guide/index.md). No address of a page changes here, and nothing in the API
 
 ## Context
 
@@ -22,6 +22,8 @@ The pages themselves were documents of every shape: some with tabs, some with an
 7. **The Setup assistant is not a place.** It is where one would want it: the first choice of a new agent, a new trigger and a new system, and the first agent of a new conversation. Its address stays.
 8. **Every page is made of the same few parts** (`shared/place/`): a list of rows that say who, what and how it stands; one open thing with a way back, its state, at most four tabs and its main action at the thumb; a line for each setting, with its value, that opens what changes it; and what opens over a page, a sheet on a phone and a dialog on a computer. A list stays while one of its things is open, beside it from 1440 px, as the conversations do since ADR-0145.
 9. **What acts is 44 px tall on a phone**, by the parts themselves and not by each page.
+10. **What the Setup assistant drafts can be applied from the thread** (changes ADR-0127, decision 5, and ADR-0132): a card says what one waiting draft makes and offers Apply, but only where the card says all that matters. A change of something, a write that does not ask, a network host and a trigger anyone may drive are read in the review first.
+11. **The Outlook pane lists what an agent can do with an email** (changes ADR-0074, decision 8): beside the reply, the summary, the triage and the investigation it can list what the person must do, and make an issue of the email with the tools, and under the approvals, of the agent.
 
 ## Consequences
 

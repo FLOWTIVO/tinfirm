@@ -27,7 +27,7 @@ If you sign in to Tinfirm with your organisation's Microsoft account, Tinfirm us
 1. Send the Tinfirm bot a direct message. In Slack, find **Tinfirm** under **Apps**.
 2. The bot answers with **Link my account**. The link is for you only, works once and for 10 minutes. The bot sends a new one at most every 10 minutes.
 3. Choose **Link my account** and sign in to Tinfirm as you always do.
-4. The page asks **Link the Slack user … to your account?** It names the chat user by what nobody can choose (its id, the workspace, and when the link was asked for), shows who Slack says the user is right now (the real name and picture; on Teams the Microsoft name), and warns that a display name proves nothing. Choose **Link to my account** only if you just wrote to the bot yourself. **It wasn't me** links nothing.
+4. The page asks **Is this you on Slack?** It names the chat user by what nobody can choose (its id, the workspace, and when the link was asked for), shows who Slack says the user is right now (the real name and picture; on Teams the Microsoft name), and warns that a display name proves nothing. Choose **Yes, link it** only if you just wrote to the bot yourself. **It wasn't me** links nothing.
 
 Your messages wait while you link, up to 5 of them, but they are not answered once you link: whoever confirms a link may not be whoever wrote them, so they are dropped, and the bot asks you to send them again. When the link expires first, they are dropped too and the bot tells you so.
 
