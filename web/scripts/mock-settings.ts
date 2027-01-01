@@ -99,7 +99,7 @@ export function actsAsYouAnswers(): Answer[] {
 
 /** What the mocked API answers on the company's settings. */
 export function settingsAnswers(company: string): Answer[] {
-  const at = (path: string) => new RegExp(`^${company}/${path}$`);
+  const at = (path: string) => `${company}/${path}`;
   return [
     [
       /^\/api\/licence$/,

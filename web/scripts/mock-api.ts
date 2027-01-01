@@ -38,7 +38,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
-import { type Answer, setupAnswers } from './mock-setup';
+import { type Answer, answersPath, setupAnswers } from './mock-setup';
 import { instanceAnswers } from './mock-instance';
 import { actsAsYouAnswers, settingsAnswers } from './mock-settings';
 
@@ -283,7 +283,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
 
   await page.route('**/api/**', async (route: Route) => {
     const url = new URL(route.request().url());
-    const answer = answers.find(([pattern]) => pattern.test(url.pathname));
+    const answer = answers.find(([path]) => answersPath(path, url.pathname));
     if (answer) {
       await route.fulfill({ json: answer[1](url) });
       return;
