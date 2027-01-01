@@ -30,11 +30,17 @@ export function eachResource<T>(options: {
 }): EachResource<T> {
   const reads = signal<ReadonlyMap<string, EachRead<T>>>(new Map());
   let company: string | undefined;
+  /** The newest read of each row that still counts: an older one, or one a change overtook, is late. */
+  const newest = new Map<string, symbol>();
 
   const set = (id: string, read: EachRead<T>) => reads.update((map) => new Map(map).set(id, read));
 
   const read = async (companyId: string, ids: readonly string[]) => {
-    for (const id of ids) set(id, { value: reads().get(id)?.value ?? null, error: null });
+    const asked = Symbol(companyId);
+    for (const id of ids) {
+      newest.set(id, asked);
+      set(id, { value: reads().get(id)?.value ?? null, error: null });
+    }
     await loadEach(ids, AT_A_TIME, async (id) => {
       let result: EachRead<T>;
       try {
@@ -42,7 +48,7 @@ export function eachResource<T>(options: {
       } catch (error) {
         result = { value: null, error };
       }
-      if (company === companyId) set(id, result);
+      if (newest.get(id) === asked) set(id, result);
     });
   };
 
@@ -52,6 +58,7 @@ export function eachResource<T>(options: {
     untracked(() => {
       if (params.companyId !== company) {
         company = params.companyId;
+        newest.clear();
         reads.set(new Map());
       }
       const fresh = params.ids.filter((id) => !reads().has(id));
@@ -64,6 +71,9 @@ export function eachResource<T>(options: {
     reload(ids) {
       if (company) void read(company, ids);
     },
-    put: (id, value) => set(id, { value, error: null }),
+    put(id, value) {
+      newest.delete(id);
+      set(id, { value, error: null });
+    },
   };
 }

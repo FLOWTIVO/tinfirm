@@ -63,4 +63,23 @@ describe('eachResource', () => {
     reads.put('a', 'changed');
     expect(reads.of('a')?.value).toBe('changed');
   });
+
+  it('drops a read that a change or a newer read overtook', async () => {
+    const late: ((value: string) => void)[] = [];
+    load.mockImplementation(() => new Promise((resolve) => late.push(resolve)));
+    const reads = create();
+    params.set({ companyId: 'c1', ids: ['a'] });
+    await settle();
+    reads.put('a', 'changed');
+    late[0]('before the change');
+    await settle();
+    expect(reads.of('a')?.value).toBe('changed');
+    reads.reload(['a']);
+    reads.reload(['a']);
+    await settle();
+    late[2]('newest');
+    late[1]('older');
+    await settle();
+    expect(reads.of('a')?.value).toBe('newest');
+  });
 });
