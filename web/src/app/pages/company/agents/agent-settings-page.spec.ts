@@ -102,7 +102,9 @@ describe('AgentSettingsPage', () => {
   async function pullRequestsOff(): Promise<void> {
     $<HTMLButtonElement>(`[data-testid="system-expand-${IDS.github}"]`)!.click();
     await settle();
-    toolRow('create_pull_request').querySelector<HTMLInputElement>('input[value=OFF]')!.click();
+    const choice = toolRow('create_pull_request').querySelector('select')!;
+    choice.value = 'OFF';
+    choice.dispatchEvent(new Event('change'));
     await settle();
   }
 
@@ -160,9 +162,11 @@ describe('AgentSettingsPage', () => {
   it('lists the notes of the reader’s memory of the agent below the form, by its names', async () => {
     await open();
     const memory = el.querySelector<HTMLElement>('[data-testid=memory-notes]')!;
-    expect(memory.textContent).toContain('What Business analyst noted in your conversations');
+    expect(memory.textContent).toContain('What it remembers');
     expect(
-      Array.from(memory.querySelectorAll('[data-group] h3')).map((h) => h.textContent?.trim()),
+      Array.from(memory.querySelectorAll('[data-group] button[aria-expanded]')).map((b) =>
+        words(b)?.replace(/ ?\d+ notes?$/, ''),
+      ),
     ).toEqual(['About you', 'About Jira', 'About acme/shop']);
   });
 
@@ -301,7 +305,8 @@ describe('AgentSettingsPage', () => {
     const skill = sheet.querySelector(`[data-skill="${IDS.skill}"]`)!;
     expect(skill.textContent).toContain('write-jira-ticket');
     expect(skill.textContent).toContain('v2');
-    expect(words(skill.querySelector('[data-summary]'))).toBe('Read when a task fits');
+    expect(skill.querySelector('[data-summary]')).toBeNull();
+    expect(sheet.textContent).toContain('It reads a skill when a task fits.');
     skill.querySelector<HTMLElement>('[role=switch]')!.click();
     await settle();
     expect(words(skill.querySelector('[data-summary]'))).toBe('Off for your conversations');

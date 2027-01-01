@@ -3,7 +3,12 @@ import { provideRouter, Router, withComponentInputBinding } from '@angular/route
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { CurrentUser, Role } from './api/generated/models';
 import { companyRoutes, routes } from './app.routes';
-import { companyAdminGuard, companyMemberGuard, companyWorkerGuard } from './core/company-guards';
+import {
+  companyAdminGuard,
+  companyMemberGuard,
+  companySystemsGuard,
+  companyWorkerGuard,
+} from './core/company-guards';
 import { Session } from './core/session';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { aCurrentUser, aMembership } from './testing/fixtures';
@@ -28,13 +33,10 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['skills/:skillId', 'everyone'],
   ['triggers', 'everyone'],
   ['triggers/new', 'worker'],
-  ['triggers/:triggerId', 'everyone'],
   ['triggers/:triggerId/edit', 'everyone'],
   ['accounts', 'worker'],
-  ['systems', 'admin'],
-  ['systems/:systemId', 'everyone'],
+  ['systems/new', 'admin'],
   ['service-identities', 'admin'],
-  ['service-identities/:principalId', 'admin'],
   ['model-access', 'admin'],
   ['runner-hosts', 'admin'],
   ['members', 'admin'],
@@ -67,13 +69,27 @@ describe('the routes of the plan (§3 to §5)', () => {
     expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
   });
 
+  it.each([
+    ['triggers', ':triggerId', ['new', ':triggerId/edit'], []],
+    // Whoever has an MCP server of their own reaches its page, without the company's list.
+    ['systems', ':systemId', ['new'], [companySystemsGuard]],
+    ['service-identities', ':principalId', [], [companyAdminGuard]],
+    ['runner-hosts', ':hostId', [], [companyAdminGuard]],
+  ])('opens one of %s inside the list (ADR-0146)', (path, page, own, guards) => {
+    const list = route(path);
+    expect(list?.data?.['screen']).toBe('list');
+    expect(list?.canActivate ?? []).toEqual(guards);
+    expect(list?.children?.map((r) => [r.path, r.data?.['screen']])).toEqual([[page, 'page']]);
+    // What is no page beside the list comes before the list takes what follows it.
+    const paths = companyRoutes.map((r) => r.path);
+    for (const before of own) {
+      expect(paths.indexOf(`${path}/${before}`), before).toBeGreaterThan(-1);
+      expect(paths.indexOf(`${path}/${before}`), before).toBeLessThan(paths.indexOf(path));
+    }
+  });
+
   it('builds the trigger pages (W5)', () => {
-    for (const path of [
-      'triggers',
-      'triggers/new',
-      'triggers/:triggerId',
-      'triggers/:triggerId/edit',
-    ]) {
+    for (const path of ['triggers', 'triggers/new', 'triggers/:triggerId/edit']) {
       expect(route(path)?.data?.['page'], path).toBeUndefined();
       expect(route(path)?.loadComponent, path).toBeDefined();
     }
@@ -147,7 +163,7 @@ describe('navigating the company', () => {
     ['/c/c1/conversations', 'Conversations'],
     ['/c/c1/agents/a1/settings', 'My settings'],
     ['/c/c1/triggers/new', 'New trigger'],
-    ['/c/c1/accounts?tab=budget', 'Accounts'],
+    ['/c/c1/accounts?tab=budget', 'You'],
   ])('opens %s for a member', async (url, title) => {
     const h = await harness('MEMBER');
     await h.navigateByUrl(url);
@@ -163,9 +179,7 @@ describe('navigating the company', () => {
   it('opens the setup for an admin, and keeps an instance admin off Accounts', async () => {
     const admin = await harness('ADMIN');
     await admin.navigateByUrl('/c/c1/service-identities');
-    expect(admin.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe(
-      'Service accounts',
-    );
+    expect(admin.routeNativeElement?.querySelector('h1')?.textContent?.trim()).toBe('Systems');
 
     TestBed.resetTestingModule();
     const instanceAdmin = await harness(null, true);
