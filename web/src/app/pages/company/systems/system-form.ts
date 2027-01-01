@@ -548,8 +548,10 @@ export class SystemForm {
   readonly saved = output<ExternalSystem>();
   /** Where a new one runs was picked: the same product's other kind. */
   readonly kindPicked = output<SystemKind>();
-  /** `kind`, or the one just picked: the form starts over at once, not after what was typed next. */
+  /** `kind`, or the one just picked, which `kind` follows once the page's address has. */
   protected readonly chosen = linkedSignal(() => this.kind());
+  /** The kind the form of a new one started with. */
+  private started: SystemKind | null = null;
 
   protected readonly shownError = shownError;
   protected readonly transports = TRANSPORTS;
@@ -792,13 +794,16 @@ export class SystemForm {
   constructor() {
     effect(() => {
       const system = this.system();
-      const kind = this.chosen();
-      untracked(() => this.start(system, kind));
+      const kind = this.kind();
+      untracked(() => {
+        if (system || kind !== this.started) this.start(system, kind);
+      });
     });
   }
 
   /** Starts over from the system to change, or from nothing; the name typed stays with a new kind. */
   private start(system: ExternalSystem | null, kind: SystemKind | null): void {
+    this.started = system ? null : kind;
     const before = this.model();
     const typed = this.systemForm.name().dirty() ? before.name : null;
     if (system) {
@@ -816,8 +821,10 @@ export class SystemForm {
     this.sender.set('');
   }
 
+  /** Starts over at once: later, it would take away what was typed meanwhile. */
   protected pickKind(kind: SystemKind): void {
     this.chosen.set(kind);
+    this.start(null, kind);
     this.kindPicked.emit(kind);
   }
 
