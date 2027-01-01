@@ -1,6 +1,7 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { aConversationSummary } from '../testing/fixtures';
-import { type Waiting, waitingBadge, WaitingOnBadge } from './waiting-on';
+import { words } from '../testing/words';
+import { type Waiting, waitingBadge, WaitingOn } from './waiting-on';
 
 describe('waitingBadge', () => {
   const waiting = (waitingOn: Waiting['waitingOn'], waitingReason?: string): Waiting => ({
@@ -40,12 +41,12 @@ describe('waitingBadge', () => {
   });
 });
 
-describe('WaitingOnBadge', () => {
-  let fixture: ComponentFixture<WaitingOnBadge>;
+describe('WaitingOn', () => {
+  let fixture: ComponentFixture<WaitingOn>;
 
   beforeEach(() => {
-    TestBed.configureTestingModule({ imports: [WaitingOnBadge] });
-    fixture = TestBed.createComponent(WaitingOnBadge);
+    TestBed.configureTestingModule({ imports: [WaitingOn] });
+    fixture = TestBed.createComponent(WaitingOn);
   });
 
   it('shows orange only for the person, with since when', async () => {
@@ -59,15 +60,17 @@ describe('WaitingOnBadge', () => {
     );
     await fixture.whenStable();
     const badge = fixture.nativeElement.querySelector('[data-testid=waiting-on]')!;
-    expect(badge.textContent).toContain('Needs you · Question');
+    // The colour and the group of the list say that it waits on the reader; a screen reader is told.
+    expect(words(badge)).toBe('Needs you: Question');
+    expect(badge.querySelector('.sr-only')?.textContent).toBe('Needs you: ');
     expect(badge.classList).toContain('text-human');
     expect(badge.getAttribute('title')).toContain('Since');
 
     fixture.componentRef.setInput('mine', false);
     await fixture.whenStable();
-    expect(fixture.nativeElement.querySelector('[data-testid=waiting-on]').classList).not.toContain(
-      'text-human',
-    );
+    const others = fixture.nativeElement.querySelector('[data-testid=waiting-on]');
+    expect(words(others)).toBe('Waits for its person · Question');
+    expect(others.classList).not.toContain('text-human');
 
     fixture.componentRef.setInput('item', aConversationSummary({ waitingOn: 'NONE' }));
     await fixture.whenStable();

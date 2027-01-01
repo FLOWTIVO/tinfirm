@@ -79,7 +79,7 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
     await page.goto(
       appPath(`/conversations?subjectSystemId=${seed.systems.jira.id}&subjectKey=${key}`),
     );
-    await expect(page.getByTestId('subject-filter')).toHaveText(`About ${key}`);
+    await expect(page.getByTestId('subject-filter')).toHaveText(key);
     await expect(page.getByTestId('conversation')).toHaveCount(2);
     // "Show" is one pill: a state or whom it waits on (SHOW_FILTERS, conversation-labels.ts).
     const show = (label: string) =>
@@ -118,6 +118,45 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
     await expect(page.getByTestId('conversation')).toHaveCount(2);
 
     await runner.finish(working.run.runId, { summary: 'Done.' });
+  });
+
+  test('the way back from a conversation leads to the same place in the list', async ({
+    page,
+    appPath,
+    runner,
+    startConversation,
+  }, testInfo) => {
+    const key = uniqueKey(testInfo);
+    const { conversation, run } = await startConversation('alice', `Look at ${key} [e2e:hold]`);
+    await runner.finish(run.runId, { summary: `${key} looks fine.` });
+    // The list's answer, with Alice's conversation 30th of 40: a list this long takes many turns to make.
+    await page.route(/\/api\/companies\/[^/]+\/conversations\?/, async (route) => {
+      const answer = await (await route.fetch()).json();
+      const real = answer.items.find((c: { id: string }) => c.id === conversation.id);
+      const items = Array.from({ length: 40 }, (_, i) =>
+        i === 29 ? real : { ...real, id: crypto.randomUUID(), title: `Conversation ${i + 1}` },
+      );
+      await route.fulfill({
+        json: { items: route.request().url().includes('PERSON') ? [] : items, nextCursor: null },
+      });
+    });
+    await page.goto(appPath('/conversations?agentId='));
+    const list = page.getByTestId('conversation-list');
+    const row = list.locator(`[data-conversation-id="${conversation.id}"]`);
+    await expect(row.getByTestId('conversation-last')).toHaveText(`${key} looks fine.`);
+    await row.scrollIntoViewIfNeeded();
+    const at = await list.evaluate((e) => e.scrollTop);
+    expect(at).toBeGreaterThan(200);
+    expect(await page.evaluate(() => window.scrollY), 'only the list scrolls').toBe(0);
+
+    await row.getByTestId('conversation-link').click();
+    await expect(page.getByTestId('conversation-title')).toContainText(key);
+    await page.getByTestId('conversation-back').click();
+    await expect(page.getByTestId('conversation-title')).toHaveCount(0);
+    await expect(row).toBeInViewport();
+    expect(await list.evaluate((e) => e.scrollTop)).toBe(at);
+    // The list is read again as it comes back: that read may outlive the test.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   });
 
   test('with no conversation yet, the page offers the agents one may talk to', async ({
@@ -162,9 +201,14 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
     await expect(ownerPage.getByTestId('conversations-filtered-empty')).toBeVisible();
     await expect(ownerPage.getByTestId('everyone-banner')).toHaveCount(0);
 
-    // "Everyone's": the banner, and Alice named on her row.
-    await ownerPage.locator('label[data-value=everyone]').click();
+    // "Everyone's", in the filter: the banner, and Alice named on her row.
+    await ownerPage.getByTestId('open-filter').click();
+    const filter = ownerPage.getByRole('dialog', { name: 'Filter' });
+    await filter.locator('label[data-value=everyone]').click();
     await expect(ownerPage).toHaveURL(/who=everyone/);
+    await check(ownerPage, testInfo, 'conversations-filter');
+    await filter.getByRole('button', { name: 'Show conversations' }).click();
+    await expect(filter).toHaveCount(0);
     await expect(ownerPage.getByTestId('everyone-banner')).toContainText(
       'every conversation you open is recorded in the audit log',
     );
@@ -175,15 +219,16 @@ test.describe('W4c: conversations and runs', { tag: ['@app', '@phone'] }, () => 
     await check(ownerPage, testInfo, 'conversations-everyone');
 
     // One person's only.
-    await row.getByTestId('conversation-person').click();
+    await ownerPage.getByTestId('open-filter').click();
+    await filter.getByLabel('Person', { exact: true }).selectOption(seed.people.alice.principalId);
     await expect(ownerPage).toHaveURL(/personId=/);
-    await expect(ownerPage.getByLabel('Person', { exact: true })).toHaveValue(
-      seed.people.alice.principalId,
-    );
-    await expect(
-      ownerPage.getByLabel('Person', { exact: true }).locator('option:checked'),
-    ).toHaveText('Alice Analyst');
+    await filter.getByRole('button', { name: 'Show conversations' }).click();
     await expect(row).toBeVisible();
+    // Each filter is a chip, gone with a tap.
+    await expect(ownerPage.getByTestId('person-filter')).toHaveText('Alice Analyst');
+    await ownerPage.getByTestId('who-filter').click();
+    await expect(ownerPage).not.toHaveURL(/who=|personId=/);
+    await expect(ownerPage.getByTestId('everyone-banner')).toHaveCount(0);
   });
 
   test('the run page streams a scripted run, names who it is for and who pays, and cancels', async ({

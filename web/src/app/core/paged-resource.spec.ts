@@ -77,6 +77,36 @@ describe('pagedResource', () => {
     expect(list.items()).toEqual(['0', '1']);
   });
 
+  it('reads as many items again as are loaded, so that a refresh never shortens the list', async () => {
+    const { calls, list, resolve, reject } = setup();
+    await settle();
+    resolve({ items: ['1', '2'], nextCursor: 'c2' });
+    await settle();
+    list.loadMore();
+    await settle();
+    resolve({ items: ['3', '4'], nextCursor: 'c3' });
+    await settle();
+
+    list.refresh();
+    await settle();
+    resolve({ items: ['0', '1'], nextCursor: 'd2' });
+    await settle();
+    expect(list.items()).toEqual(['1', '2', '3', '4']);
+    resolve({ items: ['2', '3'], nextCursor: 'd3' });
+    await settle();
+    expect(list.items()).toEqual(['0', '1', '2', '3']);
+    expect(list.hasMore()).toBe(true);
+    expect(calls.slice(2)).toEqual([{ key: 'a' }, { key: 'a', cursor: 'd2' }]);
+
+    // It failed: what is there stays.
+    list.refresh();
+    await settle();
+    reject(new Error('boom'));
+    await settle();
+    expect(list.items()).toEqual(['0', '1', '2', '3']);
+    expect(list.failed()).toBe(false);
+  });
+
   it('reports an empty result and supports local edits', async () => {
     const { list, resolve } = setup();
     await settle();
@@ -85,5 +115,10 @@ describe('pagedResource', () => {
     list.update((items) => items.filter((i) => i !== 'only'));
     expect(list.items()).toEqual([]);
     expect(list.empty()).toBe(true);
+    // Still empty while it is read again: the page keeps saying so.
+    list.refresh();
+    await settle();
+    expect(list.empty()).toBe(true);
+    resolve({ items: [] });
   });
 });

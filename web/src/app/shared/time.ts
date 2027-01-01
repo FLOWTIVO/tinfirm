@@ -42,6 +42,24 @@ export function formatClock(date: Date, now: Date = new Date()): string {
     : dayClockFormat.format(date);
 }
 
+const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
+const shortDayFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
+
+/** As short as a row needs it: "now", "5 min", "09:40" today, "Yesterday", "Wed", "Sep 26". */
+export function formatShort(date: Date, now: Date = new Date()): string {
+  const minutes = Math.round((now.getTime() - date.getTime()) / 60_000);
+  if (minutes < 1) return 'now';
+  if (minutes < 60) return `${minutes} min`;
+  const midnight = (day: Date) => new Date(day.getFullYear(), day.getMonth(), day.getDate());
+  const days = Math.round((midnight(now).getTime() - midnight(date).getTime()) / 86_400_000);
+  if (days === 0) return clockFormat.format(date);
+  if (days === 1) return 'Yesterday';
+  if (days < 7) return weekdayFormat.format(date);
+  return date.getFullYear() === now.getFullYear()
+    ? shortDayFormat.format(date)
+    : dayFormat.format(date);
+}
+
 const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
 /** "Oct 1, 2026": the day of a timestamp, without the time. */
@@ -56,8 +74,8 @@ export function formatAbsolute(value: string): string {
 }
 
 /**
- * A timestamp shown relative ("3 hours ago"), as a clock time ("14:12") or as its day ("Oct 1,
- * 2026"), with the exact time on hover and for machines.
+ * A timestamp shown relative ("3 hours ago"), as a clock time ("14:12"), as its day ("Oct 1,
+ * 2026") or in short for a row ("5 min", "Yesterday"), with the exact time on hover and for machines.
  */
 @Component({
   selector: 'app-time',
@@ -68,7 +86,7 @@ export function formatAbsolute(value: string): string {
 })
 export class Time {
   readonly value = input.required<string>();
-  readonly mode = input<'relative' | 'absolute' | 'clock' | 'day'>('relative');
+  readonly mode = input<'relative' | 'absolute' | 'clock' | 'day' | 'short'>('relative');
 
   private readonly date = computed(() => new Date(this.value()));
   protected readonly absolute = computed(() => formatAbsolute(this.value()));
@@ -82,6 +100,8 @@ export class Time {
         return formatClock(date);
       case 'day':
         return dayFormat.format(date);
+      case 'short':
+        return formatShort(date);
       default:
         return formatRelative(date);
     }
