@@ -66,6 +66,10 @@ describe('MemoryNotesPanel', () => {
   const trigger: MemoryOwner = { kind: 'trigger', triggerId: 't-prepare' };
   const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
   const note = (n: number) => el.querySelector<HTMLElement>(`[data-note="${n}"]`)!;
+  const groups = () =>
+    Array.from(el.querySelectorAll('[data-group]')).map((g) =>
+      g.querySelector('.font-semibold')?.textContent?.trim(),
+    );
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
   const inOverlay = (id: string) => overlay().querySelector<HTMLElement>(`[data-testid=${id}]`);
   const click = async (button: HTMLElement | null) => {
@@ -81,13 +85,12 @@ describe('MemoryNotesPanel', () => {
 
   it('lists a person’s notes by what they are about, with what they hold', async () => {
     await open(person, someMemoryNotes());
-    expect(words(q('memory-state'))).toBe('On');
-    expect(
-      Array.from(el.querySelectorAll('[data-group] h3')).map((h) => h.textContent?.trim()),
-    ).toEqual(['About you', 'About Jira', 'About acme/shop']);
+    expect(groups()).toEqual(['About you', 'About Jira', 'About acme/shop']);
+    // A person's own notes stand open, as the one thing their page shows.
+    expect(el.querySelector('[data-group] button')?.getAttribute('aria-expanded')).toBe('true');
     expect(words(note(1))).toContain('Alice wants one commit per pull request.');
-    expect(words(note(1))).toContain('m1 · used');
-    expect(words(q('memory-usage'))).toBe('123 of 20,000 characters');
+    expect(words(note(1))).toContain('Used ');
+    expect(words(q('memory-usage'))).toBe('It remembers 123 of 20,000 characters');
     expect(q('memory-off')).toBeNull();
     expect(q('memory-proposals')).toBeNull();
   });
@@ -95,7 +98,7 @@ describe('MemoryNotesPanel', () => {
   it('deletes one note after asking, and shows the memory the server answers', async () => {
     await open(person, someMemoryNotes());
     await click(note(2).querySelector('[data-testid=delete-note]'));
-    expect(words(overlay())).toContain('Delete m2?');
+    expect(words(overlay())).toContain('Delete this note?');
     expect(words(overlay())).toContain('“The tests run with make test-fast.”');
 
     await click(inOverlay('confirm-memory-delete'));
@@ -124,9 +127,8 @@ describe('MemoryNotesPanel', () => {
 
   it('says memory is off, or forbidden by the agent’s editor, and keeps the notes listed', async () => {
     await open(person, someMemoryNotes({ inEffect: false }));
-    expect(words(q('memory-state'))).toBe('Off');
     expect(words(q('memory-off'))).toBe(
-      'Memory is off: your conversations neither read nor write these notes. Turn it on in your settings above.',
+      'Memory is off: your conversations neither read nor write notes.',
     );
     expect(note(1)).not.toBeNull();
 
@@ -155,14 +157,12 @@ describe('MemoryNotesPanel', () => {
     });
     await open(trigger, someMemoryNotes({ notes: [aMemoryNote(), proposed] }));
     const proposals = q('memory-proposals')!;
-    expect(proposals.classList).toContain('border-human');
-    expect(words(proposals)).toContain('1 waiting for review');
-    expect(words(proposals)).toContain('m4 · about the trigger · proposed');
-    expect(words(q('replaces'))).toBe('Replaces m1: “Alice wants one commit per pull request.”');
+    expect(proposals.querySelector('h3')?.classList).toContain('text-human');
+    expect(words(proposals)).toContain('1 note waits for review');
+    expect(words(proposals)).toContain('About the trigger,');
+    expect(words(q('replaces'))).toBe('In place of “Alice wants one commit per pull request.”');
     expect(note(4).querySelector('a')?.getAttribute('href')).toBe('/c/c1/conversations/conv-1');
-    expect(
-      Array.from(el.querySelectorAll('[data-group] h3')).map((h) => h.textContent?.trim()),
-    ).toEqual(['General']);
+    expect(groups()).toEqual(['General']);
 
     await click(q('accept-note'));
     const req = http.expectOne({ method: 'POST', url: `${TRIGGERS}/4/accept` });
@@ -170,6 +170,7 @@ describe('MemoryNotesPanel', () => {
     await settle();
     await fixture.whenStable();
     expect(q('memory-proposals')).toBeNull();
+    await click(el.querySelector('[data-group] button'));
     expect(words(note(4))).toContain('Alice wants two commits per pull request.');
   });
 
@@ -207,6 +208,6 @@ describe('MemoryNotesPanel', () => {
       }),
       null,
     );
-    expect(el.querySelector('[data-group] h3')?.textContent?.trim()).toBe('About a repository');
+    expect(groups()).toEqual(['About a repository']);
   });
 });
