@@ -29,7 +29,7 @@ import {
   listSystems,
   setRunFindingStatus,
 } from '../../../api/generated/functions';
-import type { RunFindingStatus } from '../../../api/generated/models';
+import type { AuditEvent, RunFindingStatus } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
@@ -38,6 +38,7 @@ import { LicenceState } from '../../../core/licence';
 import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
+import { AuditEntry, type AuditQuickFilter } from '../../../shared/audit-entry';
 import { longTime, shortId, targetView } from '../../../shared/audit-event-view';
 import { auditSentence } from '../../../shared/audit-words';
 import { ErrorAlert } from '../../../shared/error-alert';
@@ -98,6 +99,7 @@ const ASKED: Record<Asked, { heading: string; text: string; action: string }> = 
     HlmSkeleton,
     HlmSpinner,
     HlmTextarea,
+    AuditEntry,
     ErrorAlert,
     ErrorState,
     Fact,
@@ -288,14 +290,15 @@ const ASKED: Record<Asked, { heading: string; text: string; action: string }> = 
               <ul class="divide-y">
                 @for (row of v.events; track row.event.id) {
                   <li data-testid="evidence-event">
-                    <a
+                    <button
                       app-setting
+                      type="button"
                       icon="lucideScrollText"
+                      aria-haspopup="dialog"
                       [name]="row.sentence"
                       [value]="row.time"
-                      [routerLink]="[...company, 'audit']"
-                      [queryParams]="{ targetType: 'run', targetId: f.runId, entry: row.event.seq }"
-                    ></a>
+                      (click)="entry.set(row.event)"
+                    ></button>
                   </li>
                 } @empty {
                   <li class="text-muted-foreground px-4 py-3 text-sm" data-testid="no-evidence">
@@ -361,6 +364,12 @@ const ASKED: Record<Asked, { heading: string; text: string; action: string }> = 
         </ng-container>
       }
     </app-thing-page>
+    <app-audit-entry
+      filterable
+      [event]="entry()"
+      (filterBy)="showOnly($event)"
+      (closed)="entry.set(null)"
+    />
 
     @let question = asked[asking() ?? last];
     <app-panel
@@ -518,6 +527,16 @@ export class FindingPage {
             }`,
     };
   });
+
+  // --- What the audit log holds ----------------------------------------------------------------------
+
+  /** The entry open in a panel. */
+  protected readonly entry = signal<AuditEvent | null>(null);
+
+  /** "Show only" on an entry: the log itself, filtered so. */
+  protected showOnly(filter: AuditQuickFilter): void {
+    void this.router.navigate(['/c', this.companyId(), 'audit'], { queryParams: filter });
+  }
 
   // --- Deciding -----------------------------------------------------------------------------------
 

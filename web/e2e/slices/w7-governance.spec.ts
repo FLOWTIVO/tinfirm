@@ -328,16 +328,17 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     page,
     appPath,
   }, testInfo) => {
-    await openPage(page, appPath('/audit'), 'Audit log');
-    // The chain's status line: the latest daily check, or none yet.
+    await openPage(page, appPath('/audit'), 'Security');
+    // One line says what the latest daily check found, or that none ran yet.
     await expect(page.getByTestId('audit-checks')).toContainText(
-      /Chain checked|Daily check failed|No check has run yet/,
+      /Nothing was altered|The check failed|Not checked yet/,
     );
     await page.getByTestId('open-export').click();
     const dialog = page.getByTestId('audit-export');
-    await dialog.getByLabel('From event').fill('1');
-    await dialog.getByLabel('To event').fill('20');
-    await expect(dialog.getByTestId('export-summary')).toContainText('Event 1 to event 20');
+    await dialog.getByLabel('Entries', { exact: true }).selectOption('seq');
+    await dialog.getByLabel('First entry').fill('1');
+    await dialog.getByLabel('Last entry').fill('20');
+    await expect(dialog.getByTestId('export-summary')).toContainText('Entry 1 to 20');
     const download = page.waitForEvent('download');
     await dialog.getByTestId('export-audit').click();
     const file = await (await download).path();
@@ -352,11 +353,22 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     await expect(dialog.getByTestId('export-done')).toContainText('The download has started');
 
     // An inverted range is refused before asking.
-    await dialog.getByLabel('From event').fill('30');
+    await dialog.getByLabel('First entry').fill('30');
     await expect(dialog.getByTestId('export-audit')).toBeDisabled();
-    await expect(dialog).toContainText('The first event must come before the last.');
-    await dialog.getByLabel('From event').fill('1');
-    await check(page, testInfo, 'audit');
+    await expect(dialog).toContainText('The first entry must come before the last.');
+    await dialog.getByLabel('First entry').fill('1');
+    await check(page, testInfo, 'audit-export');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // Every entry is checked now, and the line says so.
+    await page.getByTestId('verify-chain').click();
+    await expect(page.getByTestId('open-audit-checks')).toContainText(
+      'Nothing was altered. Checked just now',
+    );
+    await page.getByTestId('open-audit-checks').click();
+    await expect(page.getByTestId('audit-checks-panel')).toContainText('Was anything altered?');
+    await check(page, testInfo, 'audit-checks');
   });
 
   test('a finding of the review of runs: raised after the run, read and triaged by an admin', async ({

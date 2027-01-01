@@ -1,6 +1,6 @@
 import type { AuditEvent } from '../api/generated/models';
 import { targetView } from './audit-event-view';
-import { auditIcon, auditSentence } from './audit-words';
+import { allowedWords, auditIcon, auditSentence } from './audit-words';
 
 type Case = [
   action: string,
@@ -42,12 +42,17 @@ describe('the words of an audit event', () => {
     [
       'decision.created',
       { details: { kind: 'APPROVAL', subject: { type: 'TOOL', tool: 'merge' } } },
-      'Asked for approval of merge',
+      'Asked for approval of the tool merge',
     ],
     [
       'decision.decided',
       { details: { outcome: 'APPROVED', subject: { tool: 'merge' } } },
-      'Approved merge',
+      'Approved the tool merge',
+    ],
+    [
+      'decision.decided',
+      { details: { outcome: 'DENIED', subject: { host: 'example.org' } } },
+      'Denied access to example.org',
     ],
     [
       'decision.decided',
@@ -71,5 +76,20 @@ describe('the words of an audit event', () => {
     expect(auditIcon('tool.called')).toBe('lucideWrench');
     expect(auditIcon('company.runs_stopped')).toBe('lucideOctagonPause');
     expect(auditIcon('company_settings.changed')).toBe('lucideSettings2');
+  });
+
+  it.each<[string, Record<string, unknown>, string | null]>([
+    ['tool.called', { mode: 'ALLOW', ok: true }, 'Yes, by the agent’s tools'],
+    ['tool.called', { mode: 'ASK', ok: true }, 'Yes, a person approved it'],
+    [
+      'tool.called',
+      { mode: 'ALLOW', ok: false, code: 'RECONNECT' },
+      'Yes, by the agent’s tools. It failed: RECONNECT',
+    ],
+    ['tool.denied', { step: 'AGENT' }, 'No, it is not one of the agent’s tools'],
+    ['tool.denied', { step: 'NEW_STEP' }, 'No'],
+    ['member.added', {}, null],
+  ])('says whether %s with %o was allowed', (action, details, allowed) => {
+    expect(allowedWords({ action, details })).toBe(allowed);
   });
 });

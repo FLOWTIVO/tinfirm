@@ -604,73 +604,81 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
-  test('the audit log: filtered by action, then by an event’s person', async ({
+  test('the audit log: filtered by what happened, then by an entry’s person', async ({
     page,
     appPath,
     seed,
   }, testInfo) => {
-    await openPage(page, appPath('/audit?action=runner_host.'), 'Audit log');
-    const filters = page.getByTestId('audit-filters');
-    await expect(filters.getByTestId('filter-chip')).toHaveText(['Action runner_host.']);
-    await expect(filters.getByLabel('Action', { exact: true })).toHaveValue('runner_host.');
+    await openPage(page, appPath('/audit?action=runner_host.'), 'Security');
+    const chips = page.getByTestId('filter-chip');
+    await expect(chips).toHaveText(['Runner hosts']);
     const rows = page.getByTestId('audit-event');
-    await expect(rows.first()).toContainText('runner_host.');
-    for (const action of await rows.getByTestId('audit-action').allTextContents()) {
-      expect(action).toMatch(/^runner_host\./);
+    await expect(rows.first()).toBeVisible();
+    for (const row of await rows.all()) {
+      await expect(row).toHaveAttribute('data-action', /^runner_host\./);
     }
     await check(page, testInfo, 'audit-filtered');
 
-    // An event's person as a filter, on top of the action: Adam registered the seeded host (others register hosts of
-    // their own, so the newest registration may be someone else's).
-    const registered = rows
-      .filter({ hasText: 'runner_host.registered' })
-      .filter({ hasText: seed.people.admin.displayName })
-      .first();
-    await registered.getByRole('button').first().click();
+    // An entry's person as a filter, on top of what happened: Adam registered the seeded host (others register hosts
+    // of their own, so the newest registration may be someone else's).
+    const registered = page.locator('[data-action="runner_host.registered"]');
     await registered
+      .filter({ hasText: seed.people.admin.displayName })
+      .first()
+      .getByRole('button')
+      .click();
+    const entry = page.getByTestId('audit-entry');
+    await expect(entry).toContainText('runner_host.registered');
+    await check(page, testInfo, 'audit-entry');
+    await entry
       .getByTestId('quick-filter')
       .filter({ hasText: `By ${seed.people.admin.displayName}` })
       .click();
+    await expect(entry).toBeHidden();
     // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
     await expect(page).toHaveURL(new RegExp(`actorId=${seed.people.admin.id}`));
-    await expect(filters.getByTestId('filter-chip')).toHaveCount(2);
-    await expect(filters.getByLabel('Who', { exact: true })).toHaveValue(
-      `USER:${seed.people.admin.id}`,
-    );
+    // Who acted stands beside the search on a computer, and is a filter in use on a phone.
+    if (testInfo.project.use.isMobile) {
+      await expect(chips).toHaveText(['Runner hosts', `By ${seed.people.admin.displayName}`]);
+    } else {
+      await expect(page.getByLabel('Who', { exact: true })).toHaveValue(
+        `USER:${seed.people.admin.id}`,
+      );
+    }
     await expect(rows.first()).toContainText(seed.people.admin.displayName);
     // The server names the target: the seeded host by its name.
-    await expect(
-      rows.filter({ hasText: 'runner_host.registered' }).filter({ hasText: seed.runnerHost.name }),
-    ).not.toHaveCount(0);
+    await expect(registered.filter({ hasText: seed.runnerHost.name })).not.toHaveCount(0);
 
     // Everything about a person: what they did, what was done to them, what names them.
-    await filters.getByTestId('filter-chip').first().getByRole('button').click();
-    await filters.getByTestId('filter-chip').first().getByRole('button').click();
-    await expect(filters.getByTestId('filter-chip')).toHaveCount(0);
-    await filters.getByTestId('toggle-more-filters').click();
+    await page.getByTestId('open-filters').click();
+    const filters = page.getByTestId('audit-filters');
+    await filters.getByTestId('filters-clear').click();
+    await expect(page).toHaveURL(/\/audit$/);
+    await filters.getByText('More', { exact: true }).click();
     await filters.getByLabel('About', { exact: true }).selectOption(seed.people.admin.principalId);
     // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
     await expect(page).toHaveURL(new RegExp(`principalId=${seed.people.admin.principalId}`));
-    await expect(filters.getByTestId('filter-chip')).toHaveText([
-      `About ${seed.people.admin.displayName}`,
-    ]);
-    // With the action too: the specs before this one may have written more than a page of events about Adam since.
-    await filters.getByLabel('Action', { exact: true }).fill('member.added');
-    await filters.getByLabel('Action', { exact: true }).press('Enter');
-    await expect(filters.getByTestId('filter-chip')).toHaveCount(2);
-    await expect(rows.filter({ hasText: 'member.added' }).first()).toContainText(
+    await check(page, testInfo, 'audit-filters');
+    await filters.getByTestId('filters-show').click();
+    await expect(chips).toHaveText([`About ${seed.people.admin.displayName}`]);
+    // With what happened too: the specs before this one may have written more than a page of entries about Adam since.
+    const search = page.getByRole('combobox', { name: 'Search what happened' });
+    await search.fill('member.added');
+    await search.press('Enter');
+    await expect(chips).toHaveCount(2);
+    await expect(page.locator('[data-action="member.added"]').first()).toContainText(
       seed.people.admin.displayName,
     );
 
     // A filter that matches nothing says so, and clears.
-    await filters.getByLabel('Action', { exact: true }).fill('nothing.at.all');
-    await filters.getByLabel('Action', { exact: true }).press('Enter');
-    await expect(page.getByTestId('audit-empty')).toContainText('No event matches');
+    await search.fill('nothing.at.all');
+    await search.press('Enter');
+    await expect(page.getByTestId('audit-empty')).toContainText('No entry matches');
     await page
       .getByTestId('audit-empty')
       .getByRole('button', { name: 'Clear the filters' })
       .click();
-    await expect(filters.getByTestId('filter-chip')).toHaveCount(0);
+    await expect(chips).toHaveCount(0);
     await expect(rows.first()).toBeVisible();
   });
 });

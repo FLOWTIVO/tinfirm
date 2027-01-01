@@ -126,9 +126,13 @@ describe('FindingPage', () => {
     ]);
     const event = q('evidence-event')!;
     expect(words(event)).toContain('Was denied jira.delete_issue');
-    expect(event.querySelector('a')?.getAttribute('href')).toBe(
-      `/c/c1/audit?targetType=run&targetId=${RUN}&entry=42`,
-    );
+    // An entry opens in a panel here: the finding stays where it is.
+    event.querySelector('button')!.click();
+    await settle();
+    await fixture.whenStable();
+    const entry = document.querySelector('[data-testid=audit-entry]');
+    expect(words(entry)).toContain('Allowed No, it is not one of the agent’s tools');
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
     expect(q('finding-audit-link')?.getAttribute('href')).toBe(
       `/c/c1/audit?targetType=run&targetId=${RUN}`,
     );

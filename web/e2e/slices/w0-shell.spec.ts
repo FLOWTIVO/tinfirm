@@ -190,11 +190,12 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
   test.describe('the shell while a long page scrolls', () => {
     test.use({ persona: 'admin' });
 
-    /** The page scrolled to its end, and how far that was. */
+    /** The page's body scrolled to its end, and how far that was. */
     async function scrollToEnd(page: import('@playwright/test').Page): Promise<number> {
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
-      return page.evaluate(() => window.scrollY);
+      const body = page.getByTestId('page-body');
+      await body.evaluate((e) => e.scrollTo(0, e.scrollHeight));
+      await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeGreaterThan(0);
+      return body.evaluate((e) => e.scrollTop);
     }
 
     test('the sidebar, and on a phone the bar, stay where they are', async ({
@@ -203,8 +204,8 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     }, testInfo) => {
       // The audit log of the seeded company is many pages tall.
       await page.goto(appPath('/audit'));
-      await expect(page.getByRole('heading', { level: 1, name: 'Audit log' })).toBeVisible();
-      await expect(page.locator('main li[data-state]').nth(10)).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'Security' })).toBeVisible();
+      await expect(page.getByTestId('audit-event').nth(10)).toBeVisible();
       const viewport = page.viewportSize()!;
       const scrolled = await scrollToEnd(page);
       expect(scrolled, 'the page is longer than the viewport').toBeGreaterThan(100);
@@ -234,7 +235,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
         .getByRole('link', { name: 'Settings' });
       await settings.scrollIntoViewIfNeeded();
       await expect(settings).toBeInViewport();
-      expect(await page.evaluate(() => window.scrollY)).toBe(scrolled);
+      expect(await page.getByTestId('page-body').evaluate((e) => e.scrollTop)).toBe(scrolled);
     });
   });
 });

@@ -56,7 +56,8 @@ export class RowGroup {
  * A row of a list (ADR-0146), a link or a button: what leads it (`rowLead`: an `app-tile`), a muted
  * line of who or what kind (`rowOver`) with the time at its end, its name, and one line of state and
  * what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
- * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns.
+ * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns. A
+ * time that is not said as how long ago comes as `rowTime`.
  *
  * What acts on the row without opening it stands after it in its `<li class="flex items-center">`.
  */
@@ -84,6 +85,7 @@ export class RowGroup {
         <app-time mode="short" [value]="at" />
       }
       <span class="hidden empty:hidden! @2xl:inline"><ng-content select="[rowMeta]" /></span>
+      <ng-content select="[rowTime]" />
     </span>
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"

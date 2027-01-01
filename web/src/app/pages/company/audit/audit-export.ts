@@ -2,39 +2,41 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
+  input,
   output,
   resource,
   signal,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCalendar,
-  lucideCircleAlert,
-  lucideCircleCheck,
-  lucideDownload,
-  lucideFileText,
-} from '@ng-icons/lucide';
+import { lucideCalendar, lucideDownload } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { exportCompanyAuditEvents, listCompanyAuditEvents } from '../../../api/generated/functions';
 import { problemMessage, readBlobError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { entries } from '../../../shared/audit-verification-result';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { saveFile } from '../../../shared/files/save-file';
-import { Segmented, type SegmentedOption } from '../../../shared/segmented';
+import { Field } from '../../../shared/place/field';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
 import { DayPicker } from './day-picker';
 import { dayDate, dayKey, parseTypedDay, parseTypedTime, typedDay, utcOffset } from './days';
 
-/** The most events one export holds (`AUDIT_EXPORT_TOO_LARGE` beyond). */
+/** The most entries one export holds (`AUDIT_EXPORT_TOO_LARGE` beyond). */
 export const EXPORT_LIMIT = 1_000_000;
 
-/** The query of an export as the dialog holds it: a range of `seq`, or of days and times. */
+/** What an export starts from: the beginning, some days ago, or ends of one's own. */
+export type ExportFrom = 'all' | 'week' | 'month' | 'year' | 'time' | 'seq';
+
+/** The query of an export as the panel holds it: a range of days and times, or of entry numbers. */
 export interface ExportForm {
-  by: 'seq' | 'time';
+  by: ExportFrom;
   fromSeq: string;
   toSeq: string;
   /** A typed day, "8 Oct 2026", and a time, "09:30", in the reader's zone. */
@@ -43,6 +45,9 @@ export interface ExportForm {
   toDay: string;
   toTime: string;
 }
+
+/** How many days back each of the quick ranges starts, today included. */
+const DAYS_BACK: Partial<Record<ExportFrom, number>> = { week: 7, month: 30, year: 365 };
 
 export interface ExportQuery {
   fromSeq?: number;
@@ -53,8 +58,6 @@ export interface ExportQuery {
 
 export type ExportPlan =
   { query: ExportQuery; summary: string; count?: number } | { error: string };
-
-const numbers = new Intl.NumberFormat('en-GB');
 
 /** The moment a typed day and time name, or undefined when the day is empty; null when invalid. */
 function moment(day: string, time: string): Date | null | undefined {
@@ -68,27 +71,38 @@ function moment(day: string, time: string): Date | null | undefined {
 
 /**
  * The export's query and what it holds, or the reason it cannot be asked (CONVENTIONS §15.11): by
- * event number, both ends included and either left open (`head`, when known, is the chain's latest
- * event); by time, `from` included and `to` not. The two never mix.
+ * entry number, both ends included and either left open (`head`, when known, is the log's latest
+ * entry); by time, `from` included and `to` not. The two never mix.
  */
-export function exportPlan(form: ExportForm, head?: number | null): ExportPlan {
-  if (form.by === 'seq') {
-    const text = [form.fromSeq.trim(), form.toSeq.trim()];
+export function exportPlan(
+  form: ExportForm,
+  head?: number | null,
+  now: Date = new Date(),
+): ExportPlan {
+  const back = DAYS_BACK[form.by];
+  if (back) {
+    const from = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (back - 1));
+    return {
+      query: { from: from.toISOString() },
+      summary: `Every entry since ${typedDay(dayKey(from))}`,
+    };
+  }
+  if (form.by === 'all' || form.by === 'seq') {
+    const text = form.by === 'all' ? ['', ''] : [form.fromSeq.trim(), form.toSeq.trim()];
     if (text.some((t) => t && !/^[1-9]\d*$/.test(t)))
       return { error: 'Enter whole numbers from 1.' };
     const [fromSeq, toSeq] = text.map((t) => (t ? Number(t) : undefined));
     if (fromSeq !== undefined && toSeq !== undefined && fromSeq > toSeq) {
-      return { error: 'The first event must come before the last.' };
+      return { error: 'The first entry must come before the last.' };
     }
     const first = fromSeq ?? 1;
     const last = toSeq !== undefined && head ? Math.min(toSeq, head) : (toSeq ?? head ?? undefined);
     const count = last !== undefined ? Math.max(0, last - first + 1) : undefined;
     if (count !== undefined && count > EXPORT_LIMIT) {
-      return { error: 'That is more than 1,000,000 events: narrow the range.' };
+      return { error: 'That is more than 1,000,000 entries: narrow the range.' };
     }
-    const end =
-      toSeq !== undefined ? `event ${toSeq}` : head ? `the latest, ${head}` : 'the latest';
-    return { query: { fromSeq, toSeq }, summary: `Event ${first} to ${end}:`, count };
+    const end = toSeq !== undefined ? `${toSeq}` : head ? `the latest, ${head}` : 'the latest';
+    return { query: { fromSeq, toSeq }, summary: `Entry ${first} to ${end}`, count };
   }
   const from = moment(form.fromDay, form.fromTime);
   const to = moment(form.toDay, form.toTime);
@@ -100,313 +114,232 @@ export function exportPlan(form: ExportForm, head?: number | null): ExportPlan {
   const end = to ? `${form.toDay.trim()}, ${form.toTime.trim() || '00:00'}` : 'now';
   return {
     query: { from: from?.toISOString(), to: to?.toISOString() },
-    summary: `Every event from ${start} until ${end},`,
+    summary: `Every entry from ${start} until ${end}`,
   };
 }
 
 /**
- * The audit log's export (the package 6 contract, §5.8), behind the header's Export: a contiguous
- * range of the chain as NDJSON, oldest first, by event number or by time, with the chain's head at
- * the end, which anyone holding it verifies offline. What is typed is checked as it is typed. The
- * export itself is recorded in the log, which `exported` tells the page.
+ * The audit log's export (the package 6 contract, §5.8), in a panel: a contiguous range of the log
+ * as NDJSON, oldest first, with the hashes and the log's last entry at the end, which anyone
+ * holding the file checks offline. What is typed is checked as it is typed. The export itself is
+ * recorded in the log, which `exported` tells the page.
  */
 @Component({
   selector: 'app-audit-export',
   imports: [
     NgIcon,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
+    HlmNativeSelectImports,
     HlmSpinner,
     DayPicker,
-    Segmented,
+    ErrorAlert,
+    Field,
+    Notice,
+    PANEL,
   ],
-  providers: [
-    provideIcons({
-      lucideCalendar,
-      lucideCircleAlert,
-      lucideCircleCheck,
-      lucideDownload,
-      lucideFileText,
-    }),
-  ],
+  providers: [provideIcons({ lucideCalendar, lucideDownload })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex' },
   template: `
-    <button
-      hlmBtn
-      variant="outline"
-      type="button"
-      class="w-full max-sm:h-11"
-      aria-haspopup="dialog"
-      data-testid="open-export"
-      (click)="openDialog()"
+    <app-panel
+      heading="Export"
+      width="narrow"
+      testId="audit-export"
+      [open]="open()"
+      (closed)="closed.emit()"
     >
-      <ng-icon name="lucideDownload" aria-hidden="true" />
-      Export
-    </button>
-
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[calc(100svh-2rem)] gap-0 overflow-y-auto p-0 sm:max-w-[34rem]"
-        data-testid="audit-export"
+      <form
+        id="audit-export-form"
+        class="flex flex-col gap-4"
+        novalidate
+        (submit)="$event.preventDefault(); download()"
       >
-        <hlm-dialog-header class="px-5 pt-5 pe-12">
-          <h2 hlmDialogTitle>Export the audit log</h2>
-          <p hlmDialogDescription>
-            A range of the chain as NDJSON, oldest first: one event a line with its hashes, then the
-            chain’s head. Whoever holds the file can check it offline.
-          </p>
-        </hlm-dialog-header>
-
-        <form
-          id="audit-export-form"
-          class="flex flex-col gap-4 px-5 pt-4.5 pb-5"
-          novalidate
-          (submit)="$event.preventDefault(); download()"
-        >
-          <app-segmented
-            class="self-start"
-            inputId="export-by"
-            label="Export by"
-            [options]="byOptions"
+        <app-field for="export-by" label="Entries">
+          <hlm-native-select
+            selectId="export-by"
+            selectClass="max-md:h-11"
             [value]="form().by"
-            (valueChange)="patch({ by: $event === 'time' ? 'time' : 'seq' })"
-          />
+            (valueChange)="patch({ by: $any($event) })"
+          >
+            @for (option of byOptions; track option.value) {
+              <option
+                hlmNativeSelectOption
+                [value]="option.value"
+                [selected]="form().by === option.value"
+              >
+                {{ option.label }}
+              </option>
+            }
+          </hlm-native-select>
+        </app-field>
 
-          @if (form().by === 'seq') {
-            <div>
-              <div class="grid grid-cols-2 gap-3">
-                <div hlmField>
-                  <label hlmFieldLabel for="export-from-seq">From event</label>
+        @if (form().by === 'seq') {
+          <div>
+            <div class="grid grid-cols-2 gap-3">
+              @for (end of numbered; track end.id) {
+                <app-field [for]="end.id" [label]="end.label">
                   <input
                     hlmInput
-                    id="export-from-seq"
-                    class="font-mono placeholder:font-sans max-sm:h-11 max-sm:text-base"
+                    class="font-mono placeholder:font-sans max-md:h-11"
                     inputmode="numeric"
                     autocomplete="off"
-                    placeholder="The first"
-                    aria-describedby="export-seq-help export-invalid"
+                    [id]="end.id"
+                    [placeholder]="end.empty"
                     [attr.aria-invalid]="invalid() ? 'true' : null"
-                    [value]="form().fromSeq"
-                    (input)="patch({ fromSeq: $any($event.target).value })"
+                    [value]="form()[end.key]"
+                    (input)="patchNumber(end.key, $any($event.target).value)"
                   />
-                </div>
-                <div hlmField>
-                  <label hlmFieldLabel for="export-to-seq">To event</label>
-                  <input
-                    hlmInput
-                    id="export-to-seq"
-                    class="font-mono placeholder:font-sans max-sm:h-11 max-sm:text-base"
-                    inputmode="numeric"
-                    autocomplete="off"
-                    placeholder="The latest"
-                    aria-describedby="export-seq-help export-invalid"
-                    [attr.aria-invalid]="invalid() ? 'true' : null"
-                    [value]="form().toSeq"
-                    (input)="patch({ toSeq: $any($event.target).value })"
-                  />
-                </div>
-              </div>
-              <p id="export-seq-help" class="text-muted-foreground mt-1.5 text-xs">
-                Both included. Leave one empty to start at the first event or end at the latest{{
-                  head() ? ', ' : ''
-                }}<span class="font-mono">{{ head() ?? '' }}</span
-                >. Each event’s number is in its row, under Seq.
-              </p>
+                </app-field>
+              }
             </div>
-          } @else {
-            <div>
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                @for (end of ends; track end.key) {
-                  <div
-                    hlmField
-                    role="group"
-                    [attr.aria-labelledby]="'export-' + end.key + '-label'"
-                  >
-                    <label
-                      hlmFieldLabel
-                      [id]="'export-' + end.key + '-label'"
-                      [for]="'export-' + end.key + '-day'"
-                      >{{ end.label }}</label
-                    >
-                    <div class="flex gap-1.5">
-                      <div class="relative min-w-0 flex-1">
-                        <input
-                          hlmInput
-                          class="pe-10 max-sm:h-11 max-sm:text-base"
-                          autocomplete="off"
-                          [id]="'export-' + end.key + '-day'"
-                          [placeholder]="end.key === 'from' ? 'The first' : 'Now'"
-                          aria-describedby="export-time-help export-invalid"
-                          [attr.aria-invalid]="invalid() ? 'true' : null"
-                          [value]="dayText(end.key)"
-                          (input)="patchDay(end.key, $any($event.target).value)"
-                        />
-                        <button
-                          hlmBtn
-                          variant="ghost"
-                          size="icon-sm"
-                          type="button"
-                          class="text-muted-foreground absolute end-0.5 top-0.5 max-sm:top-1.5"
-                          [attr.aria-label]="end.pick"
-                          [attr.aria-expanded]="calendar() === end.key"
-                          [attr.aria-controls]="'export-' + end.key + '-calendar'"
-                          (click)="toggleCalendar(end.key)"
-                        >
-                          <ng-icon name="lucideCalendar" aria-hidden="true" />
-                        </button>
-                      </div>
+            <p class="text-muted-foreground mt-1.5 text-[0.8125rem] leading-[1.125rem]">
+              Both included. An entry shows its number when you open it.
+            </p>
+          </div>
+        } @else if (form().by === 'time') {
+          <div class="flex flex-col gap-3">
+            @for (end of ends; track end.key) {
+              <div role="group" [attr.aria-label]="end.label">
+                <app-field [for]="'export-' + end.key + '-day'" [label]="end.label">
+                  <div class="flex gap-1.5">
+                    <div class="relative min-w-0 flex-1">
                       <input
                         hlmInput
-                        class="w-19 flex-none font-mono max-sm:h-11 max-sm:text-base"
+                        class="w-full pe-11 max-md:h-11"
                         autocomplete="off"
-                        placeholder="00:00"
-                        [id]="'export-' + end.key + '-time'"
-                        [attr.aria-label]="end.label + ', the time'"
+                        [id]="'export-' + end.key + '-day'"
+                        [placeholder]="end.key === 'from' ? 'The first entry' : 'Now'"
                         [attr.aria-invalid]="invalid() ? 'true' : null"
-                        [value]="timeText(end.key)"
-                        (input)="patchTime(end.key, $any($event.target).value)"
+                        [value]="dayText(end.key)"
+                        (input)="patchDay(end.key, $any($event.target).value)"
                       />
-                    </div>
-                    @if (calendar() === end.key) {
-                      <div
-                        class="bg-card mt-1 rounded-[10px] border p-2.5"
-                        [id]="'export-' + end.key + '-calendar'"
+                      <button
+                        hlmBtn
+                        variant="ghost"
+                        size="icon-sm"
+                        type="button"
+                        class="text-muted-foreground absolute end-0.5 top-0.5 max-md:size-10"
+                        [attr.aria-label]="end.pick"
+                        [attr.aria-expanded]="calendar() === end.key"
+                        [attr.aria-controls]="'export-' + end.key + '-calendar'"
+                        (click)="toggleCalendar(end.key)"
                       >
-                        <app-day-picker
-                          mode="single"
-                          [max]="today"
-                          [from]="pickedDay(end.key)"
-                          [to]="pickedDay(end.key)"
-                          (picked)="pickDay(end.key, $event)"
-                        />
-                      </div>
-                    }
+                        <ng-icon name="lucideCalendar" aria-hidden="true" />
+                      </button>
+                    </div>
+                    <input
+                      hlmInput
+                      class="w-19 flex-none font-mono max-md:h-11"
+                      autocomplete="off"
+                      placeholder="00:00"
+                      [id]="'export-' + end.key + '-time'"
+                      [attr.aria-label]="end.label + ', the time'"
+                      [attr.aria-invalid]="invalid() ? 'true' : null"
+                      [value]="timeText(end.key)"
+                      (input)="patchTime(end.key, $any($event.target).value)"
+                    />
+                  </div>
+                </app-field>
+                @if (calendar() === end.key) {
+                  <div
+                    class="mt-1.5 rounded-[12px] border p-3"
+                    [id]="'export-' + end.key + '-calendar'"
+                  >
+                    <app-day-picker
+                      mode="single"
+                      [max]="today"
+                      [from]="pickedDay(end.key)"
+                      [to]="pickedDay(end.key)"
+                      (picked)="pickDay(end.key, $event)"
+                    />
                   </div>
                 }
               </div>
-              <p id="export-time-help" class="text-muted-foreground mt-1.5 text-xs">
-                Your time zone, {{ zone }}. Leave one empty to start at the first event or end now.
-              </p>
-            </div>
-          }
-
-          @if (done(); as file) {
-            <div
-              class="bg-success/10 flex items-start gap-2.5 rounded-[10px] px-3 py-2.5 text-[0.8125rem]"
-              role="status"
-              data-testid="export-done"
-            >
-              <ng-icon
-                name="lucideCircleCheck"
-                class="text-success mt-0.5 shrink-0"
-                aria-hidden="true"
-              />
-              <span class="min-w-0">
-                <span class="text-success block font-semibold">The download has started</span>
-                <span class="block font-mono text-xs break-all">{{ file }}</span>
-                <span class="text-muted-foreground block"
-                  >The log now holds this export as
-                  <code class="font-mono">audit.exported</code>.</span
-                >
-              </span>
-            </div>
-          } @else if (invalid(); as message) {
-            <p id="export-invalid" class="text-destructive text-[0.8125rem]" role="alert">
-              {{ message }}
+            }
+            <p class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">
+              Your time zone, {{ zone }}.
             </p>
-          } @else if (plan(); as p) {
-            <div
-              class="bg-muted flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 text-[0.8125rem]"
-              data-testid="export-summary"
-            >
-              <ng-icon
-                name="lucideFileText"
-                class="text-muted-foreground mt-0.5 shrink-0"
-                aria-hidden="true"
-              />
-              <span class="min-w-0">
-                <span class="block"
-                  >{{ p.summary }}
-                  @if (p.count !== undefined) {
-                    <span class="font-mono">{{ formatCount(p.count) }}</span>
-                    {{ p.count === 1 ? 'event' : 'events' }},
-                  }
-                  oldest first.</span
-                >
-                <span class="text-muted-foreground block"
-                  >At most <span class="font-mono">1,000,000</span> events in one file.</span
-                >
-              </span>
-            </div>
-          }
-          @if (error(); as message) {
-            <div
-              class="bg-destructive/10 text-destructive flex items-start gap-2.5 rounded-[10px] px-3 py-2.5 text-[0.8125rem]"
-              role="alert"
-              data-testid="export-error"
-            >
-              <ng-icon name="lucideCircleAlert" class="mt-0.5 shrink-0" aria-hidden="true" />
-              <span>{{ message }}</span>
-            </div>
-          }
-        </form>
+          </div>
+        }
 
-        <hlm-dialog-footer
-          class="mx-0 mb-0 items-stretch gap-x-3 gap-y-2 px-5 pt-3 pb-3.5 sm:flex-wrap sm:items-center"
-        >
-          <p class="text-faint text-xs sm:me-auto sm:flex-[1_1_12rem]">
-            The export itself is recorded in the audit log.
+        @if (done(); as file) {
+          <app-notice
+            tone="good"
+            role="status"
+            heading="The download has started"
+            data-testid="export-done"
+          >
+            <span class="font-mono text-[0.8125rem] break-all">{{ file }}</span>
+          </app-notice>
+        } @else if (invalid(); as message) {
+          <p
+            id="export-invalid"
+            class="text-destructive text-[0.8125rem] leading-[1.1875rem] font-medium"
+            role="alert"
+          >
+            {{ message }}
           </p>
-          <button hlmBtn variant="outline" type="button" class="max-sm:h-11" hlmDialogClose>
-            {{ done() ? 'Close' : 'Cancel' }}
-          </button>
-          @if (!done()) {
-            <button
-              hlmBtn
-              type="submit"
-              form="audit-export-form"
-              class="max-sm:h-11"
-              data-testid="export-audit"
-              [disabled]="busy() || !!invalid()"
-            >
-              @if (busy()) {
-                <hlm-spinner aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideDownload" aria-hidden="true" />
-              }
-              Export
-            </button>
-          }
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        } @else if (plan(); as p) {
+          <p
+            class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+            data-testid="export-summary"
+          >
+            {{ p.summary }}{{ p.count === undefined ? '' : ': ' + counted(p.count) }}. One file in
+            NDJSON: a line for each entry, in the order they happened, with the hashes that prove
+            that none was changed. At most 1,000,000 entries.
+          </p>
+        }
+        <app-error-alert [message]="error()" testId="export-error" />
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="audit-export-form"
+        class="max-md:flex-1"
+        data-testid="export-audit"
+        [disabled]="busy() || !!invalid()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        } @else {
+          <ng-icon name="lucideDownload" aria-hidden="true" />
+        }
+        Download
+      </button>
+    </app-panel>
   `,
 })
 export class AuditExport {
   private readonly api = inject(Api);
   private readonly current = inject(CurrentCompany);
 
-  /** A file was handed over: the log holds one more event. */
+  readonly open = input.required<boolean>();
+  readonly closed = output<void>();
+  /** An export was handed over, which the log now records. */
   readonly exported = output<void>();
 
-  protected readonly byOptions: readonly SegmentedOption[] = [
-    { value: 'seq', label: 'By event number' },
-    { value: 'time', label: 'By time' },
+  protected readonly byOptions: readonly { value: ExportFrom; label: string }[] = [
+    { value: 'all', label: 'Every entry' },
+    { value: 'week', label: 'The last 7 days' },
+    { value: 'month', label: 'The last 30 days' },
+    { value: 'year', label: 'The last year' },
+    { value: 'time', label: 'From one time to another' },
+    { value: 'seq', label: 'From one number to another' },
   ];
+  protected readonly numbered = [
+    { id: 'export-from-seq', key: 'fromSeq', label: 'First entry', empty: 'The first' },
+    { id: 'export-to-seq', key: 'toSeq', label: 'Last entry', empty: 'The latest' },
+  ] as const;
   protected readonly ends = [
-    { key: 'from', label: 'From', pick: 'Pick the first day' },
-    { key: 'to', label: 'Until, not included', pick: 'Pick the last day' },
+    { key: 'from', label: 'Starts', pick: 'Pick the first day' },
+    { key: 'to', label: 'Ends before', pick: 'Pick the last day' },
   ] as const;
   protected readonly today = dayKey(new Date());
   protected readonly zone = utcOffset();
 
-  protected readonly open = signal(false);
   protected readonly form = signal<ExportForm>({
-    by: 'seq',
+    by: 'month',
     fromSeq: '',
     toSeq: '',
     fromDay: '',
@@ -415,7 +348,7 @@ export class AuditExport {
     toTime: '',
   });
 
-  /** The chain's latest event, read when the dialog opens: the end of an open range. */
+  /** The log's latest entry, read when the panel opens: the end of an open range. */
   private readonly latest = resource({
     params: () => (this.open() ? this.current.id() : undefined),
     loader: ({ params: companyId }) =>
@@ -441,17 +374,24 @@ export class AuditExport {
   /** Which end's calendar is open. */
   protected readonly calendar = signal<'from' | 'to' | null>(null);
 
-  protected openDialog(): void {
-    this.error.set(null);
-    this.done.set(null);
-    this.calendar.set(null);
-    this.open.set(true);
+  constructor() {
+    // Opened again, it asks anew: what the last download said is gone.
+    effect(() => {
+      if (!this.open()) return;
+      this.error.set(null);
+      this.done.set(null);
+      this.calendar.set(null);
+    });
   }
 
   protected patch(change: Partial<ExportForm>): void {
     this.form.update((f) => ({ ...f, ...change }));
     this.error.set(null);
     this.done.set(null);
+  }
+
+  protected patchNumber(end: 'fromSeq' | 'toSeq', value: string): void {
+    this.patch({ [end]: value });
   }
 
   protected dayText(end: 'from' | 'to'): string {
@@ -485,8 +425,8 @@ export class AuditExport {
     document.getElementById(`export-${end}-day`)?.focus();
   }
 
-  protected formatCount(count: number): string {
-    return numbers.format(count);
+  protected counted(count: number): string {
+    return entries(count);
   }
 
   protected async download(): Promise<void> {

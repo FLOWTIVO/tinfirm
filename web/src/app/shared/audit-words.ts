@@ -53,8 +53,9 @@ const VERBS: Readonly<Record<string, string>> = {
 /** What an approval is about: the tool, or the host. */
 function asked(details: Readonly<Record<string, unknown>>, lead: string): string {
   const subject = details['subject'] as Readonly<Record<string, unknown>> | null | undefined;
-  const what = text(subject?.['tool']) ?? text(subject?.['host']);
-  return what ? `${lead}${what}` : '';
+  const tool = text(subject?.['tool']);
+  const host = text(subject?.['host']);
+  return tool ? `${lead}the tool ${tool}` : host ? `${lead}access to ${host}` : '';
 }
 
 /** The codes that say it in words of their own. */
@@ -213,6 +214,23 @@ export function auditSentence(
 /** "the budget settings" of `budget_settings.changed`, whose event names no target. */
 function subjectOf(action: string): string {
   return `the ${action.slice(0, action.lastIndexOf('.')).replace(/[._]/g, ' ')}`;
+}
+
+const DENIED_AT: Readonly<Record<string, string>> = {
+  SERVED: 'No, its system does not offer it to this person',
+  AGENT: 'No, it is not one of the agent’s tools',
+  SETTINGS: 'No, it is switched off in the person’s settings',
+  BINDING: 'No, the account may not do it',
+};
+
+/** Whether a tool call was allowed and by what, in words; null for an event of anything else. */
+export function allowedWords(event: Pick<AuditEvent, 'action' | 'details'>): string | null {
+  const details = event.details ?? {};
+  if (event.action === 'tool.denied') return DENIED_AT[text(details['step']) ?? ''] ?? 'No';
+  if (event.action !== 'tool.called') return null;
+  const why = details['mode'] === 'ASK' ? 'Yes, a person approved it' : 'Yes, by the agent’s tools';
+  const code = text(details['code']);
+  return details['ok'] === false ? `${why}. It failed${code ? `: ${code}` : ''}` : why;
 }
 
 /** The icon of what an event is about, by what its code starts with; the host provides them. */
