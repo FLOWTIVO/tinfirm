@@ -68,8 +68,8 @@ module.exports = defineConfig([
     files: ['**/*.html'],
     extends: [angular.configs.templateRecommended, angular.configs.templateAccessibility],
     rules: {
-      // `app-setting` writes the name it is given into its button or link.
-      '@angular-eslint/template/elements-content': ['error', { allowList: ['app-setting'] }],
+      // `app-setting` and `app-pick` write the name or value they are given into their button or link.
+      '@angular-eslint/template/elements-content': ['error', { allowList: ['app-setting', 'app-pick'] }],
       '@angular-eslint/template/prefer-control-flow': 'error',
       '@angular-eslint/template/prefer-self-closing-tags': 'warn',
     },

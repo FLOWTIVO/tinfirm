@@ -44,7 +44,7 @@ const ICONS: Record<Tone, string> = {
   },
   template: `
     <ng-icon class="mt-px shrink-0 text-lg" aria-hidden="true" [class]="ink()" [name]="icon()" />
-    <div class="min-w-0 flex-[1_1_14rem] text-pretty">
+    <div class="min-w-0 flex-[1_1_12rem] text-pretty">
       @if (heading(); as text) {
         <p class="font-semibold">{{ text }}</p>
       }

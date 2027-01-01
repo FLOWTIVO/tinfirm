@@ -11,6 +11,8 @@ export interface IndexItem {
   readonly name: string;
   readonly value?: string;
   readonly tone?: Tone;
+  /** What stands before the value, in its own tone: "Changed". */
+  readonly state?: { readonly text: string; readonly tone: Tone };
   /** One the host provides. */
   readonly icon?: string;
   /** A section with an address of its own; otherwise `picked` says which one to open. */
@@ -20,7 +22,8 @@ export interface IndexItem {
 /**
  * The index of an editor's or the settings' sections (ADR-0146). From `lg` a column at the left of
  * the open section, which it marks. Below it the index is the page's first screen: a row for each
- * section with its value, so that a phone shows how everything stands without opening anything.
+ * section with its value, so that a phone shows how everything stands without opening anything. What
+ * belongs to the whole, such as its name, stands over the sections (the content).
  */
 @Component({
   selector: 'app-section-index',
@@ -41,12 +44,19 @@ export interface IndexItem {
         <span class="text-[0.9375rem] leading-5 font-semibold lg:text-sm lg:leading-5">{{
           item.name
         }}</span>
-        @if (item.value) {
+        @if (item.value || item.state) {
           <span
             class="truncate text-[0.8125rem] leading-[1.125rem] lg:text-xs"
             [class]="inkOf(item)"
-            >{{ item.value }}</span
           >
+            @if (item.state; as state) {
+              <span class="font-semibold" [class]="inkOf(state)" data-state>{{ state.text }}</span>
+              @if (item.value) {
+                ·
+              }
+            }
+            {{ item.value }}
+          </span>
         }
       </span>
       <ng-icon
@@ -55,6 +65,7 @@ export interface IndexItem {
         aria-hidden="true"
       />
     </ng-template>
+    <ng-content />
     <nav [attr.aria-label]="label()">
       <ul class="max-lg:divide-y lg:flex lg:flex-col lg:gap-0.5">
         @for (item of items(); track item.id) {
@@ -97,7 +108,7 @@ export class SectionIndex {
   readonly label = input('Sections');
   readonly picked = output<string>();
 
-  protected inkOf(item: IndexItem): string {
+  protected inkOf(item: { readonly tone?: Tone }): string {
     return TONE_TEXT[item.tone ?? 'muted'];
   }
 
