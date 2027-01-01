@@ -98,7 +98,7 @@ When the company's identity provider deactivates a member through SCIM, they are
 
 ## Pause an agent
 
-On the agent's page, its owner, an Owner or an Admin chooses **Pause**, and then **Pause agent**. With **Also stop the turns running now**, its running turns are cancelled. Until it is resumed:
+On the agent's page, its owner, an Owner or an Admin chooses **Pause…** in the menu under the three dots, and then **Pause agent**. With **Also stop the turns running now**, its running turns are cancelled. Until it is resumed:
 
 - its conversations start no turn and run no approved call; their turns wait;
 - questions can still be answered, but approvals wait;

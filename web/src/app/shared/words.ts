@@ -21,3 +21,15 @@ export function withPeriod(text: string): string {
   const trimmed = text.trim();
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
+
+/** Whether every word of `query` is in one of the `texts`, whatever its case: what a search finds. */
+export function matchesSearch(
+  query: string,
+  texts: readonly (string | null | undefined)[],
+): boolean {
+  const text = texts.filter(Boolean).join(' ').toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => text.includes(word));
+}

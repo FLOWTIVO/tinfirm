@@ -1,258 +1,279 @@
-import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCircleAlert,
-  lucideFileArchive,
-  lucideTriangleAlert,
-  lucideX,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmButton } from '@spartan-ng/helm/button';
+  afterRenderEffect,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  DOCUMENT,
+  ElementRef,
+  inject,
+  input,
+  viewChild,
+} from '@angular/core';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmLabel } from '@spartan-ng/helm/label';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { fileSize } from '../../../shared/files/file-labels';
+import { Field } from '../../../shared/place/fields';
+import { FileDrop } from '../../../shared/place/file-drop';
+import { Notice } from '../../../shared/place/notice';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { plural } from '../../../shared/words';
 import {
-  frontMatterName,
+  matchText,
   SKILL_MD_MAX_CHARS,
   SKILL_NOTE_MAX_CHARS,
-  type SkillSource,
-  type SkillUploadDraft,
-  type UploadFailure,
+  type UploadProblem,
 } from './skill-labels';
+import { readSkillText, type SkillTextChange, writeSkillText } from './skill-text';
+import type { SkillUpload } from './skill-upload';
 
 const SOURCES: readonly SegmentedOption[] = [
-  { value: 'write', label: 'Write SKILL.md' },
+  { value: 'write', label: 'Write it' },
   { value: 'zip', label: 'Upload a zip' },
 ];
 
-let nextId = 0;
+/** A control of the form, by what it takes. */
+const controlId = (field: UploadProblem['field']) => `skill-${field}`;
 
 /**
  * The fields of an upload (the skills contract §4.2), for a new skill and for a new version: a
  * `SKILL.md` written here (a skill of that one file), or a zip of the skill's folder, and a note
- * for the version's history. It edits `draft` only and shows what the page says went wrong; the
- * page sends it.
+ * for the version's history. What is written is asked for as the name, when an agent should read it
+ * and what it should do, from which the `SKILL.md` is made; with `whole` it is the file itself.
  */
 @Component({
   selector: 'app-skill-upload-form',
-  imports: [NgIcon, HlmAlertImports, HlmButton, HlmInput, HlmLabel, HlmTextarea, Segmented],
-  providers: [provideIcons({ lucideCircleAlert, lucideFileArchive, lucideTriangleAlert, lucideX })],
+  imports: [Field, FileDrop, HlmInput, HlmTextarea, Notice, Segmented],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col gap-4', 'data-testid': 'skill-upload-form' },
+  host: { class: 'flex max-w-[40rem] min-w-0 flex-col gap-4' },
   template: `
-    @let d = draft();
-    <fieldset class="m-0 flex min-w-0 flex-col gap-4 border-0 p-0" [disabled]="disabled()">
-      <app-segmented
-        class="sm:self-start"
-        [inputId]="id + '-source'"
-        label="Upload from"
-        [options]="sources"
-        [value]="d.source"
-        (valueChange)="setSource($event)"
-      />
-
-      @if (d.source === 'write') {
-        <div class="flex min-w-0 flex-col gap-1.5" data-field="skillMd">
-          <label hlmLabel [for]="id + '-skill-md'">SKILL.md</label>
-          <p class="text-muted-foreground -mt-0.5 text-xs text-pretty" [id]="id + '-skill-md-hint'">
-            The front matter first: its <code class="font-mono">name</code>, lower-case words joined
-            by hyphens, which is its folder’s name in the sandbox, and a
-            <code class="font-mono">description</code>, which is how an agent knows when to read it.
-            Then the instructions, in Markdown.
+    @let d = upload().draft();
+    @if (upload().failure(); as f) {
+      <app-notice
+        #failed
+        class="scroll-m-4"
+        tone="fail"
+        role="alert"
+        data-testid="upload-error"
+        [heading]="f.heading ?? ''"
+      >
+        @if (f.matches.length > 0) {
+          <ul class="list-disc ps-4.5" data-testid="upload-matches">
+            @for (m of f.matches; track m.name) {
+              <li>{{ matchText(m) }}</li>
+            }
+          </ul>
+        }
+        <p>{{ f.message }}</p>
+        @if (f.path; as path) {
+          <p data-testid="upload-error-path">
+            In <code class="font-mono text-[0.8125rem] break-all">{{ path }}</code>
           </p>
-          <textarea
-            hlmTextarea
-            class="min-h-64 font-mono text-[0.8125rem] leading-relaxed [field-sizing:content]"
-            spellcheck="false"
-            autocomplete="off"
-            data-testid="skill-md"
-            [id]="id + '-skill-md'"
-            [attr.maxlength]="maxChars"
-            [attr.aria-describedby]="id + '-skill-md-hint'"
-            [value]="d.skillMd"
-            (input)="patch({ skillMd: $any($event.target).value })"
-          ></textarea>
-          @if (name(); as n) {
-            <p class="text-muted-foreground text-xs" data-testid="skill-md-name">
-              Its name: <code class="text-foreground font-mono">{{ n }}</code>
-            </p>
-          }
-          @if (droppedFiles() > 0) {
-            <p
-              class="text-muted-foreground flex items-start gap-1.5 text-xs text-pretty"
-              data-testid="drops-files"
-            >
-              <ng-icon
-                name="lucideTriangleAlert"
-                size="14"
-                class="text-warning mt-px shrink-0"
-                aria-hidden="true"
-              />
-              A SKILL.md written here makes a version of that one file: the
-              {{ plural(droppedFiles(), 'other file') }} of the latest version are left out. Upload
-              a zip to keep them.
-            </p>
+        }
+      </app-notice>
+    }
+    <fieldset
+      class="m-0 flex min-w-0 flex-col gap-4 border-0 p-0"
+      [disabled]="upload().saving()"
+      data-testid="skill-upload-form"
+    >
+      @if (!whole()) {
+        <app-segmented
+          class="sm:self-start"
+          inputId="skill-source"
+          label="How you make it"
+          [options]="sources"
+          [value]="d.source"
+          (valueChange)="setSource($event)"
+        />
+      }
+      @if (d.source === 'zip') {
+        <div class="flex min-w-0 flex-col gap-2" data-field="file">
+          <app-file-drop
+            testId="skill-zip"
+            label="Choose a zip"
+            hint="the skill’s folder"
+            icon="archive"
+            accept=".zip,application/zip"
+            [chosen]="zip()"
+            (picked)="upload().change({ file: $event })"
+            (removed)="upload().change({ file: null })"
+          />
+          <p class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] text-pretty">
+            A folder with SKILL.md and its scripts, references or templates. At most 200 files and 5
+            MiB.
+          </p>
+          @if (problemOf('file'); as text) {
+            <p class="text-destructive text-xs" role="alert">{{ text }}</p>
           }
         </div>
       } @else {
-        <div class="flex min-w-0 flex-col gap-1.5" data-field="file">
-          <span class="text-sm leading-none font-medium" [id]="id + '-file-label'"
-            >The skill’s folder, as a zip</span
+        @if (otherFiles() > 0) {
+          <app-notice tone="warn" data-testid="drops-files">
+            Writing keeps only the text. Upload a zip to keep its
+            {{ plural(otherFiles(), 'other file') }}.
+          </app-notice>
+        }
+        @if (whole()) {
+          <app-field
+            name="SKILL.md"
+            for="skill-skillMd"
+            hintId="skill-skillMd-hint"
+            data-field="skillMd"
+            hint="Its name, a line on when to read it, then the instructions."
+            [error]="anyProblem()"
           >
-          <p class="text-muted-foreground -mt-0.5 text-xs text-pretty">
-            <code class="font-mono">SKILL.md</code> at its root, or under its one top folder, with
-            any scripts, references or templates. At most 200 files and 5 MiB.
-          </p>
-          <input
-            #picker
-            type="file"
-            accept=".zip,application/zip"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
-            data-testid="skill-zip"
-            (change)="picked($event)"
-          />
-          @if (d.file; as f) {
-            <div
-              class="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2"
-              data-testid="skill-zip-chosen"
+            <textarea
+              hlmTextarea
+              id="skill-skillMd"
+              class="min-h-80 font-mono text-[0.8125rem] leading-relaxed [field-sizing:content]"
+              aria-describedby="skill-skillMd-hint"
+              spellcheck="false"
+              autocomplete="off"
+              [attr.maxlength]="maxChars"
+              [value]="d.skillMd"
+              (input)="upload().change({ skillMd: $any($event.target).value })"
+            ></textarea>
+          </app-field>
+        } @else if (text(); as t) {
+          @if (!forVersion()) {
+            <app-field
+              name="Name"
+              for="skill-name"
+              hintId="skill-name-hint"
+              hint="Lower-case words with hyphens."
+              data-field="name"
+              [error]="problemOf('name')"
             >
-              <ng-icon
-                name="lucideFileArchive"
-                class="text-muted-foreground shrink-0"
-                aria-hidden="true"
+              <input
+                hlmInput
+                id="skill-name"
+                class="font-mono"
+                aria-describedby="skill-name-hint"
+                placeholder="write-jira-ticket"
+                maxlength="64"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                [value]="t.name"
+                (input)="edit({ name: $any($event.target).value })"
               />
-              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ f.name }}</span>
-              <span class="text-muted-foreground shrink-0 font-mono text-xs">{{
-                size(f.size)
-              }}</span>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                type="button"
-                class="shrink-0"
-                [attr.aria-label]="'Remove ' + f.name"
-                (click)="patch({ file: null })"
-              >
-                <ng-icon name="lucideX" aria-hidden="true" />
-              </button>
-            </div>
-          } @else {
-            <button
-              hlmBtn
-              variant="outline"
-              type="button"
-              class="self-start"
-              data-testid="choose-zip"
-              [attr.aria-describedby]="id + '-file-label'"
-              (click)="picker.click()"
-            >
-              <ng-icon name="lucideFileArchive" aria-hidden="true" />
-              Choose a zip
-            </button>
+            </app-field>
           }
-        </div>
+          <app-field
+            name="When an agent should read it"
+            for="skill-description"
+            hintId="skill-description-hint"
+            hint="It reads only this until a task fits."
+            data-field="description"
+            [error]="problemOf('description')"
+          >
+            <textarea
+              hlmTextarea
+              id="skill-description"
+              class="min-h-16 [field-sizing:content]"
+              rows="2"
+              aria-describedby="skill-description-hint"
+              placeholder="Before writing a ticket to Jira"
+              maxlength="1024"
+              [value]="t.description"
+              (input)="edit({ description: $any($event.target).value })"
+            ></textarea>
+          </app-field>
+          <app-field
+            name="What it should do"
+            for="skill-body"
+            data-field="body"
+            [error]="problemOf('body') ?? problemOf('skillMd')"
+          >
+            <textarea
+              hlmTextarea
+              id="skill-body"
+              class="min-h-52 [field-sizing:content]"
+              placeholder="The steps, in your own words. Markdown works."
+              [attr.maxlength]="maxChars"
+              [value]="t.body"
+              (input)="edit({ body: $any($event.target).value })"
+            ></textarea>
+          </app-field>
+        } @else {
+          <app-notice data-testid="fields-unread">
+            These fields can’t show how its SKILL.md starts. Write the whole SKILL.md instead.
+          </app-notice>
+        }
       }
-
-      <div class="flex min-w-0 flex-col gap-1.5" data-field="note">
-        <label hlmLabel [for]="id + '-note'"
-          >{{ noteLabel() }}
-          <span class="text-muted-foreground font-normal">(optional)</span></label
-        >
+      <app-field
+        for="skill-note"
+        data-field="note"
+        [name]="forVersion() ? 'What changed (optional)' : 'Note (optional)'"
+        [error]="problemOf('note')"
+      >
         <input
           hlmInput
+          id="skill-note"
           autocomplete="off"
-          data-testid="skill-note"
-          [id]="id + '-note'"
+          placeholder="For those who use it"
           [attr.maxlength]="maxNote"
-          [placeholder]="notePlaceholder()"
           [value]="d.note"
-          (input)="patch({ note: $any($event.target).value })"
+          (input)="upload().change({ note: $any($event.target).value })"
         />
-      </div>
+      </app-field>
     </fieldset>
-
-    @if (problem() || failure()) {
-      <div hlmAlert variant="destructive" data-testid="upload-error">
-        <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-        <div hlmAlertDescription class="flex flex-col gap-1.5" role="alert">
-          <p>{{ problem() ?? failure()?.message }}</p>
-          @if (!problem() && failure()?.path; as path) {
-            <p data-testid="upload-error-path">
-              In <code class="font-mono break-all">{{ path }}</code>
-            </p>
-          }
-          @if (!problem() && failure()?.matches?.length) {
-            <ul class="list-disc ps-5 text-xs" data-testid="upload-matches">
-              @for (m of failure()!.matches; track m.name) {
-                <li>
-                  @switch (m.kind) {
-                    @case ('VAULT_SECRET') {
-                      The value of the secret <code class="font-mono">{{ m.name }}</code> from the
-                      company’s vault
-                    }
-                    @case ('FORMAT') {
-                      A <code class="font-mono">{{ m.name }}</code> credential
-                    }
-                    @default {
-                      <code class="font-mono">{{ m.name }}</code>
-                    }
-                  }
-                </li>
-              }
-            </ul>
-          }
-        </div>
-      </div>
-    }
   `,
 })
 export class SkillUploadForm {
-  readonly draft = model.required<SkillUploadDraft>();
-  /** What the page found wrong before sending; it wins over the server's answer. */
-  readonly problem = input<string | null>(null);
-  /** The server's refusal of the last upload. */
-  readonly failure = input<UploadFailure | null>(null);
-  readonly disabled = input(false);
-  /** A new version: the latest's files beyond its SKILL.md, which a SKILL.md written here leaves out. */
-  readonly latestFileCount = input<number | null>(null);
-  /** Whether this is a new version, whose note says what changed. */
+  readonly upload = input.required<SkillUpload>();
+  /** The SKILL.md as one file, rather than its fields. */
+  readonly whole = input(false);
+  /** Whether this is a new version, which keeps the name, and whose note says what changed. */
   readonly forVersion = input(false);
+  /** The latest version's files beside its SKILL.md, which a version written here leaves out. */
+  readonly otherFiles = input(0);
 
-  protected readonly id = `skill-upload-${nextId++}`;
   protected readonly sources = SOURCES;
   protected readonly maxChars = SKILL_MD_MAX_CHARS;
   protected readonly maxNote = SKILL_NOTE_MAX_CHARS;
-  protected readonly size = fileSize;
-
-  protected readonly name = computed(() =>
-    this.draft().source === 'write' ? frontMatterName(this.draft().skillMd) : null,
-  );
-  protected readonly droppedFiles = computed(() => Math.max(0, (this.latestFileCount() ?? 1) - 1));
-  protected readonly noteLabel = computed(() => (this.forVersion() ? 'What changed' : 'Note'));
-  protected readonly notePlaceholder = computed(() =>
-    this.forVersion() ? 'Adds the acceptance criteria' : 'First version',
-  );
-
   protected readonly plural = plural;
+  protected readonly matchText = matchText;
 
-  protected patch(change: Partial<SkillUploadDraft>): void {
-    this.draft.update((d) => ({ ...d, ...change }));
+  protected readonly text = computed(() => readSkillText(this.upload().draft().skillMd));
+  protected readonly zip = computed(() => {
+    const file = this.upload().draft().file;
+    return file && { name: file.name, note: fileSize(file.size) };
+  });
+  /** In the whole file every problem of the text is one of the file. */
+  protected readonly anyProblem = computed(() => {
+    const problem = this.upload().problem();
+    return problem && problem.field !== 'note' ? problem.message : null;
+  });
+
+  private readonly failed = viewChild<Notice, ElementRef<HTMLElement>>('failed', {
+    read: ElementRef,
+  });
+
+  constructor() {
+    const view = inject(DOCUMENT);
+    // A refusal stands at the top, a problem at its field: either may be out of view.
+    afterRenderEffect(() => {
+      this.failed()?.nativeElement.scrollIntoView?.({ block: 'nearest' });
+    });
+    afterRenderEffect(() => {
+      const problem = this.upload().problem();
+      if (!problem) return;
+      const id = controlId(problem.field);
+      (view.getElementById(id) ?? view.getElementById(controlId('skillMd')))?.focus();
+    });
+  }
+
+  protected problemOf(field: UploadProblem['field']): string | null {
+    const problem = this.upload().problem();
+    return problem?.field === field ? problem.message : null;
+  }
+
+  protected edit(change: SkillTextChange): void {
+    this.upload().change({ skillMd: writeSkillText(this.upload().draft().skillMd, change) });
   }
 
   protected setSource(value: string): void {
-    if (value === 'write' || value === 'zip') this.patch({ source: value as SkillSource });
-  }
-
-  protected picked(event: Event): void {
-    const target = event.target as HTMLInputElement;
-    const file = target.files?.[0] ?? null;
-    target.value = '';
-    if (file) this.patch({ file });
+    if (value === 'write' || value === 'zip') this.upload().change({ source: value });
   }
 }

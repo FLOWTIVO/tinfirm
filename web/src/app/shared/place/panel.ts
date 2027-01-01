@@ -45,6 +45,8 @@ const WIDTHS = {
   selector: 'app-panel',
   imports: [HlmDialogImports, HlmSheetImports, NgTemplateOutlet],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // It opens over the page: where it stands in the page it takes no room, a gap included.
+  host: { class: 'hidden' },
   template: `
     <ng-template #inside>
       @if (description(); as text) {

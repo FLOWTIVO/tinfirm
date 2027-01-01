@@ -7,6 +7,7 @@ import {
   shoot,
   test,
 } from '../fixtures';
+import { openEditorSection } from '../agent-pages';
 
 /**
  * W11, agents as files (ADR-0139), against the real server. Alice exports her own agent and reads a file without an
@@ -109,6 +110,9 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
 
       // As a new agent, with its text pasted: its name is taken, and the draft says so.
       await page.goto(appPath('/agents'));
+      await page.getByTestId('new-agent').click();
+      await expect(page.getByTestId('describe-agent')).toBeVisible();
+      await capture(page, testInfo, 'new-agent-menu');
       await page.getByTestId('import-agent').click();
       await page.getByTestId('agent-import-dialog').locator('#agent-import-text').fill(file);
       await page.getByTestId('agent-import-send').click();
@@ -137,20 +141,20 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
     const made: string[] = [];
     try {
       await page.goto(appPath('/agents'));
-      await expect(page.getByTestId('agent-templates')).toBeVisible();
-      await capture(page, testInfo, 'agents');
+      await page.getByTestId('new-agent').click();
       await page.getByTestId('agent-templates').click();
-      await expect(page.getByRole('heading', { name: 'Start from a template' })).toBeVisible();
-      await expect(page.locator('[data-testid^="template-"] h2')).toHaveCount(7);
+      await expect(page).toHaveURL(appPath('/agents/templates'));
+      await expect(page.getByRole('link', { name: 'Issue triager' })).toBeVisible();
+      await expect(page.locator('li[data-testid^="template-"]')).toHaveCount(7);
       await checked(page, testInfo, 'templates');
       await page.getByRole('link', { name: 'Change request reviewer' }).click();
-      const start = page.getByTestId('agent-start');
-      await expect(start).toContainText('From the template Change request reviewer.');
+      const start = page.getByTestId('save-status');
+      await expect(start).toHaveText('From the template Change request reviewer');
+      await expect(page.getByTestId('start-notes')).toContainText('the repositories it reviews');
       await checked(page, testInfo, 'editor-from-template');
-      const sections = page.getByRole('tab').filter({ hasText: 'What it may use' });
-      await expect(sections).toContainText('1 system · 3 tools');
+      await expect(page.locator('[data-section=reach]')).toContainText('GitHub');
       const named = `Reviewer ${testInfo.project.name} ${Date.now()}`;
-      await page.getByRole('tab').filter({ hasText: 'Who it is' }).click();
+      await openEditorSection(page, 'who');
       await page.locator('#agent-name').fill(named);
       // The template's own handle is free, but the other project may take it at the same time.
       await page.locator('#agent-handle').fill(`reviewer-${testInfo.project.name}`);
@@ -169,7 +173,7 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
 
       await page.getByTestId('agent-menu').click();
       await page.getByTestId('duplicate-agent').click();
-      await expect(start).toContainText(`This copies ${named}.`);
+      await expect(start).toContainText(`A copy of ${named}`);
       await page.getByTestId('save-agent').click();
       await expect(page.locator('h1')).toHaveText(`Copy of ${named}`);
       made.push(page.url().split('/').pop()!);

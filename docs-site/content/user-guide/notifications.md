@@ -7,7 +7,7 @@ An agent that finished a long task, or found something in the night, can tell yo
 Ask for it: *Tell me when it is done*, or in a trigger's instruction *Notify me only if a release fails*. An agent notifies you when you asked to be told, or when something needs you before you would look.
 
 - **Only your own conversations.** An agent notifies the person it works for. In a trigger's conversation that is the trigger's author, or its whole team when the trigger's instruction says so. It cannot write to anyone else, whatever it reads or is asked.
-- **Only agents that may.** Whoever edits the agent allows it, with **It may notify the people it works for** ([Make and share an agent](agents.md#who-it-is)). An agent without it answers in the conversation only.
+- **Only agents that may.** Whoever edits the agent allows it, with **Notifications** in the agent's editor ([Make and share an agent](agents.md#how-it-runs)). An agent without it answers in the conversation only.
 - **Always in your inbox too.** Every message is a notice in your [inbox](inbox.md), for 30 days, whatever you switch on or off here.
 
 ## Choose your channels

@@ -32,6 +32,17 @@ import { hostingMeets, MODEL_HOSTING_LABELS, SECURITY_LEVEL_LABELS } from './sec
  * "Allowed" is offered only on one's own MCP servers.
  */
 
+/** Trackers, whose projects a conversation may start in. */
+export const PROJECT_KINDS: ReadonlySet<SystemKind> = new Set<SystemKind>([
+  'JIRA_DC',
+  'JIRA_CLOUD',
+  'GITHUB',
+  'GITLAB',
+  'LINEAR',
+  'BITBUCKET_CLOUD',
+  'BITBUCKET_DC',
+]);
+
 /** How the settings choose a tool of the agent: as the agent says, ask first, or off. */
 /**
  * A choice on a tool of the agent. `ASK_TWO` is `ASK` with two approvers (ADR-0124): settings only
@@ -174,31 +185,7 @@ export function settingsRequest(draft: SettingsDraft): AgentSettingsRequest {
   };
 }
 
-/** Whether two drafts would save the same settings. */
-export function sameSettings(a: SettingsDraft, b: SettingsDraft): boolean {
-  return JSON.stringify(settingsRequest(a)) === JSON.stringify(settingsRequest(b));
-}
-
 // --- The agent's tools, as the reader has them --------------------------------------------------
-
-/**
- * The choices on a tool of the agent. Never "Allowed": settings narrow (I4). "Two approvers"
- * (ADR-0124): each call waits for two people other than the person who started the conversation.
- */
-export const TOOL_CHOICES: readonly SegmentedOption[] = [
-  { value: '', label: 'As the agent says' },
-  { value: 'ASK', label: 'Ask me' },
-  { value: 'ASK_TWO', label: 'Two approvers' },
-  { value: 'OFF', label: 'Off' },
-];
-
-/** The same for a trigger, whose writes ask its team rather than "me". */
-export const TRIGGER_TOOL_CHOICES: readonly SegmentedOption[] = [
-  { value: '', label: 'As the agent says' },
-  { value: 'ASK', label: 'Ask' },
-  { value: 'ASK_TWO', label: 'Two approvers' },
-  { value: 'OFF', label: 'Off' },
-];
 
 /** The tool Tinfirm calls itself after a turn that pushed: it takes one approver (ADR-0124). */
 export const ONE_APPROVER_TOOL = 'open_change_request';
@@ -206,7 +193,7 @@ export const ONE_APPROVER_TOOL = 'open_change_request';
 /** The two choices on a tool of one's own MCP server. */
 export const OWN_TOOL_CHOICES: readonly SegmentedOption[] = [
   { value: 'ALLOW', label: 'Allowed' },
-  { value: 'ASK', label: 'Needs your approval' },
+  { value: 'ASK', label: 'Asks first' },
 ];
 
 export interface SettingsToolRow {
@@ -221,8 +208,6 @@ export interface SettingsToolRow {
   readonly agentTwoApprovers: boolean;
   /** The tool comes with a version the reader has not accepted: not theirs until they do. */
   readonly pending: boolean;
-  /** The choices offered; never "Allowed". */
-  readonly options: readonly SegmentedOption[];
 }
 
 export interface SettingsSystemRow {
@@ -279,7 +264,6 @@ export function settingsSystemRows(
               widened?.was === 'ASK_TWO_APPROVERS' ||
               (agentMode === 'ASK' && tool.mode === 'ASK' && tool.twoApprovers === true),
             pending: systemPending || (widened !== undefined && !widened.was),
-            options: TOOL_CHOICES,
           };
         }),
     };
@@ -295,6 +279,28 @@ export function toolChoice(
   const stored = draft.toolModes.find((t) => t.systemId === systemId && t.tool === tool);
   if (!stored) return '';
   return stored.mode === 'ASK' && stored.twoApprovers ? 'ASK_TWO' : stored.mode;
+}
+
+/**
+ * The choices on a tool of the agent, each by what the tool then does. The first stores nothing: it
+ * goes as the agent says, also once the agent changes. The others only narrow that (I4), so
+ * "Allowed" is never offered where the agent asks. "Two approvers" (ADR-0124): each call waits for
+ * two people other than the person who started the conversation; not for the one tool Tinfirm calls
+ * itself. A stored choice that narrows nothing now is still shown.
+ */
+export function toolChoices(row: SettingsToolRow, chosen: SettingsToolChoice): SegmentedOption[] {
+  const two = row.agentMode === 'ASK' && row.agentTwoApprovers;
+  const asks = row.agentMode === 'ASK';
+  const options: SegmentedOption[] = [
+    { value: '', label: two ? 'Two approvers' : asks ? 'Asks first' : 'Allowed' },
+  ];
+  if (!asks || chosen === 'ASK') {
+    options.push({ value: 'ASK', label: asks ? 'Always asks first' : 'Asks first' });
+  }
+  if ((!two && row.name !== ONE_APPROVER_TOOL) || chosen === 'ASK_TWO') {
+    options.push({ value: 'ASK_TWO', label: two ? 'Always two approvers' : 'Two approvers' });
+  }
+  return [...options, { value: 'OFF', label: 'Off' }];
 }
 
 /** The draft with a tool's choice set; "As the agent says" stores nothing. */
@@ -382,82 +388,6 @@ export function systemSummary(
       ? [`${counts.pending} with version ${pendingVersion ?? 'not accepted yet'}`]
       : []),
   ].join(' · ');
-}
-
-// --- What changed --------------------------------------------------------------------------------
-
-function sameSet(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
-}
-
-/**
- * What a draft changes against the saved settings, by the names of the settings ("Model", "GitHub
- * off", "2 GitHub tools", "write-jira-ticket off"), for the unsaved-changes bar; empty when it
- * would save the same.
- */
-export function settingsChanges(
-  saved: SettingsDraft,
-  draft: SettingsDraft,
-  agent: Pick<Agent, 'systems'> & Partial<Pick<Agent, 'skills'>>,
-): string[] {
-  const a = settingsRequest(saved);
-  const b = settingsRequest(draft);
-  const changes: string[] = [];
-  if (a.runtime !== b.runtime) changes.push('Runtime');
-  if (
-    a.modelAccess !== b.modelAccess ||
-    JSON.stringify(a.subscription) !== JSON.stringify(b.subscription)
-  ) {
-    changes.push('Who pays');
-  }
-  if (a.model !== b.model) changes.push('Model');
-  if (a.effort !== b.effort) changes.push('Effort');
-  if (a.instructions !== b.instructions) changes.push('Added instructions');
-  if (a.memory !== b.memory) changes.push('Memory');
-  if (a.autoRetry !== b.autoRetry) changes.push('Automatic retries');
-  if (!sameSet(a.defaultRepositoryIds ?? [], b.defaultRepositoryIds ?? [])) {
-    changes.push('Default repositories');
-  }
-  const projects = (r: AgentSettingsRequest) =>
-    (r.defaultProjects ?? []).map((p) => `${p.systemId} ${p.key}`);
-  if (!sameSet(projects(a), projects(b))) changes.push('Default projects');
-
-  const nameOf = (systemId: string) =>
-    agent.systems.find((s) => s.systemId === systemId)?.name ?? 'A system';
-  const offA = a.systemsOff ?? [];
-  const offB = b.systemsOff ?? [];
-  for (const id of offB.filter((id) => !offA.includes(id))) changes.push(`${nameOf(id)} off`);
-  for (const id of offA.filter((id) => !offB.includes(id))) changes.push(`${nameOf(id)} on`);
-
-  const modeOf = (r: AgentSettingsRequest, systemId: string, tool: string) =>
-    r.toolModes
-      ?.filter((t) => t.systemId === systemId && t.tool === tool)
-      .map((t) => t.mode + (t.twoApprovers ? '_TWO' : ''))[0] ?? '';
-  const touched = new Map<string, Set<string>>();
-  for (const t of [...(a.toolModes ?? []), ...(b.toolModes ?? [])]) {
-    if (modeOf(a, t.systemId, t.tool) === modeOf(b, t.systemId, t.tool)) continue;
-    touched.set(t.systemId, (touched.get(t.systemId) ?? new Set()).add(t.tool));
-  }
-  for (const [systemId, tools] of touched) {
-    const n = tools.size;
-    changes.push(`${n} ${nameOf(systemId)} ${n === 1 ? 'tool' : 'tools'}`);
-  }
-
-  if (JSON.stringify(a.ownServers) !== JSON.stringify(b.ownServers)) {
-    changes.push('Your own MCP servers');
-  }
-
-  const skillName = (skillId: string) =>
-    agent.skills?.find((s) => s.skillId === skillId)?.name ?? 'A skill';
-  const skillsA = a.skillsOff ?? [];
-  const skillsB = b.skillsOff ?? [];
-  for (const id of skillsB.filter((id) => !skillsA.includes(id))) {
-    changes.push(`${skillName(id)} off`);
-  }
-  for (const id of skillsA.filter((id) => !skillsB.includes(id))) {
-    changes.push(`${skillName(id)} on`);
-  }
-  return changes;
 }
 
 // --- One's own MCP servers ------------------------------------------------------------------------

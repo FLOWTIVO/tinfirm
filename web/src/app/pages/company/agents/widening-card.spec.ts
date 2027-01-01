@@ -3,6 +3,7 @@ import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { AgentSettings } from '../../../api/generated/models';
 import { anAgent, anAgentSettings, aWidening, IDS } from '../../../testing/fixtures';
 import { problem, provideTestHttp, settle } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { skillsSection, WideningCard, wideningSections } from './widening-card';
 
 describe('wideningSections', () => {
@@ -100,7 +101,15 @@ describe('WideningCard', () => {
       'Business analyst has a new version to accept',
     );
     expect(card.textContent).toContain('may do more than version 4');
-    expect(el.querySelector('[data-section=hosts] dd')?.classList).toContain('font-mono');
+    expect(el.querySelector('[data-section=hosts] li .font-mono')?.textContent).toBe('pypi.org');
+    expect(
+      [...el.querySelectorAll('[data-section=tools] li')].map((li) =>
+        [...li.querySelectorAll('span span, [data-mode]')].map((n) => n.textContent?.trim()),
+      ),
+    ).toEqual([
+      ['Comment on an issue', 'Jira · new', 'Allowed'],
+      ['Open a pull request', 'GitHub · it needed your approval', 'Allowed'],
+    ]);
 
     const button = el.querySelector<HTMLButtonElement>('[data-testid=accept-version]')!;
     expect(button.textContent?.trim()).toBe('Accept version 6');
@@ -132,11 +141,11 @@ describe('WideningCard', () => {
     );
     await fixture.whenStable();
     const section = el.querySelector('[data-section=instructions]')!;
-    expect(section.querySelector('dt')?.textContent?.trim()).toBe('Instructions');
+    expect(section.querySelector('h3')?.textContent?.trim()).toBe('Instructions');
     const rows = Array.from(section.querySelectorAll('tr')).map((r) => r.getAttribute('data-type'));
     expect(rows).toEqual(['del', 'add']);
-    expect(el.querySelector('[data-section=skills] dd')?.textContent?.trim()).toBe(
-      'release-notes: version 2, was version 1',
+    expect(words(el.querySelector('[data-section=skills] li'))).toBe(
+      'release-notes Version 2, was version 1',
     );
     expect(el.textContent).toContain('changes what it is told');
     expect(el.textContent).not.toContain('may do more');

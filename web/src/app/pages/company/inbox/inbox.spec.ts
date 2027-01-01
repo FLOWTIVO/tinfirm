@@ -278,7 +278,7 @@ describe('Inbox (plan §5)', () => {
       SEAT_FALLBACK: null,
       LICENCE: null,
       SCIM_LAST_OWNER: null,
-      ACCESS_REVIEW: `/c/c1/agents/${IDS.agent}#access-review`,
+      ACCESS_REVIEW: `/c/c1/agents/${IDS.agent}/access`,
       NOTIFICATION: null,
       TOOLS_CHANGED: '/c/c1/systems/sys-notes?tab=tools',
     });
