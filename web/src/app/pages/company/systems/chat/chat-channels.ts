@@ -99,7 +99,7 @@ interface Group {
               [attr.data-channel]="channel.channelId"
               [attr.data-available]="channel.available && !channel.archived"
             >
-              @if (channel.triggers.length === 1) {
+              @if (channel.triggers.length === 1 && !state.note) {
                 @let only = channel.triggers[0];
                 <a
                   app-row
@@ -122,6 +122,9 @@ interface Group {
                     [off]="group.id === 'closed'"
                   />
                   <span rowNote class="whitespace-normal!">
+                    @if (state.note && channel.triggers.length) {
+                      <span data-testid="channel-note">{{ state.note }}</span>, though set on
+                    }
                     @for (trigger of channel.triggers; track trigger.triggerId) {
                       <a
                         class="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
@@ -188,8 +191,8 @@ export class ChatChannels {
   );
 
   protected readonly groups = computed<readonly Group[]>(() => {
-    const closed = (c: ChatChannel) => !!channelState(c).note && !c.triggers.length;
-    const answered = (c: ChatChannel) => c.triggers.length > 0 || (c.hasDefault && !closed(c));
+    const closed = (c: ChatChannel) => !!channelState(c).note;
+    const answered = (c: ChatChannel) => !closed(c) && (c.triggers.length > 0 || c.hasDefault);
     const items = this.items();
     const groups: Group[] = [
       { id: 'answered', heading: 'A trigger answers here', channels: items.filter(answered) },

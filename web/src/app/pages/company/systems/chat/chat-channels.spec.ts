@@ -101,6 +101,20 @@ describe('ChatChannels', () => {
     expect(words(el())).toContain('(default)');
   });
 
+  it('puts a closed channel last, whatever trigger is set on it', async () => {
+    await create(aSlackSystem(), [
+      aChatChannel({ archived: true, available: false }),
+      aChatChannel({ channelId: 'C05', kind: 'SHARED', available: false, triggers: [] }),
+    ]);
+    expect(by('channels-answered')).toBeNull();
+    const closed = [...by('channels-closed')!.querySelectorAll('[data-testid=channel]')];
+    expect(words(closed[0])).toContain(
+      'Archived: no trigger answers here, though set on Support desk (default)',
+    );
+    expect(closed[0].querySelector('a')?.getAttribute('href')).toBe('/c/c1/triggers/t-support');
+    expect(words(closed[1])).toContain('Shared with another organisation: no trigger answers here');
+  });
+
   it('says a default trigger the reader does not see exists', async () => {
     await create(aSlackSystem(), [aChatChannel({ triggers: [] })]);
     expect(words(by('channels-answered'))).toContain('Has a default trigger you do not see');
