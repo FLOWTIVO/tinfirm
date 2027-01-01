@@ -46,7 +46,7 @@ clap = { version = "4.6", features = ["derive", "env"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
 dirs = "7.0"
-rpassword = "7.4"
+rpassword = "8.0"
 aho-corasick = "1.1"
 base64 = "0.23"
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
