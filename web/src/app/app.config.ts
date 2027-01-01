@@ -15,6 +15,7 @@ import {
 import {
   PreloadAllModules,
   provideRouter,
+  RouteReuseStrategy,
   TitleStrategy,
   withComponentInputBinding,
   withInMemoryScrolling,
@@ -28,6 +29,7 @@ import { routes } from './app.routes';
 import { authInterceptor } from './core/auth.interceptor';
 import { ReportingErrorHandler } from './core/error-reports';
 import { InstallApp } from './core/install-app';
+import { PagesPerCompany } from './core/pages-per-company';
 import { reloadOnStaleChunk } from './core/stale-chunk';
 import { AppTitleStrategy } from './core/title-strategy';
 
@@ -48,6 +50,7 @@ export const appConfig: ApplicationConfig = {
       // A tab still running the build before a deploy loads the page fresh instead of failing silently.
       withNavigationErrorHandler(reloadOnStaleChunk),
     ),
+    { provide: RouteReuseStrategy, useClass: PagesPerCompany },
     provideHttpClient(
       withFetch(),
       // The server's Spring Security CSRF setup uses Angular's defaults (CONVENTIONS §5);

@@ -97,6 +97,8 @@ The first release with new features since 1.0.0. An agent can now earn trust bef
 **Web app**
 
 - Starting a conversation waits for the agent's settings before repositories can be picked. A trigger whose save got no answer is read again before the next save.
+- Going to another company starts the page anew. Before, the inbox of the second company still listed what a person had just settled or dismissed in the first.
+- A screen reader reads the line under a token field, which says where the token comes from.
 
 **Deployment**
 
