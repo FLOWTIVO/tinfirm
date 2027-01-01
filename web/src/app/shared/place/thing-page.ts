@@ -8,7 +8,7 @@ import {
   model,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { type Params, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideArrowLeft, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -64,7 +64,8 @@ export class ThingFoot {}
         data-testid="page-back"
         [attr.aria-label]="beside() ? 'Close' : 'Back to ' + backLabel()"
         [title]="beside() ? 'Close' : backLabel()"
-        [queryParamsHandling]="keepQuery() ? 'preserve' : null"
+        [queryParams]="keepQuery() ? backQuery() : null"
+        [queryParamsHandling]="keepQuery() ? 'merge' : null"
         [routerLink]="back()"
       >
         <ng-icon aria-hidden="true" [name]="beside() ? 'lucideX' : 'lucideArrowLeft'" />
@@ -170,8 +171,10 @@ export class ThingPage {
   readonly back = input.required<readonly unknown[]>();
   /** Where it leads, in words: "Back to systems". */
   readonly backLabel = input.required<string>();
-  /** The way back keeps the query: the list's filters. */
+  /** The way back keeps the query, such as the list's filters, but for `backQuery`. */
   readonly keepQuery = input(true);
+  /** What the way back changes of the query it keeps: what belongs to this page alone goes. */
+  readonly backQuery = input<Params>({ tab: null });
   /** The list stands beside it. */
   readonly beside = input(false);
   readonly tabs = input<readonly ThingTab[]>([]);

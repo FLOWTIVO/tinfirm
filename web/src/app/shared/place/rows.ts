@@ -53,10 +53,11 @@ export class RowGroup {
 }
 
 /**
- * A row of a list (ADR-0146), a link or a button: what leads it (`rowLead`: an `app-tile`), a muted
- * line of who or what kind (`rowOver`) with the time at its end, its name, and one line of state and
- * what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
- * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns.
+ * A row of a list (ADR-0146), a link or a button, or a `div` that opens nothing: what leads it
+ * (`rowLead`: an `app-tile`), a muted line of who or what kind (`rowOver`) with the time at its end,
+ * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
+ * moves under the name, and state and time have columns; before the time stands `rowMeta` (whose it
+ * is), which shows only there.
  *
  * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
  *
@@ -64,12 +65,12 @@ export class RowGroup {
  */
 @Component({
   // eslint-disable-next-line @angular-eslint/component-selector
-  selector: 'a[app-row], button[app-row]',
+  selector: 'a[app-row], button[app-row], div[app-row]',
   imports: [Time],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class:
-      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:items-center @2xl:px-4.5',
+      '[&:is(a,button)]:hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @max-2xl:has-[>[data-over]:empty]:[grid-template-areas:"lead_title_time"_"lead_note_note"] @2xl:items-center @2xl:px-4.5',
     '[class]': 'stacked() ? STACKED : COLUMNS',
     '[class.bg-accent!]': 'selected()',
     '[attr.aria-current]': "selected() ? 'page' : null",
@@ -78,15 +79,20 @@ export class RowGroup {
     <span class="self-center [grid-area:lead] empty:hidden"><ng-content select="[rowLead]" /></span>
     <span
       class="text-muted-foreground truncate pb-0.5 text-[0.8125rem] leading-[1.125rem] [grid-area:over] empty:hidden @2xl:pt-0.5 @2xl:pb-0"
+      data-over
       ><ng-content select="[rowOver]"
     /></span>
     <span
       class="text-muted-foreground flex items-center justify-end gap-1.5 text-end text-xs leading-[1.125rem] whitespace-nowrap [grid-area:time] empty:hidden @2xl:text-[0.8125rem]"
     >
+      <span
+        class="hidden min-w-0 truncate empty:hidden! @2xl:inline"
+        [class]="time() ? 'flex-1 text-start' : ''"
+        ><ng-content select="[rowMeta]"
+      /></span>
       @if (time(); as at) {
         <app-time mode="short" [value]="at" />
       }
-      <span class="hidden empty:hidden! @2xl:inline"><ng-content select="[rowMeta]" /></span>
     </span>
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"

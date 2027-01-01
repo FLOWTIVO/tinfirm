@@ -7,9 +7,10 @@ import { EDITOR_MODE_STORAGE_KEY, MarkdownEditor } from './markdown-editor';
 @Component({
   imports: [FormField, MarkdownEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  template: `<app-markdown-editor inputId="brief" [formField]="briefForm.body" />`,
+  template: `<app-markdown-editor inputId="brief" [fill]="fill()" [formField]="briefForm.body" />`,
 })
 class Host {
+  readonly fill = signal(false);
   readonly model = signal({ body: '' });
   readonly briefForm = form(this.model);
 }
@@ -92,5 +93,15 @@ describe('MarkdownEditor', () => {
     await settle();
     await fixture.whenStable();
     expect(rich()?.textContent).toBe('');
+  });
+
+  it('takes the height of its column instead of a number of lines', async () => {
+    await create('Return 200.', 'markdown');
+    const host = rich()?.parentElement ?? el.querySelector<HTMLElement>('.markdown-editor')!;
+    expect(host.style.minHeight).not.toBe('');
+    fixture.componentInstance.fill.set(true);
+    await settle();
+    expect(host.style.minHeight).toBe('');
+    expect(host.style.maxHeight).toBe('');
   });
 });
