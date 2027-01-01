@@ -189,7 +189,7 @@ function browserZone(): string {
               {{ r ? usd(r.totals.costUsd) : '…' }}
             </p>
             <p class="text-muted-foreground mt-0.5 text-[0.8125rem] leading-[1.125rem]">
-              {{ r ? usagePhrase(r.totals) : 'Adding up' }}
+              {{ r ? usagePhrase(r.totals) : report.error() ? 'Not read' : 'Adding up' }}
             </p>
           </div>
           @if (wide()) {
@@ -506,7 +506,11 @@ export class SpendView {
 
   /** The sheet of the days and filters is open. */
   readonly filtering = signal(false);
-  protected readonly scope = signal<SpendScope>(wholeMonth());
+  /** Of another company again the whole month: its people and agents are others. */
+  protected readonly scope = linkedSignal<string | undefined, SpendScope>({
+    source: () => this.current.id(),
+    computation: () => wholeMonth(),
+  });
   protected readonly firstOptions = computed(() => (this.mine() ? FIRST : [PERSON, ...FIRST]));
   protected readonly first = linkedSignal<SpendDimension>(() => (this.mine() ? 'agent' : 'payer'));
   protected readonly then = computed(() => {
@@ -660,10 +664,18 @@ export class SpendView {
     () => [this.first()],
     () => this.bucket(),
   );
-  /** The report shown: the last one while the next is read. */
-  protected readonly loaded = linkedSignal<SpendReport | null, SpendReport | null>({
-    source: () => (this.report.hasValue() ? (this.report.value() ?? null) : null),
-    computation: (now, before) => now ?? before?.value ?? null,
+  /** The report shown: this company's last one while the next is read, none when that failed. */
+  protected readonly loaded = linkedSignal<
+    { companyId: string | undefined; report: SpendReport | null; failed: boolean },
+    SpendReport | null
+  >({
+    source: () => ({
+      companyId: this.current.id(),
+      report: this.report.hasValue() ? (this.report.value() ?? null) : null,
+      failed: !!this.report.error(),
+    }),
+    computation: ({ companyId, report, failed }, before) =>
+      report ?? (!failed && before?.source.companyId === companyId ? before!.value : null),
   });
   /**
    * The rows of the second grouping, in a report of their own: the first's turns are no sum of them,
