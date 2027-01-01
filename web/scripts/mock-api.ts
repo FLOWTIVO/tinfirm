@@ -43,6 +43,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { triggerAnswers } from './mock-triggers';
 
 /**
  * The API the screenshots run against: the fixtures of the component specs, answered by
@@ -76,7 +77,8 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     aMember({ userId: IDS.daveUser, displayName: 'Dave Malý', email: 'dave@acme.test' }),
   ];
 
-  const answers: [RegExp, () => unknown][] = [
+  const answers: [RegExp, (path: string) => unknown][] = [
+    ...triggerAnswers(company),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],
     [/^\/api\/me\/tokens$/, () => []],
@@ -125,6 +127,16 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
         ],
       }),
     ],
+    [
+      new RegExp(`^${company}/assistant$`),
+      () => ({
+        enabled: true,
+        state: 'READY',
+        agentId: 'agent-assistant',
+        dailyCapUsd: 2,
+        spentTodayUsd: 0,
+      }),
+    ],
     [new RegExp(`^${company}/system-settings$`), () => ({ personalMcpServers: true })],
     // The limits on chats and webhooks, the instance's defaults.
     [
@@ -157,7 +169,13 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     [new RegExp(`^${company}/model-settings$`), () => aModelSettings()],
     [
       new RegExp(`^${company}/model-settings/models$`),
-      () => ({ models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'gpt-5.4'] }),
+      () => ({
+        models: ['claude-sonnet-4-5', 'claude-haiku-4-5', 'gpt-5.4'],
+        decisionModels: [],
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: [],
+      }),
     ],
     // The company's own key (ADR-0065), with its own budget, and the model that tidies memories.
     [
@@ -318,7 +336,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     const url = new URL(route.request().url());
     const answer = answers.find(([pattern]) => pattern.test(url.pathname));
     if (answer) {
-      await route.fulfill({ json: answer[1]() });
+      await route.fulfill({ json: answer[1](url.pathname) });
       return;
     }
     unknown.push(`${route.request().method()} ${url.pathname}`);

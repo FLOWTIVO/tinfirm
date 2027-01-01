@@ -135,29 +135,34 @@ export const companyRoutes: Routes = [
     loadComponent: () => import('./pages/company/skills/skill-page').then((m) => m.SkillPage),
   },
   {
-    path: 'triggers',
-    title: 'Triggers',
-    loadComponent: () => import('./pages/company/triggers/triggers').then((m) => m.Triggers),
-  },
-  {
     path: 'triggers/new',
     title: 'New trigger',
     canActivate: [companyWorkerGuard],
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () =>
       import('./pages/company/triggers/trigger-editor').then((m) => m.TriggerEditor),
-  },
-  {
-    path: 'triggers/:triggerId',
-    title: 'Trigger',
-    loadComponent: () => import('./pages/company/triggers/trigger-page').then((m) => m.TriggerPage),
   },
   {
     path: 'triggers/:triggerId/edit',
     title: 'Edit trigger',
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () =>
       import('./pages/company/triggers/trigger-editor').then((m) => m.TriggerEditor),
+  },
+  {
+    path: 'triggers',
+    title: 'Triggers',
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/triggers/triggers').then((m) => m.Triggers),
+    children: [
+      {
+        path: ':triggerId',
+        title: 'Trigger',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/triggers/trigger-page').then((m) => m.TriggerPage),
+      },
+    ],
   },
   {
     path: 'accounts',

@@ -1,252 +1,289 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideCalendarClock,
-  lucideClock,
-  lucideMessageSquare,
-  lucidePause,
-  lucidePlus,
-  lucideRss,
-  lucideWebhook,
-  lucideZap,
-} from '@ng-icons/lucide';
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  input,
+  resource,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
+import { NgIcon, provideIcons } from '@ng-icons/core';
+import { lucidePlus, lucideSparkles, lucideZap } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { Api } from '../../../api/generated/api';
 import { listTriggers } from '../../../api/generated/functions';
-import type { TriggerStatus, TriggerSummary } from '../../../api/generated/models';
+import type { TriggerSummary } from '../../../api/generated/models';
+import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
-import { pagedResource } from '../../../core/paged-resource';
+import { InboxCounts } from '../../../core/inbox-counts';
+import { listAndPage } from '../../../core/list-and-page';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { isViewer, mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { LoadMore } from '../../../shared/load-more';
-import { PageHeader } from '../../../shared/page-header';
-import { ViewerNotice } from '../../../shared/viewer-notice';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { FIND } from '../../../shared/place/find';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
-import { Time } from '../../../shared/time';
-import { TriggerStateChips } from './trigger-state-chips';
-import { EVENT_SHORT, OUTCOME_LABELS, sourceText } from './trigger-labels';
+import { ViewerNotice } from '../../../shared/viewer-notice';
+import { matchesSearch } from '../../../shared/words';
+import { sourceText } from './trigger-labels';
+import { TriggerRow } from './trigger-row';
+import { triggerAsks } from './trigger-state';
 
-const PAGE_SIZE = 100;
+type Shown = 'NEEDS_YOU' | 'ACTIVE' | 'PAUSED';
 
-const SHOWN: readonly SegmentedOption[] = [
-  { value: '', label: 'All' },
-  { value: 'ACTIVE', label: 'Active' },
-  { value: 'PAUSED', label: 'Paused' },
-];
+/** The triggers under one heading. */
+interface Group {
+  readonly heading: string;
+  readonly triggers: readonly TriggerSummary[];
+}
 
 /**
- * The triggers (plan §3, §7's W5 row; the package 4 contract, §6): those the reader authored or
- * whose team they are in, and for OWNER and ADMIN every trigger, each with its sentence, why it is
- * paused or waits (`AUTHOR_LEFT`, `SYSTEM_PAUSED`, `COMPANY_STOPPED`, …), its author, team and
- * payer, and its last firing. Anyone who may use an agent creates one.
+ * The triggers (plan §3, §7's W5 row; the package 4 contract, §6; ADR-0146): those the reader
+ * authored or whose team they are in, and for OWNER and ADMIN every trigger. What the reader's
+ * inbox asks about one of them comes first, then the active and the paused ones, each row with what
+ * starts it, its agent, how it stands and when it fired last. Anyone who may use an agent creates
+ * one. The page is the parent of the trigger's page, which opens beside it from 90rem.
  */
 @Component({
   selector: 'app-triggers',
   imports: [
     RouterLink,
+    RouterOutlet,
     NgIcon,
     HlmButton,
     HlmEmptyImports,
     ErrorState,
+    ListAndPageFrame,
     ListSkeleton,
-    LoadMore,
-    PageHeader,
-    ViewerNotice,
+    PlacePage,
     Segmented,
-    Time,
-    TriggerStateChips,
+    TriggerRow,
+    ViewerNotice,
+    ...FIND,
+    ...ROWS,
   ],
-  providers: [
-    provideIcons({
-      lucideCalendarClock,
-      lucideClock,
-      lucideMessageSquare,
-      lucidePause,
-      lucidePlus,
-      lucideRss,
-      lucideWebhook,
-      lucideZap,
-    }),
-  ],
+  providers: [provideIcons({ lucidePlus, lucideSparkles, lucideZap })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
-    <div class="flex flex-col gap-5">
-      <app-page-header
-        title="Triggers"
-        description="Standing rules: when something happens on a system, or on a schedule, an agent does an instruction with the accounts and the budget its author chose."
-      >
+    @let companyId = current.id() ?? '';
+    @let beside = at.beside() && !!at.openId();
+    @let small = phone() || beside;
+    <app-list-and-page [at]="at">
+      <app-place-page list id="triggers" [beside]="beside">
+        @if (all().length > 0) {
+          <app-find-button pageActions label="Find a trigger" [(open)]="finding" [(q)]="query" />
+        }
         @if (member()) {
-          <a hlmBtn data-testid="new-trigger" [routerLink]="['/c', companyId, 'triggers', 'new']">
+          <a
+            hlmBtn
+            pageActions
+            data-testid="new-trigger"
+            [variant]="small ? 'ghost' : 'default'"
+            [size]="small ? 'icon' : 'default'"
+            [class]="small ? 'text-primary text-xl' : ''"
+            [attr.aria-label]="small ? 'New trigger' : null"
+            [routerLink]="['/c', companyId, 'triggers', 'new']"
+          >
             <ng-icon name="lucidePlus" aria-hidden="true" />
-            New trigger
+            @if (!small) {
+              New trigger
+            }
           </a>
         }
-      </app-page-header>
-
-      @if (viewer()) {
-        <app-viewer-notice place="triggers" />
-      }
-
-      <app-segmented
-        class="sm:self-start"
-        inputId="triggers-shown"
-        label="Which triggers"
-        [options]="shownOptions"
-        [value]="statusFilter() ?? ''"
-        (valueChange)="setShown($event)"
-      />
-
-      @if (triggers.firstLoad()) {
-        <app-list-skeleton [rows]="3" />
-      } @else if (triggers.failed()) {
-        <app-error-state
-          [error]="triggers.error()"
-          heading="Couldn't load triggers"
-          (retry)="triggers.retry()"
-        />
-      } @else if (triggers.empty()) {
-        <div hlmEmpty class="border border-dashed" data-testid="triggers-empty">
-          <div hlmEmptyHeader>
-            <div hlmEmptyMedia variant="icon"><ng-icon name="lucideZap" aria-hidden="true" /></div>
-            <div hlmEmptyTitle>
-              {{ statusFilter() === 'PAUSED' ? 'No paused triggers' : 'No triggers yet' }}
-            </div>
-            <p hlmEmptyDescription>
-              A trigger starts an agent when an issue is assigned, a comment mentions it, or a
-              schedule is due. You see the triggers you made and those of your teams.
-            </p>
-          </div>
-          @if (member() && statusFilter() !== 'PAUSED') {
-            <div hlmEmptyContent>
-              <a
-                hlmBtn
-                variant="outline"
-                size="sm"
-                [routerLink]="['/c', companyId, 'triggers', 'new']"
-              >
-                <ng-icon name="lucidePlus" aria-hidden="true" />
-                Create a trigger
-              </a>
-            </div>
-          }
-        </div>
-      } @else {
-        <ul class="bg-card flex flex-col divide-y rounded-xl border" aria-label="Triggers">
-          @for (t of triggers.items(); track t.id) {
-            <li
-              class="flex min-w-0 flex-col gap-2 px-4 py-3.5"
-              [attr.data-testid]="'trigger-' + t.id"
-            >
-              <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <ng-icon
-                  class="text-muted-foreground shrink-0"
-                  size="16"
-                  aria-hidden="true"
-                  [name]="
-                    t.source === 'SCHEDULE'
-                      ? 'lucideCalendarClock'
-                      : t.source === 'CHANNEL'
-                        ? 'lucideMessageSquare'
-                        : t.source === 'WEBHOOK'
-                          ? 'lucideWebhook'
-                          : t.source === 'FEED'
-                            ? 'lucideRss'
-                            : 'lucideZap'
-                  "
-                />
-                <a
-                  class="focus-visible:ring-ring/50 min-w-0 rounded-sm font-semibold break-words underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                  data-testid="trigger-link"
-                  [routerLink]="['/c', companyId, 'triggers', t.id]"
-                  >{{ t.name }}</a
-                >
-                <app-trigger-state-chips
-                  [status]="t.status"
-                  [pausedReason]="t.pausedReason ?? null"
-                  [waitingReason]="t.waitingReason ?? null"
-                  [shadow]="t.shadow ?? false"
-                />
-              </div>
-              <p class="text-sm text-pretty" data-testid="trigger-sentence">{{ t.sentence }}</p>
-              <p class="text-muted-foreground text-xs break-words" data-testid="trigger-meta">
-                {{ sourceText(t.source, t.systemName) }}
-                · {{ t.agentName ?? 'an agent' }} · by {{ t.authorName ?? 'a former member' }}
-                @if (t.teamName) {
-                  · team {{ t.teamName }}
-                } @else {
-                  · no team
-                }
-                @if (t.payerName) {
-                  · paid by {{ t.payerName }}
-                }
-              </p>
-              @if (t.lastFiring; as f) {
-                <p
-                  class="text-muted-foreground flex flex-wrap items-center gap-1 text-xs"
-                  data-testid="trigger-last-firing"
-                >
-                  <ng-icon name="lucideClock" size="12" aria-hidden="true" />
-                  Last fired <app-time [value]="f.createdAt" />:
-                  {{ outcomeLabels[f.outcome] }}
-                  @if (f.subjectKey) {
-                    on <span class="font-mono">{{ f.subjectKey }}</span> ({{ eventShort[f.event] }})
-                  }
-                </p>
-              }
-            </li>
-          }
-        </ul>
-
-        @if (triggers.moreFailed()) {
-          <app-error-state
-            [error]="triggers.error()"
-            heading="Couldn't load more"
-            (retry)="triggers.retry()"
-          />
-        } @else if (triggers.hasMore()) {
-          <div class="flex justify-center">
-            <app-load-more [list]="triggers" />
-          </div>
+        @if (all().length > 0) {
+          <ng-container pageBar>
+            <app-segmented
+              scroll
+              inputId="triggers-shown"
+              label="Which triggers"
+              [options]="shownOptions()"
+              [value]="shown() ?? ''"
+              (valueChange)="setShown($event)"
+            />
+            <app-find label="Find a trigger" [open]="finding()" [(q)]="query" />
+          </ng-container>
         }
-      }
-    </div>
+
+        @if (viewer()) {
+          <app-viewer-notice class="block max-md:p-4" place="triggers" />
+        }
+        @if (triggers.isLoading() && !triggers.hasValue()) {
+          <app-list-skeleton class="max-md:p-4" [rows]="5" />
+        } @else if (triggers.error(); as error) {
+          <app-error-state
+            class="block max-md:p-4"
+            heading="Couldn't load triggers"
+            [error]="error"
+            (retry)="triggers.reload()"
+          />
+        } @else if (all().length === 0) {
+          <div hlmEmpty data-testid="triggers-empty">
+            <div hlmEmptyHeader>
+              <div hlmEmptyMedia variant="icon">
+                <ng-icon name="lucideZap" aria-hidden="true" />
+              </div>
+              <div hlmEmptyTitle>Nothing starts by itself yet</div>
+              <p hlmEmptyDescription>
+                A trigger starts an agent when an issue changes, someone writes in a channel, or at
+                a time you choose. You see the triggers you made and those of your teams.
+              </p>
+            </div>
+            @if (member()) {
+              <div hlmEmptyContent>
+                <a hlmBtn [routerLink]="['/c', companyId, 'triggers', 'new']">
+                  <ng-icon name="lucideSparkles" aria-hidden="true" />
+                  Describe it to the Setup assistant
+                </a>
+                <a hlmBtn variant="outline" [routerLink]="['/c', companyId, 'triggers', 'new']"
+                  >Set it up yourself</a
+                >
+              </div>
+            }
+          </div>
+        } @else if (groups().length === 0) {
+          <p
+            class="text-muted-foreground px-4 py-10 text-center text-sm"
+            data-testid="triggers-none"
+          >
+            {{ query().trim() ? 'No trigger matches your search.' : noneText() }}
+          </p>
+        } @else {
+          <app-sheet>
+            @for (group of groups(); track group.heading) {
+              <app-row-group [heading]="group.heading" [count]="group.triggers.length">
+                @for (t of group.triggers; track t.id) {
+                  <li [attr.data-testid]="'trigger-' + t.id">
+                    <app-trigger-row
+                      keepQuery
+                      [companyId]="companyId"
+                      [trigger]="t"
+                      [ask]="asks().get(t.id) ?? null"
+                      [selected]="at.openId() === t.id"
+                    />
+                  </li>
+                }
+              </app-row-group>
+            }
+          </app-sheet>
+        }
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
   `,
 })
 export class Triggers {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly inbox = inject(InboxCounts);
   protected readonly current = inject(CurrentCompany);
+  protected readonly at = listAndPage('triggerId');
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
 
-  /** `?status=ACTIVE|PAUSED` filters the list. */
+  /** `?status=NEEDS_YOU|ACTIVE|PAUSED` narrows the list. */
   readonly status = input<string | undefined>(undefined);
 
-  protected readonly shownOptions = SHOWN;
-  protected readonly outcomeLabels = OUTCOME_LABELS;
-  protected readonly eventShort = EVENT_SHORT;
-  protected readonly sourceText = sourceText;
-  protected readonly statusFilter = computed<TriggerStatus | undefined>(() => {
+  protected readonly query = signal('');
+  /** On a phone the search opens under the filters. */
+  protected readonly finding = signal(false);
+  protected readonly shown = computed<Shown | undefined>(() => {
     const s = this.status();
-    return s === 'ACTIVE' || s === 'PAUSED' ? s : undefined;
+    return s === 'NEEDS_YOU' || s === 'ACTIVE' || s === 'PAUSED' ? s : undefined;
   });
   /** A member who may work: a Viewer starts and edits nothing (ADR-0077). */
   protected readonly member = computed(() => mayWork(this.current.access()));
   protected readonly viewer = computed(() => isViewer(this.current.access()));
 
-  protected readonly triggers = pagedResource<
-    TriggerSummary,
-    { companyId: string; status: TriggerStatus | undefined }
-  >({
-    params: () => {
-      const companyId = this.current.id();
-      return companyId ? { companyId, status: this.statusFilter() } : undefined;
-    },
-    load: ({ companyId, status }, cursor) =>
-      this.api.invoke(listTriggers, { companyId, status, limit: PAGE_SIZE, cursor }),
+  protected readonly triggers = resource({
+    params: () => (this.at.seen() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) =>
+      loadAll((cursor) => this.api.invoke(listTriggers, { companyId, limit: 100, cursor })),
   });
+  protected readonly all = computed<readonly TriggerSummary[]>(() =>
+    this.triggers.hasValue() ? this.triggers.value() : [],
+  );
+  protected readonly asks = computed(() => triggerAsks(this.inbox.items()));
+
+  protected readonly shownOptions = computed<readonly SegmentedOption[]>(() => {
+    const all = this.all();
+    const needs = all.filter((t) => this.asks().has(t.id)).length;
+    const paused = all.filter((t) => t.status === 'PAUSED').length;
+    const option = (value: Shown | '', label: string, n: number): SegmentedOption => ({
+      value,
+      label,
+      count: n ? String(n) : undefined,
+    });
+    return [
+      option('', 'All', all.length),
+      option('NEEDS_YOU', 'Needs you', needs),
+      option('ACTIVE', 'Active', all.length - paused),
+      option('PAUSED', 'Paused', paused),
+    ];
+  });
+
+  protected readonly groups = computed<readonly Group[]>(() => {
+    const shown = this.shown();
+    const asks = this.asks();
+    const query = this.query().trim();
+    const matching = this.all().filter(
+      (t) =>
+        (shown === 'NEEDS_YOU' ? asks.has(t.id) : !shown || t.status === shown) &&
+        (!query ||
+          matchesSearch(query, [
+            t.name,
+            t.agentName,
+            t.authorName,
+            t.teamName,
+            sourceText(t.source, t.systemName),
+            t.sentence,
+          ])),
+    );
+    const groups: Group[] = [
+      {
+        heading: 'Needs you',
+        triggers: matching.filter((t) => asks.has(t.id)),
+      },
+      {
+        heading: 'Active',
+        triggers: matching.filter((t) => !asks.has(t.id) && t.status === 'ACTIVE'),
+      },
+      {
+        heading: 'Paused',
+        triggers: matching.filter((t) => !asks.has(t.id) && t.status === 'PAUSED'),
+      },
+    ];
+    return groups.filter((g) => g.triggers.length > 0);
+  });
+
+  protected readonly noneText = computed(() => {
+    switch (this.shown()) {
+      case 'NEEDS_YOU':
+        return 'No trigger needs you now.';
+      case 'PAUSED':
+        return 'No trigger is paused.';
+      default:
+        return 'No trigger is active.';
+    }
+  });
+
+  constructor() {
+    const changes = inject(ListChanges);
+    effect(() => {
+      if (!changes.count('triggers')) return;
+      untracked(() => {
+        this.triggers.reload();
+        this.inbox.refresh();
+      });
+    });
+  }
 
   protected setShown(value: string): void {
     void this.router.navigate([], {

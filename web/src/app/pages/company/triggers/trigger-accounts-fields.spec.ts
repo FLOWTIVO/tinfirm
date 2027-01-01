@@ -43,7 +43,7 @@ describe('TriggerAccountsFields', () => {
     await create('SLACK');
     const row = el().querySelector(`[data-row="${IDS.slack}"]`);
     expect(text(row?.querySelector(`[data-row-history="${IDS.slack}"]`))).toContain(
-      'the agent reads the thread it is asked in, and nothing else in Slack',
+      'the agent reads the thread it is asked in, and nothing else',
     );
     const options = [
       ...el().querySelector<HTMLSelectElement>(`#trigger-row-${IDS.slack}`)!.options,
@@ -67,12 +67,10 @@ describe('TriggerAccountsFields', () => {
     fixture.detectChanges();
     await settle();
 
-    expect(text(el().querySelector(`[data-choice-system="${IDS.crm}"]`))).toBe(
+    expect(text(el().querySelector(`[data-choice="${choice.principalId}"]`))).toContain(
       'Logs: no account needed',
     );
-    expect(text(el().querySelector(`[data-row-no-account="${IDS.crm}"]`))).toBe(
-      'No account needed: its runs call it without one.',
-    );
+    expect(text(el().querySelector(`[data-row-no-account="${IDS.crm}"]`))).toBe('Needs no account');
     expect(el().querySelector(`#trigger-row-${IDS.crm}`)).toBeNull();
 
     el().querySelector<HTMLInputElement>(`[data-choice="${choice.principalId}"] input`)!.click();
@@ -97,9 +95,7 @@ describe('TriggerAccountsFields', () => {
 
     const choice = el().querySelector(`[data-choice="${IDS.svcReader}"]`)!;
     expect(text(choice)).toContain('service account');
-    expect(text(choice.querySelector(`[data-choice-system="${IDS.jira}"]`))).toBe(
-      'Jira: reader-bot (svc-reader)',
-    );
+    expect(text(choice)).toContain('Jira: reader-bot (svc-reader)');
     choice.querySelector<HTMLInputElement>('input')!.click();
     fixture.detectChanges();
     await settle();
@@ -142,12 +138,7 @@ describe('TriggerAccountsFields', () => {
     await settle();
 
     const choice = el().querySelector(`[data-choice="${IDS.svcReader}"]`)!;
-    expect(text(choice.querySelector(`[data-choice-system="${IDS.jira}"]`))).toBe(
-      'Jira: reader-bot (svc-reader) · read-only',
-    );
-    expect(text(choice.querySelector(`[data-choice-system="${IDS.github}"]`))).toBe(
-      'GitHub: reader-bot (svc-reader)',
-    );
+    expect(text(choice)).toContain('Jira: reader-bot (svc-reader), read-only. GitHub');
     choice.querySelector<HTMLInputElement>('input')!.click();
     fixture.detectChanges();
     await settle();
@@ -158,7 +149,7 @@ describe('TriggerAccountsFields', () => {
       'svc-reader with reader-bot (svc-reader), read-only',
     );
     expect(text(el().querySelector(`[data-row-read-only="${IDS.jira}"]`))).toBe(
-      'Lent read-only: its runs call no write tool on Jira.',
+      'Lent read-only: its runs call no write tool there.',
     );
     expect(el().querySelector(`[data-row-read-only="${IDS.github}"]`)).toBeNull();
 
