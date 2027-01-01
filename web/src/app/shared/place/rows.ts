@@ -59,7 +59,8 @@ export class RowGroup {
  * (`rowLead`: an `app-tile`), a muted line of who or what kind (`rowOver`) with the time at its end,
  * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
  * moves under the name, and state and time have columns; before the time stands `rowMeta` (whose it
- * is), which shows only there.
+ * is), which shows only there; `rowEnd` stands at the end of a narrow row's first line instead. A
+ * short word may follow the name (`rowTag`: a version).
  *
  * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
  *
@@ -72,13 +73,16 @@ export class RowGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class:
-      '[&:is(a,button)]:hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @max-2xl:has-[>[data-over]:empty]:[grid-template-areas:"lead_title_time"_"lead_note_note"] @2xl:items-center @2xl:px-4.5',
+      '[&:is(a,button)]:hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @max-2xl:has-[>[data-over]:empty]:[grid-template-areas:"lead_title_time"_"lead_note_note"] @2xl:items-center @2xl:px-4.5 has-[>[data-lead]:empty]:ps-1 @2xl:has-[>[data-lead]:empty]:ps-1.5',
     '[class]': 'stacked() ? STACKED : COLUMNS',
     '[class.bg-accent!]': 'selected()',
     '[attr.aria-current]': "selected() ? 'page' : null",
   },
   template: `
-    <span class="self-center [grid-area:lead] empty:hidden"><ng-content select="[rowLead]" /></span>
+    <!-- Without one the row starts where its column would end: the gap after it is taken back. -->
+    <span class="self-center [grid-area:lead] empty:hidden" data-lead
+      ><ng-content select="[rowLead]"
+    /></span>
     <span
       class="text-muted-foreground truncate pb-0.5 text-[0.8125rem] leading-[1.125rem] [grid-area:over] empty:hidden @2xl:pt-0.5 @2xl:pb-0"
       data-over
@@ -92,6 +96,7 @@ export class RowGroup {
         [class]="time() ? 'flex-1 text-start' : ''"
         ><ng-content select="[rowMeta]"
       /></span>
+      <span class="empty:hidden @2xl:hidden"><ng-content select="[rowEnd]" /></span>
       @if (time(); as at) {
         <app-time mode="short" [value]="at" />
       }
@@ -99,8 +104,10 @@ export class RowGroup {
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"
       [class.text-muted-foreground]="off()"
-      >{{ heading() }}</span
-    >
+      >{{ heading()
+      }}<span class="text-muted-foreground ms-1.5 text-[0.8125rem] font-normal empty:hidden"
+        ><ng-content select="[rowTag]" /></span
+    ></span>
     <span
       class="text-muted-foreground flex min-w-0 items-center gap-1.5 pt-0.5 text-[0.8125rem] leading-[1.1875rem] [grid-area:note] empty:hidden @2xl:pt-0 [&>*:not(app-state)]:truncate"
       ><ng-content select="[rowNote]"

@@ -1,5 +1,6 @@
 import {
   afterNextRender,
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
@@ -128,18 +129,36 @@ const TOOLBAR: readonly (readonly ToolbarItem[])[] = [
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-w-0', '[attr.data-mode]': 'mode()' },
+  host: {
+    class: 'block min-w-0',
+    '[class]': "fill() ? 'flex! min-h-0 flex-1 flex-col' : ''",
+    '[attr.data-mode]': 'mode()',
+  },
   template: `
     <div
       class="border-input bg-card focus-within:border-ring focus-within:ring-ring/50 flex min-w-0 flex-col rounded-lg border transition-colors focus-within:ring-3"
+      [class]="
+        fill()
+          ? 'min-h-0 flex-1 max-md:rounded-none max-md:border-0 max-md:focus-within:ring-0'
+          : ''
+      "
       [class.opacity-50]="disabled()"
       [class.border-destructive]="invalid() && touched()"
     >
-      <div class="flex flex-wrap items-center gap-1 border-b px-1.5 py-1">
+      <!-- Under the text of a phone's whole screen, on one line that scrolls: near the thumb. -->
+      <div
+        class="flex items-center gap-1 border-b px-1.5 py-1"
+        [class]="
+          fill()
+            ? 'shrink-0 max-md:order-last max-md:overflow-x-auto max-md:border-t max-md:border-b-0 md:flex-wrap'
+            : 'flex-wrap'
+        "
+      >
         @if (mode() === 'rich') {
           <div
-            class="flex min-w-0 flex-1 flex-wrap items-center gap-0.5"
+            class="flex min-w-0 flex-1 items-center gap-0.5"
             role="toolbar"
+            [class]="fill() ? 'max-md:min-w-max md:flex-wrap' : 'flex-wrap'"
             [attr.aria-label]="'Formatting'"
             aria-orientation="horizontal"
           >
@@ -150,7 +169,8 @@ const TOOLBAR: readonly (readonly ToolbarItem[])[] = [
               @for (item of group; track item.id) {
                 <button
                   type="button"
-                  class="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground inline-flex size-7 items-center justify-center rounded-md outline-none focus-visible:ring-3 disabled:pointer-events-none"
+                  class="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/50 aria-pressed:bg-muted aria-pressed:text-foreground inline-flex size-7 shrink-0 items-center justify-center rounded-md outline-none focus-visible:ring-3 disabled:pointer-events-none"
+                  [class]="fill() ? 'max-md:size-10 max-md:text-lg' : ''"
                   [attr.aria-label]="item.label"
                   [attr.aria-pressed]="active()[item.id]"
                   [title]="item.keys ? item.label + ' (' + keyLabel(item.keys) + ')' : item.label"
@@ -231,15 +251,17 @@ const TOOLBAR: readonly (readonly ToolbarItem[])[] = [
         #richHost
         class="markdown markdown-editor flex flex-col overflow-y-auto px-3 py-2"
         [class.hidden]="mode() !== 'rich'"
-        [style.min-height.rem]="minRows() * 1.625 + 1"
-        [style.max-height.rem]="maxRows() * 1.625 + 1"
+        [class]="fill() ? 'min-h-0 flex-1 max-md:px-4 max-md:py-3' : ''"
+        [style.min-height.rem]="fill() ? null : minRows() * 1.625 + 1"
+        [style.max-height.rem]="fill() ? null : maxRows() * 1.625 + 1"
         (focusout)="touch.emit()"
       ></div>
 
       @if (mode() === 'markdown') {
         <textarea
           #source
-          class="placeholder:text-muted-foreground w-full resize-y bg-transparent px-3 py-2 font-mono text-[0.8rem] leading-relaxed outline-none"
+          class="placeholder:text-muted-foreground w-full bg-transparent px-3 py-2 font-mono text-[0.8rem] leading-relaxed outline-none"
+          [class]="fill() ? 'min-h-0 flex-1 resize-none max-md:px-4 max-md:py-3' : 'resize-y'"
           [id]="inputId()"
           [rows]="minRows()"
           [attr.aria-labelledby]="labelId() || null"
@@ -269,6 +291,11 @@ export class MarkdownEditor implements FormValueControl<string> {
   readonly placeholder = input('');
   readonly minRows = input(6);
   readonly maxRows = input(24);
+  /**
+   * It takes the height its column gives it, instead of `minRows` to `maxRows`; on a phone from edge
+   * to edge, with its tools under the text.
+   */
+  readonly fill = input(false, { transform: booleanAttribute });
 
   protected readonly toolbar = TOOLBAR;
   protected readonly mode = signal<MarkdownEditorMode>(readStoredEditorMode());

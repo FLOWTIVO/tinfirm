@@ -628,7 +628,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         title: `Review what ${r.agentName} can reach`,
         body: `${last ? `Last reviewed ${last}.` : 'Never reviewed.'} See what it used, remove what it does not need, and mark it as reviewed.`,
         tone: 'human',
-        link: { label: 'Review', commands: ['agents', r.agentId], fragment: 'access-review' },
+        link: { label: 'Review', commands: ['agents', r.agentId, 'access'] },
         action: null,
       };
     }

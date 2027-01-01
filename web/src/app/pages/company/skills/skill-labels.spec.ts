@@ -4,10 +4,10 @@ import { problem } from '../../../testing/test-helpers';
 import {
   agentSkillUrl,
   emptyUpload,
-  frontMatterName,
-  SKILL_MD_TEMPLATE,
+  matchText,
+  ownerText,
   SKILL_UPLOAD_MAX_BYTES,
-  skillSharingText,
+  sharedWithText,
   skillVersionUrl,
   uploadBody,
   uploadDraftProblem,
@@ -19,26 +19,30 @@ const refused = (status: number, code: string, extra: Record<string, unknown> = 
   new HttpErrorResponse({ status, error: { ...problem(status, code), ...extra } });
 
 describe('the skills library’s words', () => {
-  it('reads the name of a SKILL.md’s front matter, as written', () => {
-    expect(frontMatterName(JIRA_SKILL_MD)).toBe('write-jira-ticket');
-    expect(frontMatterName('---\nname: "release-notes"\n---\n')).toBe('release-notes');
-    expect(frontMatterName(SKILL_MD_TEMPLATE)).toBeNull();
-    expect(frontMatterName('name: no-front-matter')).toBeNull();
-    expect(frontMatterName('---\ndescription: x\n---\nname: after-it')).toBeNull();
-  });
-
   it('checks a draft before it is sent, and sends exactly one of the file and the text', () => {
-    expect(uploadDraftProblem(emptyUpload(''))).toContain('Write the SKILL.md');
-    expect(uploadDraftProblem(emptyUpload('---\nname: Write_Ticket\n---\n'))).toContain(
-      'lower-case letters and digits',
-    );
-    expect(uploadDraftProblem(emptyUpload(JIRA_SKILL_MD))).toBeNull();
-    expect(uploadDraftProblem({ ...emptyUpload(JIRA_SKILL_MD), source: 'zip' })).toBe(
-      'Choose the zip of the skill’s folder.',
-    );
+    const problem = (skillMd: string) => uploadDraftProblem(emptyUpload(skillMd));
+    expect(problem('')?.message).toContain('Write the SKILL.md');
+    expect(problem('---\nname: Write_Ticket\n---\n')).toEqual({
+      field: 'name',
+      message: expect.stringContaining('lower-case letters and digits'),
+    });
+    expect(problem('---\nname: a\n---\nAsk.')?.field).toBe('description');
+    expect(problem('---\nname: a\ndescription: b\n---\n')?.field).toBe('body');
+    expect(problem(JIRA_SKILL_MD)).toBeNull();
+    // What the fields cannot read is the server's to check.
+    expect(problem('---\nname: [a]\n---\n')).toBeNull();
+    expect(uploadDraftProblem(emptyUpload(JIRA_SKILL_MD), 'another')).toEqual({
+      field: 'name',
+      message:
+        'A new version keeps the skill’s name: write name: another in the front matter of SKILL.md.',
+    });
+    expect(uploadDraftProblem({ ...emptyUpload(JIRA_SKILL_MD), source: 'zip' })).toEqual({
+      field: 'file',
+      message: 'Choose the zip of the skill’s folder.',
+    });
     const big = new File(['x'], 'big.zip');
     Object.defineProperty(big, 'size', { value: SKILL_UPLOAD_MAX_BYTES + 1 });
-    expect(uploadDraftProblem({ ...emptyUpload(), source: 'zip', file: big })).toBe(
+    expect(uploadDraftProblem({ ...emptyUpload(), source: 'zip', file: big })?.message).toBe(
       'The zip may be at most 5 MiB.',
     );
 
@@ -77,7 +81,10 @@ describe('the skills library’s words', () => {
     ['FILES', 'A skill holds at most 200 files.'],
     ['BYTES', 'A skill holds at most 5 MiB of files, uncompressed.'],
     ['UPLOAD', 'The zip may be at most 5 MiB.'],
-    ['STORED', 'Zipped again as the server stores it, the skill passes 5 MiB: make its files a little smaller.'],
+    [
+      'STORED',
+      'Zipped again as the server stores it, the skill passes 5 MiB: make its files a little smaller.',
+    ],
   ])('says the limit SKILL_TOO_LARGE names (%s)', (limit, text) => {
     expect(uploadFailure(refused(400, 'SKILL_TOO_LARGE', { details: { limit } })).message).toBe(
       `The skill is too large. ${text}`,
@@ -99,7 +106,13 @@ describe('the skills library’s words', () => {
         credentialMatches: [{ kind: 'VAULT_SECRET', name: 'JIRA_TOKEN' }, 'GitHub token', 42],
       }),
     );
-    expect(failure.message).toContain('The skill contains a credential, so nothing was stored.');
+    expect(failure.heading).toBe('It contains a credential. Nothing was stored.');
+    expect(failure.matches.map(matchText)).toEqual([
+      'The secret JIRA_TOKEN of the company’s vault',
+      'GitHub token',
+    ]);
+    expect(matchText({ kind: 'FORMAT', name: 'AWS access key' })).toBe('An AWS access key');
+    expect(matchText({ kind: 'FORMAT', name: 'GitHub token' })).toBe('A GitHub token');
     expect(failure.matches).toEqual([
       { kind: 'VAULT_SECRET', name: 'JIRA_TOKEN' },
       { kind: null, name: 'GitHub token' },
@@ -107,14 +120,15 @@ describe('the skills library’s words', () => {
   });
 
   it('says whom a skill is shared with and how many agents use it', () => {
-    expect(skillSharingText([], 0, [], 0)).toBe('Not shared');
-    expect(skillSharingText(['Analysts'], 1, [], 2)).toBe('Shared with Analysts and 2 people');
-    expect(skillSharingText([], 2, ['Carol Dvořák'], 1)).toBe(
-      'Shared with 2 groups and Carol Dvořák',
-    );
-    expect(usedByText(null)).toBeNull();
-    expect(usedByText(0)).toBe('Used by no agent');
-    expect(usedByText(1)).toBe('Used by 1 agent');
+    expect(sharedWithText([], 0, [], 0)).toBe('Not shared');
+    expect(sharedWithText(['Analysts'], 1, [], 2)).toBe('Analysts and 2 people');
+    expect(sharedWithText([], 2, ['Carol Dvořák'], 1)).toBe('2 groups and Carol Dvořák');
+    expect(usedByText(null)).toBe('');
+    expect(usedByText(0)).toBe('No agent yet');
+    expect(usedByText(1)).toBe('1 agent');
+    expect(ownerText('Bob Svoboda', true)).toBe('yours');
+    expect(ownerText('Bob Svoboda', false)).toBe('owned by Bob Svoboda');
+    expect(ownerText(null, false)).toBe('owned by the company’s admins');
   });
 
   it('links a version’s zip, and an agent’s pinned skill', () => {

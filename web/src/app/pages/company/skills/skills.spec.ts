@@ -2,14 +2,16 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { Role, SkillSummary } from '../../../api/generated/models';
-import { aGroupSummary, aSkillSummary, IDS } from '../../../testing/fixtures';
+import { ListChanges } from '../../../core/list-changes';
+import { aGroupSummary, aModelAccess, aSkillSummary, IDS } from '../../../testing/fixtures';
 import {
   fakeCurrentCompany,
+  fakeScreen,
   provideTestHttp,
   settle,
-  submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { Skills } from './skills';
 
 const API = '/api/companies/c1';
@@ -22,8 +24,9 @@ describe('Skills', () => {
   /** Opens the library, answers its skills and the groups, and returns the list's address. */
   async function open(
     items: SkillSummary[],
-    options: { role?: Role | null; q?: string; nextCursor?: string } = {},
+    options: { role?: Role | null; q?: string; nextCursor?: string; rem?: number } = {},
   ): Promise<string> {
+    fakeScreen(options.rem ?? 64);
     TestBed.configureTestingModule({
       imports: [Skills],
       providers: [
@@ -40,15 +43,19 @@ describe('Skills', () => {
     const req = http.expectOne((r) => r.url === `${API}/skills`);
     req.flush({ items, nextCursor: options.nextCursor ?? null });
     http.expectOne((r) => r.url === `${API}/groups`).flush({ items: [aGroupSummary()] });
+    http.match(`${API}/me/model-access`).forEach((r) => r.flush(aModelAccess()));
     await settle();
     return req.request.urlWithParams;
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.unstubAllGlobals();
+  });
 
   const row = (id: string) => el.querySelector<HTMLElement>(`[data-testid="skill-${id}"]`)!;
-  const words = (node: Element | null | undefined) =>
-    node?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+  const meta = (id: string) =>
+    [...row(id).querySelectorAll('[data-testid=skill-meta] > span')].map((span) => words(span));
 
   it('lists the skills the reader sees, each with its version, owner, sharing and use', async () => {
     const url = await open([
@@ -58,8 +65,8 @@ describe('Skills', () => {
         name: 'release-notes',
         description: 'Writes the release notes of a version.',
         latestVersion: 1,
-        ownerPrincipalId: IDS.carol,
-        ownerName: 'Carol Dvořák',
+        ownerPrincipalId: IDS.alice,
+        ownerName: 'Alice Analyst',
         shareGroupIds: [],
       }),
     ]);
@@ -72,13 +79,9 @@ describe('Skills', () => {
     );
     expect(words(jira.querySelector('[data-testid=skill-version]'))).toBe('v3');
     expect(jira.textContent).toContain('Writes a Jira ticket from a brief');
-    expect(words(jira.querySelector('[data-testid=skill-meta]'))).toBe(
-      'Owned by Bob Svoboda · shared with Analysts and 1 person · used by 2 agents',
-    );
+    expect(meta(IDS.skill)).toEqual(['2 agents', 'Analysts and 1 person', 'Bob Svoboda']);
     // Only whoever edits a skill learns how many agents pin it.
-    expect(words(row(IDS.otherSkill).querySelector('[data-testid=skill-meta]'))).toBe(
-      'Owned by Carol Dvořák · not shared',
-    );
+    expect(meta(IDS.otherSkill)).toEqual(['', 'Not shared', 'You']);
     expect(el.querySelector('[data-testid=new-skill]')?.getAttribute('href')).toBe(
       '/c/c1/skills/new',
     );
@@ -87,8 +90,10 @@ describe('Skills', () => {
   it('searches on name and description, in the address', async () => {
     await open([aSkillSummary()]);
     const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    typeInto(el.querySelector('#skills-search'), ' jira ');
-    submitForm(el.querySelector('[data-testid=skills-search]'));
+    vi.useFakeTimers();
+    typeInto(el.querySelector('[data-testid=find]'), ' jira ');
+    vi.runAllTimers();
+    vi.useRealTimers();
     expect(navigate).toHaveBeenCalledWith([], {
       queryParams: { q: 'jira' },
       queryParamsHandling: 'merge',
@@ -115,7 +120,9 @@ describe('Skills', () => {
     await open([]);
     const empty = el.querySelector('[data-testid=skills-empty]')!;
     expect(empty.textContent).toContain('No skills yet');
-    expect(empty.querySelector('a')?.textContent).toContain('Create a skill');
+    expect(empty.querySelector('a')?.textContent).toContain('New skill');
+    // There is nothing to search yet.
+    expect(el.querySelector('[data-testid=find]')).toBeNull();
   });
 
   it('pages like the agents', async () => {
@@ -143,5 +150,22 @@ describe('Skills', () => {
   it('offers no new skill to an instance admin who is not a member', async () => {
     await open([aSkillSummary({ editableByMe: true })], { role: null });
     expect(el.querySelector('[data-testid=new-skill]')).toBeNull();
+  });
+
+  it('says at the end of a phone’s row how many agents use it', async () => {
+    await open([aSkillSummary({ editableByMe: true, agentCount: 0 })], { rem: 24 });
+    expect(words(row(IDS.skill).querySelector('[rowEnd]'))).toBe('No agent yet');
+    expect(words(el.querySelector('[data-testid=new-skill]'))).toBe('New');
+  });
+
+  it('reads itself again when a page beside it changed a skill', async () => {
+    await open([aSkillSummary()]);
+    TestBed.inject(ListChanges).changed('skills');
+    await settle();
+    http
+      .expectOne((r) => r.url === `${API}/skills`)
+      .flush({ items: [aSkillSummary({ latestVersion: 4 })], nextCursor: null });
+    await settle();
+    expect(words(row(IDS.skill).querySelector('[data-testid=skill-version]'))).toBe('v4');
   });
 });

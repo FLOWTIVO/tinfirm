@@ -1,8 +1,16 @@
 import { ChangeDetectionStrategy, Component, computed, inject, resource } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowLeft, lucideArrowRight } from '@ng-icons/lucide';
-import { HlmButton } from '@spartan-ng/helm/button';
+import { provideIcons } from '@ng-icons/core';
+import {
+  lucideCalendarDays,
+  lucideGitPullRequestArrow,
+  lucideHammer,
+  lucideLayoutTemplate,
+  lucideNewspaper,
+  lucideShieldAlert,
+  lucideSquarePen,
+  lucideTags,
+} from '@ng-icons/lucide';
 import { Api } from '../../../api/generated/api';
 import { listAgentTemplates } from '../../../api/generated/functions';
 import type { AgentTemplateSummary } from '../../../api/generated/models';
@@ -10,76 +18,90 @@ import { CurrentCompany } from '../../../core/current-company';
 import { ErrorState } from '../../../shared/error-state';
 import { SYSTEM_KIND_LABELS } from '../../../shared/labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { PageHeader } from '../../../shared/page-header';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { NewAgentMenu } from './new-agent-menu';
+
+/** The job of each template that ships with Tinfirm, as a picture. */
+const ICONS: Readonly<Record<string, string>> = {
+  'issue-triager': 'lucideTags',
+  'issue-writer': 'lucideSquarePen',
+  'issue-developer': 'lucideHammer',
+  'change-request-reviewer': 'lucideGitPullRequestArrow',
+  'release-writer': 'lucideNewspaper',
+  'vulnerability-watch': 'lucideShieldAlert',
+  'weekly-brief': 'lucideCalendarDays',
+};
 
 /**
- * The templates of agents that ship with Tinfirm, `/c/:companyId/agents/templates` (ADR-0139). Each
- * opens the editor of a new agent, filled in for this company; the page itself stores nothing.
+ * The agents that ship with Tinfirm to start one's own from (ADR-0139), a tab of the Agents: each
+ * with its instructions and tools filled in. Picking one opens the editor of a new agent.
  */
 @Component({
   selector: 'app-agent-templates',
-  imports: [RouterLink, NgIcon, HlmButton, ErrorState, ListSkeleton, PageHeader],
-  providers: [provideIcons({ lucideArrowLeft, lucideArrowRight })],
+  imports: [RouterLink, ErrorState, ListSkeleton, NewAgentMenu, PlacePage, ...ROWS],
+  providers: [
+    provideIcons({
+      lucideCalendarDays,
+      lucideGitPullRequestArrow,
+      lucideHammer,
+      lucideLayoutTemplate,
+      lucideNewspaper,
+      lucideShieldAlert,
+      lucideSquarePen,
+      lucideTags,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
-    <div class="flex flex-col gap-5">
-      <a
-        hlmBtn
-        variant="ghost"
-        size="sm"
-        class="-ms-3 -mb-2 self-start"
-        [routerLink]="['/c', companyId, 'agents']"
+    @let companyId = current.id() ?? '';
+    <app-place-page id="agents">
+      <app-new-agent-menu pageActions [companyId]="companyId" />
+      <p
+        class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] text-pretty max-md:px-4 max-md:pt-3 md:-mb-1"
       >
-        <ng-icon name="lucideArrowLeft" aria-hidden="true" />
-        Agents
-      </a>
-      <app-page-header
-        title="Start from a template"
-        description="An agent for a common job, with its instructions and tools filled in. You adjust it before you save it. Each of its writes asks first."
-      />
+        Filled in for a common job. You adjust it before you create it, and each write asks first.
+      </p>
       @if (templatesRes.isLoading() && !templatesRes.hasValue()) {
-        <app-list-skeleton [rows]="4" />
+        <app-sheet><app-list-skeleton class="block p-4" [rows]="5" /></app-sheet>
       } @else if (templatesRes.error()) {
         <app-error-state
+          class="block max-md:p-4"
           [error]="templatesRes.error()"
           heading="Couldn't load the templates"
           (retry)="templatesRes.reload()"
         />
       } @else {
-        <ul class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-label="Templates">
-          @for (t of templates(); track t.key) {
-            <li
-              class="bg-card hover:border-primary/50 focus-within:ring-ring/50 relative flex min-w-0 flex-col gap-2 rounded-xl border p-4 focus-within:ring-3"
-              [attr.data-testid]="'template-' + t.key"
-            >
-              <h2 class="font-semibold">
-                <!-- The whole card is the link. -->
+        <app-sheet class="max-md:border-t">
+          <app-row-group label="Templates">
+            @for (t of templates(); track t.key) {
+              <li [attr.data-testid]="'template-' + t.key">
                 <a
-                  class="outline-none after:absolute after:inset-0 after:rounded-xl"
+                  app-row
+                  stacked
+                  [heading]="t.name"
                   [routerLink]="['/c', companyId, 'agents', 'new']"
                   [queryParams]="{ template: t.key }"
-                  >{{ t.name }}</a
                 >
-              </h2>
-              <p class="text-muted-foreground text-sm text-pretty">{{ t.description }}</p>
-              <p
-                class="mt-auto flex items-end justify-between gap-3 pt-1 text-xs"
-                data-testid="template-systems"
-              >
-                <span class="text-muted-foreground text-pretty">{{ systemsText(t) }}</span>
-                <ng-icon
-                  name="lucideArrowRight"
-                  size="16"
-                  class="text-primary shrink-0"
-                  aria-hidden="true"
-                />
-              </p>
-            </li>
-          }
-        </ul>
+                  <app-tile rowLead [icon]="iconOf(t)" />
+                  <!-- Two lines say what it does; the systems end the last one of a narrow list. -->
+                  <span rowNote class="line-clamp-3 whitespace-normal!">
+                    {{ t.description }}
+                    <span class="sr-only @max-2xl:not-sr-only" data-testid="template-systems">{{
+                      systemsText(t)
+                    }}</span>
+                  </span>
+                  <span rowMeta class="text-muted-foreground" aria-hidden="true">{{
+                    systemNames(t)
+                  }}</span>
+                </a>
+              </li>
+            }
+          </app-row-group>
+        </app-sheet>
       }
-    </div>
+    </app-place-page>
   `,
 })
 export class AgentTemplates {
@@ -94,11 +116,20 @@ export class AgentTemplates {
     this.templatesRes.hasValue() ? (this.templatesRes.value()?.items ?? []) : [],
   );
 
-  /** "Works with Jira Cloud, GitHub or GitLab". */
+  protected iconOf(template: AgentTemplateSummary): string {
+    return ICONS[template.key] ?? 'lucideLayoutTemplate';
+  }
+
+  /** "Jira Cloud, GitHub, GitLab": for the column. */
+  protected systemNames(template: AgentTemplateSummary): string {
+    return template.systems.map((kind) => SYSTEM_KIND_LABELS[kind]).join(', ');
+  }
+
+  /** "Works with Jira Cloud, GitHub or GitLab." */
   protected systemsText(template: AgentTemplateSummary): string {
     const names = template.systems.map((kind) => SYSTEM_KIND_LABELS[kind]);
-    if (names.length === 0) return 'Needs no system';
+    if (names.length === 0) return 'Needs no system.';
     const last = names.pop()!;
-    return `Works with ${names.length > 0 ? `${names.join(', ')} or ${last}` : last}`;
+    return `Works with ${names.length > 0 ? `${names.join(', ')} or ${last}` : last}.`;
   }
 }

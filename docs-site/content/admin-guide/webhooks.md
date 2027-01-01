@@ -115,7 +115,7 @@ A webhook trigger on the system names **Its events**, the event names the mappin
 - **Echoes.** When the agent writes back to the subject and the sender then posts about that write, Tinfirm recognises the echo by the subject key. After three such rounds, a delivery starts nothing more, so an agent cannot loop with the sender.
 - **Who pays.** The trigger's accounts and budget, as its author chose. Every delivery that fires is a turn of the agent, so keep the events and conditions tight.
 
-Anyone who can make the sender post can drive the trigger's agent. The trigger editor says so with **Anyone can drive this agent**. Give such agents read tools, or keep writes at **Needs approval**.
+Anyone who can make the sender post can drive the trigger's agent. The trigger editor says so with **Anyone can drive this agent**. Give such agents read tools, or keep writes at **Asks first**.
 
 ## What the sender is answered
 

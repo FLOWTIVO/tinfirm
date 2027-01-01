@@ -1,4 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import {
+  booleanAttribute,
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  input,
+} from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleAlert,
@@ -44,7 +50,7 @@ const ICONS: Record<Tone, string> = {
   },
   template: `
     <ng-icon class="mt-px shrink-0 text-lg" aria-hidden="true" [class]="ink()" [name]="icon()" />
-    <div class="min-w-0 flex-[1_1_12rem] text-pretty">
+    <div class="min-w-0 text-pretty" [class]="brief() ? 'flex-[1_1_9rem]' : 'flex-[1_1_14rem]'">
       @if (heading(); as text) {
         <p class="font-semibold">{{ text }}</p>
       }
@@ -58,6 +64,8 @@ const ICONS: Record<Tone, string> = {
 export class Notice {
   readonly tone = input<Tone>('muted');
   readonly heading = input('');
+  /** A few words: what to do about it stays beside them on a phone. */
+  readonly brief = input(false, { transform: booleanAttribute });
   protected readonly icon = computed(() => ICONS[this.tone()]);
   protected readonly ground = computed(() => TONE_GROUND[this.tone()]);
   protected readonly ink = computed(() => TONE_TEXT[this.tone()]);

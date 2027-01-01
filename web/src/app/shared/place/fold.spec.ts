@@ -2,17 +2,17 @@ import { Component, signal } from '@angular/core';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { settle } from '../../testing/test-helpers';
 import { words } from '../../testing/words';
-import { Choice } from './choice';
+import { ChoicePill } from './choice-pill';
 import { FIND } from './find';
 import { Fold } from './fold';
 
 @Component({
-  imports: [Choice, FIND, Fold],
+  imports: [ChoicePill, FIND, Fold],
   template: `
     <app-find-button label="Search agents" [(open)]="finding" [(q)]="q" />
     <app-find label="Search agents" [open]="finding()" [(q)]="q" />
     <app-fold name="Instructions" value="27 lines" [(open)]="open"><p>Read first.</p></app-fold>
-    <app-choice
+    <app-choice-pill
       inputId="merge"
       label="Merge on GitHub"
       [options]="[

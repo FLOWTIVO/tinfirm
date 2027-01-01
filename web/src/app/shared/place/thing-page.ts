@@ -150,7 +150,7 @@ export class ThingFoot {}
       </div>
       <!-- On a phone the page shows its facts itself, where the reader looks for them. -->
       <aside
-        class="hidden min-h-0 overflow-y-auto border-s empty:hidden! lg:block"
+        class="@container hidden min-h-0 overflow-y-auto border-s empty:hidden! lg:block"
         aria-label="Facts"
       >
         <ng-content select="[thingAside]" />

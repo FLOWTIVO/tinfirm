@@ -1,8 +1,10 @@
-import type { AgentTestWrite } from '../../../api/generated/models';
+import type { AgentTest, AgentTestWrite } from '../../../api/generated/models';
 import { anAgent, anAgentTest, aTestCase, IDS } from '../../../testing/fixtures';
 import { draftOf } from './agent-draft';
 import {
+  caseFactsText,
   caseSourceText,
+  caseStand,
   partsOf,
   partsText,
   testChangeOf,
@@ -107,5 +109,29 @@ describe('the words of a test', () => {
     expect(
       writeTitle({ ...push, tool: 'open_change_request', summary: 'Open a pull request' }),
     ).toBe('Open a pull request');
+  });
+
+  it('says how a case stands, in orange only where the reader answers', () => {
+    const stand = (latestTest: AgentTest | null) => {
+      const { text, tone } = caseStand({ latestTest });
+      return `${tone}: ${text}`;
+    };
+    expect(stand(null)).toBe('muted: Not run yet');
+    expect(stand(anAgentTest({ state: 'RUNNING' }))).toBe('agent: Running');
+    expect(stand(anAgentTest({ state: 'WAITING' }))).toBe('human: Waits for you');
+    expect(stand(anAgentTest({ state: 'WAITING', mine: false, testerName: 'Bob' }))).toBe(
+      'muted: Waits for Bob',
+    );
+    expect(stand(anAgentTest({ state: 'FAILED' }))).toBe('fail: Failed');
+    expect(stand(anAgentTest())).toBe('muted: Done');
+    expect(stand(anAgentTest({ mark: 'WORSE' }))).toBe('fail: Worse');
+    expect(stand(anAgentTest({ mark: 'BETTER' }))).toBe('good: Better');
+  });
+
+  it('says where a case is from, and what a test leaves out', () => {
+    expect(caseFactsText(aTestCase({ source: 'WRITTEN' }))).toBe('Written here');
+    expect(caseFactsText(aTestCase({ attachments: 1 }))).toBe(
+      'From a conversation. Its file is not part of a test',
+    );
   });
 });

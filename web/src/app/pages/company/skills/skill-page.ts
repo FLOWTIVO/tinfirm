@@ -2,396 +2,371 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   input,
-  linkedSignal,
   resource,
   signal,
+  untracked,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideArrowLeft,
-  lucideDownload,
-  lucideEye,
-  lucideFile,
-  lucideTrash2,
-  lucideUpload,
-} from '@ng-icons/lucide';
+import { lucideDownload, lucideTrash2, lucideUpload } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
-import {
-  addSkillVersion,
-  deleteSkill,
-  getSkill,
-  getSkillVersion,
-} from '../../../api/generated/functions';
+import { deleteSkill, getSkill, getSkillVersion } from '../../../api/generated/functions';
 import type { Skill, SkillVersionSummary } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
+import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN, THREE_COLUMNS, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { fileSize } from '../../../shared/files/file-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { Markdown } from '../../../shared/markdown';
+import { ActionsMenu, type MenuAction } from '../../../shared/place/actions-menu';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { THING, type ThingTab } from '../../../shared/place/thing-page';
+import { ShareWith } from '../../../shared/share-with';
 import { Time } from '../../../shared/time';
-import { capitalised, plural } from '../../../shared/words';
+import { plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
-import {
-  emptyUpload,
-  frontMatterName,
-  ownerText,
-  skillVersionUrl,
-  type SkillUploadDraft,
-  uploadBody,
-  uploadDraftProblem,
-  type UploadFailure,
-  uploadFailure,
-  usedByText,
-  zipName,
-} from './skill-labels';
-import { SkillShares } from './skill-shares';
-import { SkillUploadForm } from './skill-upload-form';
+import { NewSkillVersion } from './new-skill-version';
+import { SkillFacts, SkillSharedWith, skillSharingNote } from './skill-facts';
+import { ownerText, skillVersionUrl, zipName } from './skill-labels';
+import { SkillSharing } from './skill-sharing';
+import { readSkillText } from './skill-text';
+import { SkillVersions } from './skill-versions';
 
 const NOT_EDITABLE = {
   SKILL_NOT_EDITABLE: 'Only the skill’s owner and the company’s admins can change this skill.',
 };
 
+/** What of the skill shows: a tab, or a screen that one of them leads to. */
+type SkillPart = 'text' | 'versions' | 'version' | 'sharing' | 'new-version';
+
 /**
- * One skill of the library (the skills contract §4, §6), `skills/:skillId`: its description and
- * owner, its versions newest first, each opened in place (its files and the text of its SKILL.md)
- * and downloaded as its zip; whom it is shared with. Whoever edits it uploads a new version (the
- * same files as the latest store nothing), shares it and deletes it: the agents that pin a version
- * keep it.
+ * One skill of the library (the skills contract §4, §6), beside or over the list of skills: the text
+ * an agent reads, its versions, each to read and to download, and whom it is shared with. A computer
+ * shows the text, and the rest at its side; a narrow screen has a tab for each, and an older version
+ * is a screen of its own. Whoever edits it saves a new version (`app-new-skill-version`), shares it
+ * and deletes it: the agents that pin a version keep it.
+ *
+ * Its address says which part shows (`skills/:skillId/{part}/{version}`).
  */
 @Component({
   selector: 'app-skill-page',
   imports: [
+    ActionsMenu,
     ConfirmDialog,
-    RouterLink,
-    NgIcon,
+    ErrorAlert,
+    ErrorState,
     HlmButton,
     HlmSpinner,
-    ErrorState,
     ListSkeleton,
+    Markdown,
+    NewSkillVersion,
+    NgIcon,
     NotFound,
-    SkillShares,
-    SkillUploadForm,
+    Notice,
+    ...PANEL,
+    RouterLink,
+    ShareWith,
+    SkillFacts,
+    SkillSharedWith,
+    SkillVersions,
+    ...THING,
     Time,
   ],
-  providers: [
-    provideIcons({
-      lucideArrowLeft,
-      lucideDownload,
-      lucideEye,
-      lucideFile,
-      lucideTrash2,
-      lucideUpload,
-    }),
-  ],
+  providers: [provideIcons({ lucideDownload, lucideTrash2, lucideUpload })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
+    @let companyId = current.id() ?? '';
+    @let s = skill();
+    @let own = ownScreen();
     @if (notFound()) {
       <app-not-found />
+    } @else if (s && shown() === 'new-version' && latestRead()) {
+      <app-new-skill-version
+        [companyId]="companyId"
+        [skill]="s"
+        [skillMd]="read()?.skillMd ?? null"
+        [write]="write()"
+        (saved)="onVersion($event)"
+      />
     } @else {
-      <div class="flex flex-col gap-5">
-        <a
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          class="-ms-3 self-start"
-          [routerLink]="['/c', companyId, 'skills']"
-        >
-          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
-          Skills
-        </a>
-
-        @if (skillRes.isLoading() && !skill()) {
-          <app-list-skeleton [rows]="3" />
-        } @else if (skillRes.error() && !skill()) {
-          <app-error-state
-            [error]="skillRes.error()"
-            heading="Couldn't load this skill"
-            (retry)="skillRes.reload()"
-          />
-        } @else if (skill(); as s) {
-          <header
-            class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between"
-            data-testid="skill-header"
-          >
-            <div class="flex min-w-0 flex-col gap-1 sm:flex-[1_1_24rem]">
-              <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h1 class="text-xl font-bold tracking-tight break-all sm:text-2xl">{{ s.name }}</h1>
-                <span
-                  class="bg-secondary text-muted-foreground inline-flex h-6 items-center rounded-full px-2.5 font-mono text-xs font-semibold"
-                  >v{{ s.latestVersion }}</span
-                >
-              </div>
-              <p class="text-muted-foreground text-sm text-pretty">{{ s.description }}</p>
-              <p class="text-muted-foreground text-xs" data-testid="skill-meta">{{ meta() }}</p>
-            </div>
-            @if (s.editableByMe) {
-              <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  data-testid="new-version"
-                  [disabled]="uploadOpen()"
-                  (click)="openUpload()"
-                >
-                  <ng-icon name="lucideUpload" aria-hidden="true" />
-                  New version
-                </button>
-                <button
-                  hlmBtn
-                  variant="destructive"
-                  size="sm"
-                  type="button"
-                  data-testid="delete-skill"
-                  (click)="askDelete()"
-                >
-                  <ng-icon name="lucideTrash2" aria-hidden="true" />
-                  Delete
-                </button>
-              </div>
-            }
-          </header>
-
-          @if (uploadOpen()) {
-            <form
-              class="bg-card flex min-w-0 flex-col gap-4 rounded-xl border p-4 sm:p-5"
-              novalidate
-              aria-labelledby="upload-title"
-              data-testid="version-form"
-              (submit)="upload($event)"
+      <app-thing-page
+        [heading]="own ? 'Version ' + viewing() : (s?.name ?? 'Skill')"
+        [back]="own ? link('versions') : ['/c', companyId, 'skills']"
+        [backLabel]="own ? (s?.name ?? 'the skill') : 'skills'"
+        [beside]="beside()"
+        [tabs]="s && !wide() && !own ? tabs : []"
+        [tab]="shown()"
+        (tabChange)="go($event)"
+        data-testid="skill-page"
+      >
+        <span thingState class="truncate" data-testid="skill-meta">
+          @if (s && own) {
+            {{ s.name }}
+          } @else if (s && older() && viewed(); as v) {
+            Version {{ v.version }}{{ v.createdByName ? ', by ' + v.createdByName : '' }},
+            <app-time mode="day" [value]="v.createdAt" />
+          } @else if (s) {
+            Version {{ s.latestVersion }}, {{ owner() }}
+          }
+        </span>
+        <ng-container thingActions>
+          @if (s && own) {
+            <a
+              hlmBtn
+              variant="ghost"
+              size="icon"
+              class="text-xl"
+              data-testid="download-viewed"
+              [href]="zipUrl()"
+              [attr.download]="zip()"
+              [attr.aria-label]="'Download version ' + viewing()"
             >
-              <div class="flex flex-col gap-0.5">
-                <h2 class="text-base font-bold" id="upload-title">
-                  New version {{ s.latestVersion + 1 }}
-                </h2>
-                <p class="text-muted-foreground text-xs text-pretty">
-                  It keeps the name {{ s.name }}. No agent moves to it by itself: their editors see
-                  that it is there, and move the pin when they choose.
+              <ng-icon name="lucideDownload" aria-hidden="true" />
+            </a>
+          } @else if (s) {
+            @if (s.editableByMe && !phone()) {
+              <a
+                hlmBtn
+                data-testid="new-version"
+                queryParamsHandling="preserve"
+                [routerLink]="link('new-version')"
+              >
+                <ng-icon name="lucideUpload" aria-hidden="true" />
+                New version
+              </a>
+            }
+            <app-actions-menu
+              testId="skill-menu"
+              [actions]="actions()"
+              [heading]="s.name"
+              [label]="'More actions for ' + s.name"
+              (picked)="act($event)"
+            />
+          }
+        </ng-container>
+
+        @if (!s) {
+          @if (skillRes.error()) {
+            <app-error-state
+              class="block p-4"
+              [error]="skillRes.error()"
+              heading="Couldn't load this skill"
+              (retry)="skillRes.reload()"
+            />
+          } @else {
+            <app-list-skeleton class="block p-4" [rows]="4" />
+          }
+        } @else if (shown() === 'versions') {
+          <p class="text-muted-foreground border-b px-4 py-2.5 text-[0.8125rem]">
+            A version never changes. Open one to read it.
+          </p>
+          <app-skill-versions class="border-b" [companyId]="companyId" [skill]="s" />
+        } @else if (shown() === 'sharing') {
+          @if (s.editableByMe) {
+            <div class="flex flex-col gap-3.5 py-3" data-testid="share-skill">
+              <p class="text-muted-foreground px-4 text-[0.8125rem] leading-[1.125rem] text-pretty">
+                {{ sharingNote() }}
+              </p>
+              <app-error-alert
+                class="px-4 empty:hidden"
+                testId="share-error"
+                [message]="sharing.error()"
+              />
+              <app-share-with
+                [groups]="sharing.groups()"
+                [people]="sharing.people()"
+                [groupsRes]="sharing.groupsRes"
+                [membersRes]="sharing.membersRes"
+                [groupIds]="sharing.groupIds()"
+                [principalIds]="sharing.principalIds()"
+                [disabled]="sharing.saving()"
+                (groupPicked)="sharing.pickGroup($event)"
+                (personPicked)="sharing.pickPerson($event)"
+              />
+            </div>
+          } @else {
+            <app-skill-shared-with
+              class="p-4"
+              data-testid="skill-sharing"
+              [skill]="s"
+              [sharing]="sharing"
+            />
+          }
+        } @else {
+          <div data-testid="version-view" [attr.data-version]="viewing()">
+            @if (older() && wide()) {
+              <app-notice class="mx-5 mt-4" data-testid="not-latest">
+                Not the latest. Version {{ s.latestVersion }} is.
+                <a
+                  noticeAction
+                  hlmBtn
+                  variant="link"
+                  class="h-auto p-0"
+                  queryParamsHandling="preserve"
+                  [routerLink]="link()"
+                  >Read version {{ s.latestVersion }}</a
+                >
+              </app-notice>
+            }
+            @if (own && viewed(); as v) {
+              <div class="flex flex-col gap-0.5 border-b px-4 py-3.5">
+                <p class="text-[0.9375rem] text-pretty" [class.text-muted-foreground]="!v.note">
+                  {{ v.note || 'No note' }}
+                </p>
+                <p class="text-muted-foreground text-[0.8125rem]">
+                  {{ v.createdByName ? 'By ' + v.createdByName + ', ' : ''
+                  }}<app-time mode="day" [value]="v.createdAt" />
                 </p>
               </div>
-              <app-skill-upload-form
-                [forVersion]="true"
-                [draft]="draft()"
-                (draftChange)="changeDraft($event)"
-                [latestFileCount]="latestFileCount()"
-                [problem]="uploadProblem()"
-                [failure]="uploadError()"
-                [disabled]="uploading()"
-              />
-              <div class="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-end">
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  [disabled]="uploading()"
-                  (click)="uploadOpen.set(false)"
-                >
-                  Cancel
-                </button>
-                <button hlmBtn type="submit" data-testid="upload-version" [disabled]="uploading()">
-                  @if (uploading()) {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Upload version
-                </button>
-              </div>
-            </form>
-          }
-
-          <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-            <div class="flex min-w-0 flex-col gap-5">
-              @if (viewing(); as v) {
-                <section
-                  class="bg-card flex min-w-0 flex-col gap-4 rounded-xl border p-4 sm:p-5"
-                  aria-labelledby="version-view-title"
-                  data-testid="version-view"
-                  [attr.data-version]="v"
-                >
-                  <div class="flex flex-wrap items-start justify-between gap-3">
-                    <div class="flex min-w-0 flex-col gap-0.5">
-                      <h2 class="text-base font-bold" id="version-view-title">
-                        Version {{ v }}
-                        @if (v === s.latestVersion) {
-                          <span class="text-muted-foreground text-sm font-normal"
-                            >· the latest</span
-                          >
-                        }
-                      </h2>
-                      @if (viewedSummary()?.note; as note) {
-                        <p class="text-muted-foreground text-sm text-pretty">{{ note }}</p>
-                      }
-                    </div>
-                    <a
-                      hlmBtn
-                      variant="outline"
-                      size="sm"
-                      data-testid="download-viewed"
-                      [href]="zipUrl(v)"
-                      [attr.download]="zip(v)"
-                    >
-                      <ng-icon name="lucideDownload" aria-hidden="true" />
-                      Download
-                    </a>
-                  </div>
-                  @if (versionRes.isLoading() && !version()) {
-                    <app-list-skeleton [rows]="2" />
-                  } @else if (versionRes.error() && !version()) {
-                    <p class="text-destructive text-sm" role="alert">
-                      Couldn't load version {{ v }}: {{ versionError() }}
-                    </p>
-                  } @else if (version(); as ver) {
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <h3 class="text-sm font-semibold" id="version-files">
-                        {{ plural(ver.files.length, 'file') }}
-                      </h3>
-                      <ul
-                        class="flex flex-col divide-y rounded-lg border"
-                        aria-labelledby="version-files"
-                        data-testid="version-files"
-                      >
-                        @for (f of ver.files; track f.path) {
-                          <li
-                            class="flex min-w-0 items-center justify-between gap-3 px-3 py-2"
-                            [attr.data-path]="f.path"
-                          >
-                            <span class="flex min-w-0 items-center gap-2">
-                              <ng-icon
-                                name="lucideFile"
-                                size="14"
-                                class="text-muted-foreground shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span class="truncate font-mono text-xs">{{ f.path }}</span>
-                            </span>
-                            <span class="text-muted-foreground shrink-0 font-mono text-xs">{{
-                              size(f.sizeBytes)
-                            }}</span>
-                          </li>
-                        }
-                      </ul>
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <h3 class="text-sm font-semibold" id="version-skill-md">SKILL.md</h3>
-                      <pre
-                        class="bg-code m-0 max-h-[32rem] overflow-auto rounded-lg border p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words"
-                        aria-labelledby="version-skill-md"
-                        data-testid="version-skill-md"
-                        >{{ ver.skillMd }}</pre>
-                    </div>
-                  }
-                </section>
-              }
-
-              <section
-                class="bg-card flex min-w-0 flex-col gap-3 rounded-xl border p-4 sm:p-5"
-                aria-labelledby="skill-versions"
+            } @else {
+              <p
+                class="text-muted-foreground px-4 py-3.5 text-[0.9375rem] leading-6 text-pretty max-lg:border-b md:px-5 lg:pb-0"
+                data-testid="skill-description"
               >
-                <div class="flex flex-col gap-0.5">
-                  <h2 class="text-base font-bold" id="skill-versions">Versions</h2>
-                  <p class="text-muted-foreground text-xs text-pretty">
-                    Each version stays as it was uploaded. An agent pins one of them.
-                  </p>
-                </div>
-                <ul class="flex flex-col divide-y rounded-lg border" data-testid="skill-versions">
-                  @for (v of s.versions; track v.version) {
-                    @let open = v.version === viewing();
-                    <li
-                      class="flex min-w-0 flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
-                      [class.bg-muted]="open"
-                      [attr.data-version]="v.version"
-                    >
-                      <div class="flex min-w-0 flex-col gap-0.5">
-                        <span class="flex flex-wrap items-baseline gap-x-2">
-                          <span class="font-mono text-sm font-semibold">v{{ v.version }}</span>
-                          <span
-                            class="min-w-0 text-sm"
-                            [class.text-muted-foreground]="!v.note"
-                            data-note
-                            >{{ v.note || 'No note' }}</span
-                          >
-                        </span>
-                        <span class="text-muted-foreground text-xs" data-meta>
-                          {{ v.createdByName ? 'by ' + v.createdByName + ' · ' : '' }}
-                          <app-time [value]="v.createdAt" /> ·
-                          <span class="font-mono">{{ plural(v.fileCount, 'file') }}</span>
-                          ·
-                          <span class="font-mono">{{ size(v.sizeBytes) }}</span>
-                        </span>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-1">
-                        <button
-                          hlmBtn
-                          variant="ghost"
-                          size="sm"
-                          type="button"
-                          data-testid="view-version"
-                          [attr.aria-pressed]="open"
-                          [attr.aria-label]="'View version ' + v.version"
-                          (click)="view(v.version)"
-                        >
-                          <ng-icon name="lucideEye" aria-hidden="true" />
-                          View
-                        </button>
-                        <a
-                          hlmBtn
-                          variant="ghost"
-                          size="icon-sm"
-                          data-testid="download-version"
-                          title="Download"
-                          [href]="zipUrl(v.version)"
-                          [attr.download]="zip(v.version)"
-                          [attr.aria-label]="'Download version ' + v.version"
-                        >
-                          <ng-icon name="lucideDownload" aria-hidden="true" />
-                        </a>
-                      </div>
-                    </li>
-                  }
-                </ul>
-              </section>
-            </div>
-
-            <aside class="flex min-w-0 flex-col gap-5" aria-label="About the skill">
-              @if (companyId) {
-                <app-skill-shares
-                  [companyId]="companyId"
-                  [skill]="s"
-                  [editable]="s.editableByMe"
-                  (saved)="skillRes.set($event)"
+                {{ viewed()?.description ?? s.description }}
+              </p>
+            }
+            @if (!wide()) {
+              <app-skill-facts
+                [companyId]="companyId"
+                [skill]="s"
+                [sharing]="sharing"
+                [summary]="viewed()"
+                [version]="read()"
+                [filesOnly]="!!own"
+              />
+            }
+            <div class="flex max-w-3xl flex-col gap-4 px-4 py-4 md:px-5" data-testid="skill-text">
+              @if (read(); as read) {
+                @if (text()?.others; as others) {
+                  <pre
+                    class="bg-code m-0 overflow-x-auto rounded-[14px] border px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+                    data-testid="skill-front-matter"
+                    >{{ others }}</pre>
+                }
+                @if (!text()) {
+                  <pre
+                    class="bg-code m-0 overflow-x-auto rounded-[14px] border px-3.5 py-3 font-mono text-xs leading-relaxed whitespace-pre-wrap"
+                    >{{ read.skillMd }}</pre>
+                } @else if (text()!.body.trim()) {
+                  <app-markdown class="text-[0.9375rem] md:text-sm" [text]="text()!.body" />
+                } @else {
+                  <p class="text-muted-foreground text-sm">It has no instructions.</p>
+                }
+              } @else if (versionRes.error()) {
+                <app-error-state
+                  [error]="versionRes.error()"
+                  heading="Couldn't load version {{ viewing() }}"
+                  (retry)="versionRes.reload()"
                 />
+              } @else {
+                <app-list-skeleton [rows]="3" />
               }
-              @if (usedBy(); as used) {
-                <section
-                  class="bg-card flex flex-col gap-1 rounded-xl border p-4"
-                  aria-labelledby="skill-used-by"
-                  data-testid="skill-used-by"
-                >
-                  <h2 class="text-sm font-semibold" id="skill-used-by">{{ used }}</h2>
-                  <p class="text-muted-foreground text-xs text-pretty">
-                    Each agent pins a version. A new version reaches an agent when its editors move
-                    the pin; the agent’s page tells them it is there.
-                  </p>
-                </section>
-              }
-            </aside>
+            </div>
           </div>
         }
-      </div>
+
+        @if (s && wide()) {
+          <div thingAside>
+            <app-skill-facts
+              aside
+              [companyId]="companyId"
+              [skill]="s"
+              [sharing]="sharing"
+              [summary]="viewed()"
+              [version]="read()"
+            />
+            <app-skill-versions aside [companyId]="companyId" [skill]="s" [viewing]="viewing()" />
+          </div>
+        }
+        @if (s?.editableByMe && shown() === 'sharing') {
+          <button
+            thingFoot
+            hlmBtn
+            type="button"
+            class="h-11.5 max-md:flex-1"
+            data-testid="save-shares"
+            [disabled]="!sharing.changed() || sharing.saving()"
+            (click)="saveShares()"
+          >
+            @if (sharing.saving()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Save sharing
+          </button>
+        } @else if (s?.editableByMe && phone() && !own) {
+          <a
+            thingFoot
+            hlmBtn
+            class="h-11.5 flex-1"
+            data-testid="new-version"
+            queryParamsHandling="preserve"
+            [routerLink]="link('new-version')"
+          >
+            <ng-icon name="lucideUpload" aria-hidden="true" />
+            New version
+          </a>
+        }
+      </app-thing-page>
+    }
+
+    @if (s?.editableByMe && wide()) {
+      <app-panel
+        testId="share-skill"
+        [heading]="'Share ' + s?.name"
+        [description]="sharingNote()"
+        [open]="part() === 'sharing'"
+        (closed)="leaveSharing()"
+      >
+        <div class="flex flex-col gap-3.5">
+          <app-error-alert class="empty:hidden" testId="share-error" [message]="sharing.error()" />
+          <app-share-with
+            [groups]="sharing.groups()"
+            [people]="sharing.people()"
+            [groupsRes]="sharing.groupsRes"
+            [membersRes]="sharing.membersRes"
+            [groupIds]="sharing.groupIds()"
+            [principalIds]="sharing.principalIds()"
+            [disabled]="sharing.saving()"
+            (groupPicked)="sharing.pickGroup($event)"
+            (personPicked)="sharing.pickPerson($event)"
+          />
+        </div>
+        <ng-container panelFoot>
+          <button hlmBtn variant="outline" type="button" (click)="leaveSharing()">Cancel</button>
+          <button
+            hlmBtn
+            type="button"
+            data-testid="save-shares"
+            [disabled]="!sharing.changed() || sharing.saving()"
+            (click)="saveShares()"
+          >
+            @if (sharing.saving()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Save sharing
+          </button>
+        </ng-container>
+      </app-panel>
     }
 
     <app-confirm-dialog
       [open]="deleteOpen()"
-      heading="Delete {{ skill()?.name }}?"
+      heading="Delete {{ s?.name }}?"
       confirmLabel="Delete skill"
+      cancelLabel="Keep it"
       [busy]="deleting()"
       [error]="deleteError()"
       testId="delete-dialog"
@@ -400,22 +375,27 @@ const NOT_EDITABLE = {
       (confirm)="remove()"
       (closed)="deleteOpen.set(false)"
     >
-      <span data-testid="delete-consequence">{{ deleteText() }}</span>
-      @if (skill()?.agentCount !== 0) {
-        <label confirmDetails class="flex items-start gap-2 text-sm">
+      It leaves the library and its name is free again. You can’t undo this.
+      @if (s?.agentCount !== 0) {
+        <label confirmDetails class="flex items-start gap-2.5 text-sm">
           <input
             type="checkbox"
-            class="accent-primary mt-0.5 size-4 shrink-0"
+            class="accent-primary mt-0.5 size-4.5 shrink-0"
             data-testid="remove-from-agents"
             [checked]="removeFromAgents()"
             [disabled]="deleting()"
             (change)="removeFromAgents.set($any($event.target).checked)"
           />
           <span>
-            Also remove it from {{ pinningAgents() }}
-            <span class="text-muted-foreground block text-xs"
-              >Their next turns run without it, agents you don’t edit included. Each agent’s change
-              is recorded in its history and the audit log.</span
+            Also remove it from {{ itsAgents() }}
+            <span
+              class="text-muted-foreground block text-[0.8125rem] text-pretty"
+              data-testid="delete-consequence"
+              >{{
+                removeFromAgents()
+                  ? 'They lose it at their next turn, also agents you don’t edit'
+                  : 'Otherwise they keep the version they have'
+              }}</span
             >
           </span>
         </label>
@@ -427,11 +407,21 @@ export class SkillPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly notify = inject(Notify);
+  private readonly caller = inject(CallerPrincipal);
+  private readonly changes = inject(ListChanges);
   protected readonly current = inject(CurrentCompany);
 
   readonly skillId = input.required<string>();
+  /** What of it shows, as its address says; its text without one. */
+  readonly part = input<string | undefined>();
+  /** The version that is open, of its versions. */
+  readonly version = input<string | undefined>();
+  /** `?write=file` writes the whole SKILL.md of a new version. */
+  readonly write = input<string | undefined>(undefined);
 
-  protected readonly size = fileSize;
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  protected readonly wide = mediaQuery(WIDE_SCREEN);
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
 
   protected readonly skillRes = resource({
     params: () => {
@@ -447,31 +437,53 @@ export class SkillPage {
   protected readonly notFound = computed(
     () => !this.skill() && toProblem(this.skillRes.error()).status === 404,
   );
-  protected readonly usedBy = computed(() => usedByText(this.skill()?.agentCount));
-  protected readonly meta = computed(() => {
-    const s = this.skill();
-    if (!s) return '';
-    const parts = [ownerText(s.ownerName), plural(s.versions.length || s.latestVersion, 'version')];
-    const text = parts.join(' · ');
-    return capitalised(text);
+  private readonly mine = computed(() => {
+    const me = this.caller.id();
+    return !!me && me === this.skill()?.ownerPrincipalId;
   });
+  protected readonly owner = computed(() => ownerText(this.skill()?.ownerName, this.mine()));
+
+  // --- What shows -----------------------------------------------------------------------------
+
+  protected readonly tabs: readonly ThingTab[] = [
+    { id: 'text', label: 'Text' },
+    { id: 'versions', label: 'Versions' },
+    { id: 'sharing', label: 'Shared with' },
+  ];
+
+  /** The part of the address; a wide screen has the versions and the sharing beside the text. */
+  protected readonly shown = computed<SkillPart>(() => {
+    const part = this.part();
+    if (part === 'new-version' && (this.skill()?.editableByMe ?? true)) return 'new-version';
+    if (this.wide()) return 'text';
+    if (part === 'versions') return this.opened() ? 'version' : 'versions';
+    return part === 'sharing' ? 'sharing' : 'text';
+  });
+  /** A version of its own screen. */
+  protected readonly ownScreen = computed(() => this.shown() === 'version');
+
+  protected link(...parts: string[]): string[] {
+    return ['/c', this.current.id() ?? '', 'skills', this.skillId(), ...parts];
+  }
+
+  /** Another tab takes the place of this one: the way back leads to the list. */
+  protected go(tab: string): void {
+    void this.router.navigate(tab === 'text' ? this.link() : this.link(tab), {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
+  }
 
   // --- The version in view ---------------------------------------------------------------------
 
-  /** The version opened: the latest, until the reader opens another or a new one is stored. */
-  protected readonly viewing = linkedSignal<Skill | undefined, number | null>({
-    source: this.skill,
-    computation: (skill, previous) => {
-      if (!skill) return null;
-      const before = previous?.source;
-      return previous?.value &&
-        before?.id === skill.id &&
-        before.latestVersion === skill.latestVersion
-        ? previous.value
-        : skill.latestVersion;
-    },
+  /** The version of the address, where the skill has it. */
+  private readonly opened = computed(() => {
+    const version = this.part() === 'versions' ? Number(this.version()) : NaN;
+    return this.skill()?.versions.find((v) => v.version === version)?.version;
   });
-  protected readonly viewedSummary = computed<SkillVersionSummary | undefined>(() =>
+  protected readonly viewing = computed(() => this.opened() ?? this.skill()?.latestVersion ?? null);
+  protected readonly older = computed(() => this.viewing() !== this.skill()?.latestVersion);
+  protected readonly viewed = computed<SkillVersionSummary | undefined>(() =>
     this.skill()?.versions.find((v) => v.version === this.viewing()),
   );
   protected readonly versionRes = resource({
@@ -483,104 +495,97 @@ export class SkillPage {
     loader: ({ params }) => this.api.invoke(getSkillVersion, params),
   });
   /** The version read, once it is the one in view. */
-  protected readonly version = computed(() => {
+  protected readonly read = computed(() => {
     const read = this.versionRes.hasValue() ? this.versionRes.value() : undefined;
     return read && read.version === this.viewing() ? read : undefined;
   });
-  protected readonly versionError = computed(() => problemMessage(this.versionRes.error()));
+  protected readonly text = computed(() => {
+    const read = this.read();
+    return read ? readSkillText(read.skillMd) : null;
+  });
+  /** A new version starts from the latest, once it was read or could not be. */
+  protected readonly latestRead = computed(() => !!this.read() || !!this.versionRes.error());
 
-  protected view(version: number): void {
-    this.viewing.set(version);
+  protected zipUrl(): string {
+    return skillVersionUrl(this.current.id() ?? '', this.skillId(), this.viewing() ?? 1);
   }
 
-  protected zipUrl(version: number): string {
-    return skillVersionUrl(this.current.id() ?? '', this.skillId(), version);
+  protected zip(): string {
+    return zipName(this.skill()?.name ?? 'skill', this.viewing() ?? 1);
   }
 
-  protected zip(version: number): string {
-    return zipName(this.skill()?.name ?? 'skill', version);
+  /** A new version was stored, or there was nothing new: the skill shows as the server has it. */
+  protected onVersion(skill: Skill): void {
+    this.skillRes.set(skill);
+    this.changes.changed('skills');
+    void this.router.navigate(this.link(), {
+      queryParams: { write: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
-  protected readonly plural = plural;
+  // --- Sharing ---------------------------------------------------------------------------------
 
-  // --- A new version ---------------------------------------------------------------------------
-
-  protected readonly uploadOpen = signal(false);
-  protected readonly draft = signal<SkillUploadDraft>(emptyUpload(''));
-  protected readonly uploadProblem = signal<string | null>(null);
-  protected readonly uploadError = signal<UploadFailure | null>(null);
-  protected readonly uploading = signal(false);
-  /** The latest version's files: a SKILL.md written here leaves the others out. */
-  protected readonly latestFileCount = computed(() => {
-    const s = this.skill();
-    return s?.versions.find((v) => v.version === s.latestVersion)?.fileCount ?? null;
+  protected readonly sharing = new SkillSharing(
+    computed(() => this.current.id()),
+    this.skill,
+    computed(() => this.part() === 'sharing' && !!this.skill()?.editableByMe),
+  );
+  protected readonly sharingNote = computed(() => {
+    const skill = this.skill();
+    return skill ? skillSharingNote(skill, this.caller.id(), true) : '';
   });
 
-  /**
-   * Opens the form, starting from the latest version's SKILL.md when it was read, else from a
-   * front matter with the skill's name and description.
-   */
-  protected openUpload(): void {
-    const s = this.skill();
-    if (!s) return;
-    const latest = this.version();
-    const text =
-      latest && latest.version === s.latestVersion
-        ? latest.skillMd
-        : `---\nname: ${s.name}\ndescription: ${s.description}\n---\n`;
-    this.draft.set(emptyUpload(text));
-    this.uploadProblem.set(null);
-    this.uploadError.set(null);
-    this.uploadOpen.set(true);
+  constructor() {
+    // What was ticked and not saved goes with the sharing it was ticked in.
+    effect(() => {
+      if (this.part() !== 'sharing') untracked(() => this.sharing.discard());
+    });
   }
 
-  protected changeDraft(draft: SkillUploadDraft): void {
-    this.draft.set(draft);
-    this.uploadProblem.set(null);
-    this.uploadError.set(null);
+  protected async saveShares(): Promise<void> {
+    const saved = await this.sharing.save();
+    if (!saved) return;
+    this.skillRes.set(saved);
+    this.changes.changed('skills');
+    if (this.wide()) this.leaveSharing();
   }
 
-  protected async upload(event: Event): Promise<void> {
-    event.preventDefault();
-    const companyId = this.current.id();
-    const s = this.skill();
-    if (!companyId || !s || this.uploading()) return;
-    const draft = this.draft();
-    const name = draft.source === 'write' ? frontMatterName(draft.skillMd) : null;
-    const problem =
-      uploadDraftProblem(draft) ??
-      (name && name !== s.name
-        ? `A new version keeps the skill’s name: write name: ${s.name} in the front matter of SKILL.md.`
-        : null);
-    this.uploadProblem.set(problem);
-    this.uploadError.set(null);
-    if (problem) return;
-    this.uploading.set(true);
-    try {
-      const response = await this.api.invoke$Response(addSkillVersion, {
-        companyId,
-        skillId: s.id,
-        body: uploadBody(draft),
-      });
-      const skill = response.body;
-      this.uploadOpen.set(false);
-      if (response.status === 200) {
-        this.notify.warning(
-          'Nothing new to store',
-          `These are the same files as version ${skill.latestVersion}, so no version was added.`,
-        );
-      } else {
-        this.notify.success(
-          `Version ${skill.latestVersion} stored`,
-          'No agent moves to it by itself: their editors see that it is there.',
-        );
-      }
-      this.skillRes.set(skill);
-    } catch (error) {
-      this.uploadError.set(uploadFailure(error, s.name));
-    } finally {
-      this.uploading.set(false);
-    }
+  protected leaveSharing(): void {
+    void this.router.navigate(this.link(), {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
+  }
+
+  // --- The rare actions ------------------------------------------------------------------------
+
+  protected readonly actions = computed<readonly MenuAction[]>(() => {
+    const v = this.viewed();
+    return [
+      {
+        id: 'download-skill',
+        label: 'Download as a zip',
+        note: v ? `Version ${v.version}, ${plural(v.fileCount, 'file')}` : undefined,
+        icon: 'lucideDownload',
+      },
+      ...(this.skill()?.editableByMe
+        ? [{ id: 'delete-skill', label: 'Delete skill…', icon: 'lucideTrash2', danger: true }]
+        : []),
+    ];
+  });
+
+  protected act(id: string): void {
+    if (id === 'delete-skill') this.askDelete();
+    else if (id === 'download-skill') this.download();
+  }
+
+  private download(): void {
+    const link = document.createElement('a');
+    link.href = this.zipUrl();
+    link.download = this.zip();
+    link.click();
   }
 
   // --- Delete ----------------------------------------------------------------------------------
@@ -590,31 +595,13 @@ export class SkillPage {
   protected readonly deleteError = signal<string | null>(null);
   /** Whether the delete also takes the skill from every agent that pins it. */
   protected readonly removeFromAgents = signal(false);
-  protected readonly pinningAgents = computed(() => {
+  protected readonly itsAgents = computed(() => {
     const n = this.skill()?.agentCount;
-    return n === null || n === undefined
-      ? 'the agents that pin it'
-      : `the ${plural(n, 'agent')} that pin it`;
-  });
-  protected readonly deleteText = computed(() => {
-    const n = this.skill()?.agentCount;
-    if (this.removeFromAgents()) {
-      const agents =
-        n === null || n === undefined
-          ? 'Agents that pin it'
-          : `The ${plural(n, 'agent')} that pin it`;
-      return `${agents} lose it at their next turn. It leaves the library: nobody can add it to an agent again, and its name is free again. You can’t undo this.`;
-    }
-    const agents =
-      n === null || n === undefined
-        ? 'Agents that pin a version of it keep that version'
-        : n === 0
-          ? 'No agent pins it now; one that did would keep its version'
-          : `The ${plural(n, 'agent')} that pin a version of it keep that version`;
-    return `${agents}, and their runs still get it. It leaves the library: nobody can add it to an agent or move a pin to another of its versions, and its name is free again. You can’t undo this.`;
+    if (n === null || n === undefined) return 'the agents that have it';
+    return n === 1 ? 'the agent that has it' : `the ${n} agents`;
   });
 
-  protected askDelete(): void {
+  private askDelete(): void {
     this.deleteError.set(null);
     this.removeFromAgents.set(false);
     this.deleteOpen.set(true);
@@ -634,13 +621,12 @@ export class SkillPage {
         ...(removing ? { removeFromAgents: true } : {}),
       });
       this.deleteOpen.set(false);
-      this.notify.success(
-        `${s.name} deleted`,
-        removing
-          ? 'It was removed from the agents that pinned it.'
-          : 'The agents that pin it keep their version.',
-      );
-      void this.router.navigate(['/c', companyId, 'skills']);
+      this.changes.changed('skills');
+      const agents = removing
+        ? 'It was removed from the agents that had it.'
+        : 'The agents that have it keep their version.';
+      this.notify.success(`${s.name} deleted`, s.agentCount === 0 ? undefined : agents);
+      void this.router.navigate(['/c', companyId, 'skills'], { queryParamsHandling: 'preserve' });
     } catch (error) {
       this.deleteError.set(problemMessage(error, NOT_EDITABLE));
     } finally {

@@ -1,6 +1,6 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter, Router } from '@angular/router';
+import { provideRouter } from '@angular/router';
 import type { Agent } from '../../../api/generated/models';
 import { anAgent, aTestCase, IDS } from '../../../testing/fixtures';
 import {
@@ -18,7 +18,6 @@ describe('AgentTests (ADR-0138)', () => {
   let fixture: ComponentFixture<AgentTests>;
   let http: HttpTestingController;
   let el: HTMLElement;
-  let navigate: ReturnType<typeof vi.spyOn>;
 
   async function open(agent: Agent | null, testId?: string): Promise<void> {
     TestBed.configureTestingModule({
@@ -30,7 +29,6 @@ describe('AgentTests (ADR-0138)', () => {
         fakeNotify().provider,
       ],
     });
-    navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AgentTests);
     fixture.componentRef.setInput('agentId', IDS.agent);
@@ -49,10 +47,11 @@ describe('AgentTests (ADR-0138)', () => {
     await open(anAgent({ editableByMe: true }));
     http.expectOne(`${AGENT}/test-cases`).flush({ items: [aTestCase()], limit: 50 });
     await settle();
-    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Test cases of Business analyst');
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Test cases');
+    expect(el.querySelector('header p')?.textContent?.trim()).toBe('Business analyst, version 4');
     expect(el.querySelector('[data-testid=add-test-case]')).not.toBeNull();
-    expect(el.querySelector('[data-testid=edit-agent]')?.getAttribute('href')).toBe(
-      `/c/c1/agents/${IDS.agent}/edit`,
+    expect(el.querySelector('a[aria-label="Back to Business analyst"]')?.getAttribute('href')).toBe(
+      `/c/c1/agents/${IDS.agent}`,
     );
   });
 
@@ -69,17 +68,17 @@ describe('AgentTests (ADR-0138)', () => {
     expect(el.textContent).toContain('Page not found');
   });
 
-  it('opens the comparison its address names, and forgets it once closed', async () => {
+  it('opens the test its address names, over the list it closes to', async () => {
     await open(anAgent({ editableByMe: true }), 'test-1');
     http.expectOne(`${AGENT}/test-cases`).flush({ items: [], limit: 50 });
     http
       .expectOne(`${AGENT}/tests/test-1`)
       .flush(problem(404), { status: 404, statusText: 'Not Found' });
     await settle();
-    document
-      .querySelector<HTMLButtonElement>('[data-testid=test-comparison] [hlmDialogClose]')!
-      .click();
-    await settle();
-    expect(navigate).toHaveBeenCalledWith([], { queryParams: { testId: null }, replaceUrl: true });
+    expect(el.querySelector('[data-testid=comparison-error]')).not.toBeNull();
+    // Once closed, it does not open again on a reload.
+    expect(el.querySelector('a[aria-label="Back to the test cases"]')?.getAttribute('href')).toBe(
+      `/c/c1/agents/${IDS.agent}/tests`,
+    );
   });
 });
