@@ -17,13 +17,13 @@ import {
   aWaitingBinding,
   IDS,
 } from '../testing/fixtures';
-import { WhoActsWhoPays, WhoActsWhoPaysLine } from './who-acts-who-pays';
+import { WhoActsWhoPays } from './who-acts-who-pays';
 import {
   bindingLine,
   budgetLeft,
-  conversationLineView,
   conversationPayerLine,
   conversationPayerShort,
+  conversationShort,
   fromConversation,
   fromReadiness,
   fromRun,
@@ -173,9 +173,6 @@ describe('who acts and who pays in a conversation', () => {
     expect(bindingLine(aFixedBinding({ access: 'WRITE' }), true).text).toBe(
       "Jira: svc-reader's reader-bot, chosen by the trigger",
     );
-    expect(
-      conversationLineView(aConversation({ bindings: [aFixedBinding()] })).parts[0].lines[0].text,
-    ).toBe("Jira: svc-reader's reader-bot, chosen by the trigger, read-only");
   });
 
   it('says “your” for the reader’s own budget, with what is left', () => {
@@ -298,55 +295,23 @@ describe('WhoActsWhoPays', () => {
   });
 });
 
-describe('who acts and who pays in one line', () => {
-  const text = (view: ReturnType<typeof conversationLineView>) =>
-    view.parts.map((p) => [p.label, p.lines.map((l) => l.text).join(', ')].join(' ').trim());
+describe('who acts and who pays in a few words', () => {
+  const alice = { principalId: IDS.alice };
 
-  it('says the three parts in a few words, for the reader', () => {
-    const view = conversationLineView(
-      aConversation({ bindings: [aBinding(), aGrantedBinding({ systemId: IDS.jira })] }),
-      { principalId: IDS.alice },
-      aModelAccess(),
+  it('says who pays, as the reader would', () => {
+    expect(conversationShort(aConversation(), alice, aModelAccess())).toBe(
+      'Your budget, $38.20 left',
     );
-    expect(text(view)).toEqual([
-      'Acts as GitHub: your own account, GitHub: via Analysts, read-only',
-      'Pays from your budget, $38.20 left',
-      'Runs on office',
-    ]);
-    expect(view.tone).toBe('ok');
+    expect(conversationShort(aConversation(), { principalId: IDS.owner })).toBe(
+      'Alice Novak’s budget',
+    );
   });
 
-  it('names the person’s accounts and budget for the Owner who reads it', () => {
-    const view = conversationLineView(aConversation(), { principalId: IDS.owner });
-    expect(text(view).slice(0, 2)).toEqual([
-      'Acts as GitHub: Alice Novak’s own account',
-      'Pays from Alice Novak’s budget',
-    ]);
-  });
-
-  it('takes the icon of the part that most needs a look', () => {
-    expect(
-      conversationLineView(aConversation({ bindings: [aBinding(), aWaitingBinding()] }), {
-        principalId: IDS.alice,
-      }).tone,
-    ).toBe('you');
-    expect(
-      conversationLineView(
-        aConversation(),
-        { principalId: IDS.alice },
-        aModelAccess({ keyStatus: 'BUDGET_SPENT', spentUsd: 50 }),
-      ).tone,
-    ).toBe('blocked');
-  });
-
-  it('says systems connect later before any is bound, and the runtime before any turn', () => {
-    const view = conversationLineView(aConversation({ bindings: [], turns: [] }));
-    expect(text(view)).toEqual([
-      'Systems connect when first needed',
-      'Pays from Alice Novak’s budget',
-      'Runs Claude Code',
-    ]);
-    expect(view.tone).toBe('later');
+  it('says first what waits for the reader', () => {
+    const waiting = aConversation({ bindings: [aBinding(), aWaitingBinding()] });
+    const said = conversationShort(waiting, alice, aModelAccess());
+    expect(said).toBe(fromConversation(waiting, alice).acts.find((l) => l.tone === 'you')?.text);
+    expect(conversationShort(waiting, { principalId: IDS.owner })).toBe('Alice Novak’s budget');
   });
 
   it('says a subscription whose host was removed can no longer pay', () => {
@@ -360,28 +325,5 @@ describe('who acts and who pays in one line', () => {
     expect(
       conversationPayerShort(aConversation({ payer }), { principalId: IDS.alice }),
     ).toMatchObject({ tone: 'gone' });
-  });
-});
-
-describe('WhoActsWhoPaysLine', () => {
-  it('draws the parts on one line, orange only where the reader acts', async () => {
-    const fixture = TestBed.createComponent(WhoActsWhoPaysLine);
-    fixture.componentRef.setInput(
-      'conversation',
-      aConversation({ bindings: [aBinding(), aWaitingBinding()] }),
-    );
-    fixture.componentRef.setInput('principalId', IDS.alice);
-    fixture.componentRef.setInput('access', aModelAccess());
-    await fixture.whenStable();
-    const el: HTMLElement = fixture.nativeElement;
-    expect(el.getAttribute('data-testid')).toBe('who-acts-who-pays');
-    expect(el.querySelector('[role=group]')?.getAttribute('aria-label')).toBe(
-      'Who acts and who pays',
-    );
-    expect(el.querySelector('[data-part=acts]')?.textContent).toContain('GitHub: your own account');
-    expect(el.querySelectorAll('.text-human')).toHaveLength(2);
-    expect(el.querySelector('[data-part=pays]')?.textContent).toContain('your budget, $38.20 left');
-    // On a phone it is one line cut short, without where it runs.
-    expect(el.querySelector('[data-part=runs]')?.className).toContain('max-sm:hidden');
   });
 });

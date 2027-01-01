@@ -1,6 +1,4 @@
 import {
-  afterEveryRender,
-  afterNextRender,
   afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
@@ -10,7 +8,6 @@ import {
   effect,
   type ElementRef,
   inject,
-  Injector,
   input,
   resource,
   signal,
@@ -18,38 +15,33 @@ import {
   viewChild,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronDown, lucidePaperclip, lucideTriangleAlert } from '@ng-icons/lucide';
-import { HlmSheetImports } from '@spartan-ng/helm/sheet';
+import { lucideArrowDown, lucidePaperclip, lucideTriangleAlert } from '@ng-icons/lucide';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
 import { getAgent, listMyAccounts } from '../../../api/generated/functions';
-import type { Conversation, ConversationBinding } from '../../../api/generated/models';
+import type { Conversation, ConversationBinding, Decision } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
 import { sameParams } from '../../../core/paged-resource';
-import { mediaQuery } from '../../../core/media-query';
+import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { isBreakGlass, isMember, isViewer, managesCompany } from '../../../core/permissions';
-import { EndFollower, prefersReducedMotion } from '../../../core/scroll-anchor';
+import { ThreadScroll } from '../../../core/scroll-anchor';
+import { tabKeyTarget } from '../../../core/tab-keys';
 import { continueBindingAfterSignIn } from '../../../shared/binding-card';
 import { chatPlaceView } from '../../../shared/chat/chat-place';
-import {
-  ConversationReads,
-  ConversationReadsButton,
-  OWNER_READS_TEXT,
-} from '../../../shared/conversation-reads';
 import { ErrorState } from '../../../shared/error-state';
+import { OwnAnswer } from '../../../shared/own-answer';
 import { PinnedCards, type PinnedJump } from '../../../shared/pinned-cards';
 import { type SignInResult, signInReturn } from '../../../shared/sign-in-result';
-import { WhoActsWhoPays, WhoActsWhoPaysLine } from '../../../shared/who-acts-who-pays';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { NotFound } from '../../not-found';
 import { ConversationDrafts } from '../drafts/conversation-drafts';
 import { Composer } from './composer';
 import { ConversationCards } from './conversation-cards';
-import { ConversationHeader, ConversationMeta } from './conversation-header';
-import { ConversationSide } from './conversation-side';
+import { ConversationHeader } from './conversation-header';
+import { ConversationSide, type ConversationTab } from './conversation-side';
 import { ConversationStatus } from './conversation-status';
 import { ConversationStore } from './conversation-store';
 import { conversationPhase, openQuestions, turnActive } from './conversation-view';
@@ -60,28 +52,25 @@ import { ConversationProposals } from './conversation-proposals';
 import { ConversationTestNote } from './conversation-test-note';
 
 /**
- * The conversation page, `conversations/:conversationId` (plan §4.1): one agent's work for one
- * person, readable at a glance: what was said, what the agent does, what it needs from you, with
- * whose accounts and on whose budget. The thread comes first.
+ * The conversation page, `conversations/:conversationId` (plan §4.1, ADR-0145): one agent's work
+ * for one person. It is a screen of its own: the header and the message box stay, and only the
+ * thread between them scrolls.
  *
- * The head spans the width: the header (`ConversationHeader`: title, state, the agent, key and
- * branch, the subject, the menu), then one quiet line of who acts and who pays
- * (`app-who-acts-who-pays-line`), whose "Details" opens the full panel in place, and, for its
- * person, the standing Owner notice as an eye button that lists who else read it
- * (`app-conversation-reads-button`, W7). Below, the thread sheet and, from `lg`, a 20rem side
- * column (`ConversationSide`: W4c's outputs and files, the workspace, hosts and turns) start on
- * the same line; the open panel sits above the thread, level with the side column.
+ * It has three parts: the thread, the files and the details (`ConversationSide`). From `lg` the
+ * thread stands beside a column with the other two; below it each is a tab that keeps its place.
+ * From 90rem the list stands beside it (`Conversations`, its parent), and the way back becomes a
+ * way to close it.
  *
- * The thread: the messages and turns (`MessageList`, with W4b's decision cards where they were
- * raised and the live turn), what the state means (`ConversationStatus`), the Connect cards
- * (`ConversationCards`), the Setup assistant's drafts for its person (`ConversationDrafts`, ADR-0127),
- * and the composer, which sticks to the bottom of the screen as the page scrolls, with W4b's
- * `app-pinned-cards` above it while the reader's open cards in the thread are out of view. The Owner, who is not its person, gets the banner where the composer would be
+ * The thread: where a trigger's conversation lives, a test's case or a shadow's proposals, then the
+ * messages and turns (`MessageList`, with W4b's decision cards where they were raised and the live
+ * turn), what the state means (`ConversationStatus`), the Connect cards (`ConversationCards`) and
+ * the Setup assistant's drafts for its person (`ConversationDrafts`, ADR-0127). It opens at what
+ * waits on the reader, else at the newest answer (`ThreadScroll`); while the reader is elsewhere in
+ * it, a button leads to the end, and one line (`PinnedCards`) to an open card out of view.
+ *
+ * Under it the message box (`Composer`), which also takes the own answer to a card's question
+ * (`OwnAnswer`). The Owner, who is not its person, gets the banner where it would be
  * (`OwnerNotice`); a conversation a chat holds says where to write instead.
- *
- * On a phone the header and the line shrink to a few lines, and "Details" opens a sheet with what
- * they leave out (what the conversation is, who acts and who pays, who read it) and the side
- * column; from `sm` to `lg` the sheet holds the side column.
  *
  * The conversation lives in a `ConversationStore` (freshness: every answer replaces it, the live
  * turn's stream drives it, otherwise it polls while visible). Back from a sign-in a Connect card
@@ -91,15 +80,11 @@ import { ConversationTestNote } from './conversation-test-note';
   selector: 'app-conversation-page',
   imports: [
     NgIcon,
-    HlmSheetImports,
     HlmSkeleton,
     Composer,
     ConversationCards,
     ConversationHeader,
-    ConversationMeta,
     ConversationSide,
-    ConversationReads,
-    ConversationReadsButton,
     ConversationStatus,
     ErrorState,
     MessageList,
@@ -111,22 +96,25 @@ import { ConversationTestNote } from './conversation-test-note';
     TrackerPlaceNotice,
     ConversationProposals,
     ConversationTestNote,
-    WhoActsWhoPays,
-    WhoActsWhoPaysLine,
   ],
   providers: [
     ConversationStore,
-    provideIcons({ lucideChevronDown, lucidePaperclip, lucideTriangleAlert }),
+    OwnAnswer,
+    provideIcons({ lucideArrowDown, lucidePaperclip, lucideTriangleAlert }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block', 'data-testid': 'conversation-page' },
+  host: {
+    class:
+      'bg-card flex min-h-0 min-w-0 flex-1 flex-col overflow-clip md:m-3 md:rounded-[20px] md:border min-[90rem]:ms-0',
+    'data-testid': 'conversation-page',
+  },
   template: `
     @let companyId = current.id() ?? '';
     @if (store.notFound()) {
-      <app-not-found />
+      <app-not-found class="overflow-y-auto" />
     } @else if (conversation(); as c) {
       <div
-        class="flex min-w-0 flex-col gap-3.5"
+        class="flex min-h-0 min-w-0 flex-1 flex-col"
         [attr.data-phase]="phase()"
         [attr.data-conversation-id]="c.id"
       >
@@ -137,97 +125,80 @@ import { ConversationTestNote } from './conversation-test-note';
           [canAct]="canAct()"
           [agentPaused]="agentPaused()"
           [agentEditable]="agentEditable()"
-          (details)="detailsOpen.set(true)"
-        >
-          <app-who-acts-who-pays-line
-            [conversation]="c"
-            [access]="caller.modelAccess()"
-            [principalId]="caller.id()"
+          [beside]="beside()"
+        />
+        @if (!wide()) {
+          <div
+            class="bg-card flex shrink-0 border-b px-2"
+            role="tablist"
+            aria-label="Parts of the conversation"
+            data-testid="conversation-tabs"
           >
-            <button
-              type="button"
-              class="text-foreground hover:bg-accent focus-visible:ring-ring/50 inline-flex min-h-7 shrink-0 items-center gap-1 rounded-lg px-1.5 font-semibold outline-none focus-visible:ring-3 max-sm:hidden"
-              data-testid="who-acts-details"
-              [attr.aria-controls]="wapOpen() ? 'who-acts-panel' : null"
-              [attr.aria-expanded]="wapOpen()"
-              (click)="wapOpen.set(!wapOpen())"
-            >
-              {{ wapOpen() ? 'Hide details' : 'Details'
-              }}<span class="sr-only"> of who acts and who pays</span>
-              <ng-icon
-                name="lucideChevronDown"
-                size="14"
-                class="transition-transform duration-150 motion-reduce:transition-none"
-                aria-hidden="true"
-                [class.rotate-180]="wapOpen()"
-              />
-            </button>
-            @if (mine()) {
-              <!-- The standing Owner notice, and who read it besides its person (package 6, W7). -->
-              <app-conversation-reads-button
-                class="ms-auto max-sm:hidden"
-                [companyId]="companyId"
-                [conversationId]="c.id"
-              />
-            }
-          </app-who-acts-who-pays-line>
-        </app-conversation-header>
-
-        <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-          <div class="flex min-w-0 flex-col gap-3">
-            @if (wapOpen()) {
-              <app-who-acts-who-pays
-                id="who-acts-panel"
-                class="max-sm:hidden"
-                [conversation]="c"
-                [access]="caller.modelAccess()"
-                [principalId]="caller.id()"
-                [columns]="true"
-              />
-            }
-            <!-- A trigger's conversation: where it lives, and where people talk (W5). -->
-            <app-tracker-place-notice [conversation]="c" [openQuestions]="questions()" />
-            <!-- A test of the agent (ADR-0138): the case it repeats and the way to the comparison. -->
-            @if (c.test) {
-              <app-conversation-test-note
-                [conversation]="c"
-                [companyId]="companyId"
-                [mine]="mine()"
-              />
-            }
-            <!-- A shadow conversation (ADR-0126): what it would have written, beside what people did. -->
-            @if (c.shadow) {
-              <app-conversation-proposals
-                [companyId]="companyId"
-                [conversationId]="c.id"
-                [subjectKey]="c.subject?.key ?? null"
-                [tracked]="c.place === 'TRACKER_ISSUE'"
-                [test]="!!c.test"
-                [revision]="c"
-              />
-            }
-
-            @if (store.refreshError(); as error) {
-              <p
-                class="text-warning flex items-start gap-2 text-xs"
-                role="status"
-                data-testid="refresh-error"
+            @for (t of tabs(); track t.id) {
+              <button
+                type="button"
+                role="tab"
+                class="text-muted-foreground aria-selected:text-foreground aria-selected:border-primary focus-visible:ring-ring/50 inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-t-sm border-b-2 border-transparent text-sm font-semibold outline-none focus-visible:ring-3"
+                [id]="'conversation-tab-' + t.id"
+                [attr.aria-selected]="tab() === t.id"
+                [attr.aria-controls]="'conversation-' + t.id + '-panel'"
+                [tabIndex]="tab() === t.id ? 0 : -1"
+                [attr.data-testid]="'tab-' + t.id"
+                (click)="tab.set(t.id)"
+                (keydown)="onTabKeys($event)"
               >
-                <ng-icon name="lucideTriangleAlert" class="mt-0.5 shrink-0" aria-hidden="true" />
-                Couldn't read the conversation again: {{ refreshMessage(error) }} It shows as it
-                was; Tinfirm tries again.
-              </p>
+                {{ t.label }}
+                @if (t.count) {
+                  <span class="font-mono text-xs font-medium tabular-nums">{{ t.count }}</span>
+                }
+              </button>
             }
+          </div>
+        }
 
-            <section
-              #thread
-              class="bg-card flex min-w-0 flex-col rounded-[20px]"
-              aria-label="Conversation"
-              data-testid="thread"
+        <div
+          class="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] [grid-template-areas:'body'] lg:grid-cols-[minmax(0,1fr)_18.5rem] lg:[grid-template-areas:'body_side']"
+        >
+          <section
+            id="conversation-thread-panel"
+            class="flex min-h-0 min-w-0 flex-col [grid-area:body]"
+            aria-label="Conversation"
+            data-testid="thread"
+            [class.max-lg:invisible]="tab() !== 'thread'"
+            [attr.role]="wide() ? null : 'tabpanel'"
+          >
+            <div
+              #scroller
+              class="focus-visible:ring-ring/50 relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none focus-visible:ring-3 focus-visible:ring-inset"
+              tabindex="0"
+              data-testid="thread-scroller"
             >
-              <!-- Where the thread starts: once it is scrolled past, the reader is in the thread. -->
-              <div class="h-0" aria-hidden="true" #threadStart></div>
-              <div class="flex min-w-0 flex-col gap-5 px-3.5 pt-4 pb-4 sm:px-6 sm:pt-5" #turns>
+              <div
+                #content
+                class="mx-auto flex max-w-[52rem] min-w-0 flex-col gap-5 px-4 pt-4 sm:px-6 sm:pt-5"
+                [class]="pinnable() ? 'pb-20' : 'pb-4'"
+              >
+                <!-- A trigger's conversation: where it lives, and where people talk (W5). -->
+                <app-tracker-place-notice [conversation]="c" [openQuestions]="questions()" />
+                <!-- A test of the agent (ADR-0138): the case it repeats and the way to the comparison. -->
+                @if (c.test) {
+                  <app-conversation-test-note
+                    [conversation]="c"
+                    [companyId]="companyId"
+                    [mine]="mine()"
+                  />
+                }
+                <!-- A shadow conversation (ADR-0126): what it would have written, beside what people did. -->
+                @if (c.shadow) {
+                  <app-conversation-proposals
+                    [companyId]="companyId"
+                    [conversationId]="c.id"
+                    [subjectKey]="c.subject?.key ?? null"
+                    [tracked]="c.place === 'TRACKER_ISSUE'"
+                    [test]="!!c.test"
+                    [revision]="c"
+                  />
+                }
                 <app-message-list
                   [conversation]="c"
                   [companyId]="companyId"
@@ -235,7 +206,7 @@ import { ConversationTestNote } from './conversation-test-note';
                   [payerMine]="payerMine()"
                   [reader]="reader()"
                   [agentEditable]="agentEditable()"
-                  (decided)="store.replaceDecision($event)"
+                  (decided)="onDecided($event)"
                   (outdated)="store.acted()"
                   (runStatus)="store.refresh()"
                   (runEnded)="store.refresh()"
@@ -267,131 +238,104 @@ import { ConversationTestNote } from './conversation-test-note';
                   />
                 }
               </div>
-              @if (composing() || banner()) {
-                <!-- The composer, or the Owner's banner in its place, stays at the bottom of the
-                     screen while the thread is on it. -->
-                <div
-                  class="bg-card before:from-card sticky bottom-0 z-[2] rounded-b-[20px] px-3.5 pt-2 pb-[calc(1rem+env(safe-area-inset-bottom))] before:pointer-events-none before:absolute before:inset-x-0 before:-top-4 before:h-4 before:bg-linear-to-t before:to-transparent sm:px-6"
-                  data-testid="composer-dock"
+            </div>
+
+            <div class="relative shrink-0 px-3 pb-3.5 sm:px-6" data-testid="composer-dock">
+              <!-- Over the thread's end, not above the box: the thread keeps its height. -->
+              <div
+                class="pointer-events-none absolute inset-x-3 bottom-full flex flex-col items-end gap-2 pb-2 *:pointer-events-auto sm:inset-x-6"
+              >
+                @if (scroll.away()) {
+                  <button
+                    type="button"
+                    class="bg-card hover:bg-accent focus-visible:ring-ring/50 inline-flex size-11 items-center justify-center rounded-full border shadow-[0_6px_16px_-4px_rgb(0_0_0/0.25)] outline-none focus-visible:ring-3 md:size-10"
+                    aria-label="Go to the latest"
+                    title="Go to the latest"
+                    data-testid="thread-latest"
+                    (click)="scroll.toEnd()"
+                  >
+                    <ng-icon name="lucideArrowDown" class="text-xl" aria-hidden="true" />
+                  </button>
+                }
+                @if (!cardsInView()) {
+                  <app-pinned-cards
+                    class="w-full"
+                    [decisions]="c.decisions"
+                    [bindings]="mine() ? c.bindings : []"
+                    [agentName]="c.agentName"
+                    [mine]="pinsMine()"
+                    (jump)="jumpTo($event)"
+                  />
+                }
+              </div>
+              @if (store.refreshError(); as error) {
+                <p
+                  class="text-warning flex items-start gap-2 pt-2 text-xs"
+                  role="status"
+                  data-testid="refresh-error"
                 >
-                  @if (composing()) {
-                    @if (inThread() && !cardsInView()) {
-                      <!-- What waits on the reader, while they read the thread away from its cards. -->
-                      <app-pinned-cards
-                        class="mb-2"
-                        [decisions]="c.decisions"
-                        [bindings]="c.bindings"
-                        [companyId]="companyId"
-                        [conversationId]="c.id"
-                        [agentName]="c.agentName"
-                        [agentId]="c.agentId"
-                        [agentEditable]="agentEditable()"
-                        [signInSystems]="signInSystems()"
-                        [mine]="pinsMine()"
-                        [returnTo]="returnTo()"
-                        (decided)="store.replaceDecision($event)"
-                        (outdated)="store.acted()"
-                        (bindingChanged)="onBinding($event)"
-                        [compact]="narrow()"
-                        (jump)="jumpTo($event)"
-                      />
-                    }
-                    <app-composer
-                      [agentName]="c.agentName"
-                      [openQuestions]="questions()"
-                      [turnActive]="active()"
-                      [external]="composerNote()"
-                      [answersOnly]="answersOnly()"
-                      [postedWhere]="postedWhere()"
-                      (posted)="onPosted()"
-                    >
-                      @if (canAttach()) {
-                        <button
-                          composerActions
-                          type="button"
-                          class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 inline-flex size-[34px] shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-3 max-sm:size-11"
-                          aria-label="Add a file"
-                          title="Add a file"
-                          data-testid="composer-attach"
-                          (click)="attach()"
-                        >
-                          <ng-icon name="lucidePaperclip" class="text-base" aria-hidden="true" />
-                        </button>
-                      }
-                    </app-composer>
-                  } @else if (viewer()) {
-                    <app-viewer-notice place="conversation" />
-                  } @else {
-                    <app-owner-notice [conversation]="c" />
-                  }
-                </div>
+                  <ng-icon name="lucideTriangleAlert" class="mt-0.5 shrink-0" aria-hidden="true" />
+                  Couldn't read the conversation again: {{ refreshMessage(error) }} It shows as it
+                  was; Tinfirm tries again.
+                </p>
               }
-            </section>
-          </div>
+              @if (composing()) {
+                <app-composer
+                  class="pt-2"
+                  [agentName]="c.agentName"
+                  [openQuestions]="questions()"
+                  [turnActive]="active()"
+                  [external]="composerNote()"
+                  [answersOnly]="answersOnly()"
+                  [postedWhere]="postedWhere()"
+                  (posted)="scroll.follow()"
+                >
+                  @if (canAttach()) {
+                    <button
+                      composerActions
+                      type="button"
+                      class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-3"
+                      aria-label="Add a file"
+                      title="Add a file"
+                      data-testid="composer-attach"
+                      (click)="side()?.pickFile()"
+                    >
+                      <ng-icon name="lucidePaperclip" class="text-xl" aria-hidden="true" />
+                    </button>
+                  }
+                </app-composer>
+              } @else if (banner()) {
+                @if (viewer()) {
+                  <app-viewer-notice class="block pt-2" place="conversation" />
+                } @else {
+                  <app-owner-notice class="pt-2" [conversation]="c" />
+                }
+              }
+            </div>
+          </section>
 
-          <aside
-            class="bg-card hidden min-w-0 rounded-[14px] border px-4 lg:block"
-            aria-label="Details"
-          >
-            <app-conversation-side
-              #side
-              [conversation]="c"
-              [companyId]="companyId"
-              [mine]="mine()"
-              [mayAcknowledge]="mayAcknowledge()"
-              (changed)="store.acted()"
-            />
-          </aside>
-        </div>
-      </div>
-
-      <hlm-sheet
-        side="right"
-        [state]="detailsOpen() ? 'open' : 'closed'"
-        (closed)="detailsOpen.set(false)"
-      >
-        <hlm-sheet-content
-          *hlmSheetPortal="let ctx"
-          class="w-[min(22rem,92vw)] gap-0 overflow-y-auto p-5"
-        >
-          <hlm-sheet-header>
-            <h2 hlmSheetTitle>Details</h2>
-          </hlm-sheet-header>
-          <!-- On a phone, what the head leaves out. -->
-          <div class="flex flex-col gap-4 border-b pt-2 pb-4 sm:hidden">
-            <app-conversation-meta [conversation]="c" [companyId]="companyId" [mine]="mine()" />
-            <app-who-acts-who-pays
-              [conversation]="c"
-              [access]="caller.modelAccess()"
-              [principalId]="caller.id()"
-              [framed]="false"
-            />
-            @if (mine()) {
-              <app-conversation-reads
-                class="bg-muted block rounded-xl px-3 py-2.5"
-                [companyId]="companyId"
-                [conversationId]="c.id"
-                [intro]="ownerReads"
-              />
-            }
-          </div>
           <app-conversation-side
             [conversation]="c"
             [companyId]="companyId"
             [mine]="mine()"
             [mayAcknowledge]="mayAcknowledge()"
+            [principalId]="caller.id()"
+            [access]="caller.modelAccess()"
+            [tab]="wide() ? null : tab()"
             (changed)="store.acted()"
+            (refused)="tab.set('files')"
           />
-        </hlm-sheet-content>
-      </hlm-sheet>
+        </div>
+      </div>
     } @else if (store.error(); as error) {
       <app-error-state
+        class="overflow-y-auto p-4"
         [error]="error"
         heading="Couldn't open this conversation"
         (retry)="reload()"
       />
     } @else {
-      <div class="flex flex-col gap-3" aria-busy="true" data-testid="conversation-loading">
+      <div class="flex flex-col gap-3 p-4" aria-busy="true" data-testid="conversation-loading">
         <span class="sr-only" role="status">Loading the conversation…</span>
         <hlm-skeleton class="h-7 w-1/2" />
         <hlm-skeleton class="h-4 w-2/3" />
@@ -404,7 +348,6 @@ export class ConversationPage {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
   private readonly doc = inject(DOCUMENT);
-  private readonly injector = inject(Injector);
   protected readonly store = inject(ConversationStore);
   protected readonly current = inject(CurrentCompany);
   protected readonly caller = inject(CallerPrincipal);
@@ -413,16 +356,16 @@ export class ConversationPage {
   readonly conversationId = input.required<string>();
 
   private readonly back = signInReturn();
-  private readonly threadEl = viewChild<ElementRef<HTMLElement>>('thread');
-  private readonly turnsEl = viewChild<ElementRef<HTMLElement>>('turns');
-  private readonly threadStartEl = viewChild<ElementRef<HTMLElement>>('threadStart');
-  private readonly side = viewChild<ConversationSide>('side');
+  private readonly scroller = viewChild<ElementRef<HTMLElement>>('scroller');
+  private readonly content = viewChild<ElementRef<HTMLElement>>('content');
+  protected readonly side = viewChild(ConversationSide);
 
-  /** The details sheet: below `lg` the side column, and on a phone what the head leaves out. */
-  protected readonly detailsOpen = signal(false);
-  /** Who acts and who pays in full, in place above the thread. */
-  protected readonly wapOpen = signal(false);
-  protected readonly ownerReads = OWNER_READS_TEXT;
+  /** From `lg` the files and the details stand beside the thread; below it each part is a tab. */
+  protected readonly wide = mediaQuery('(min-width: 64rem)');
+  /** The list stands beside the page. */
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
+  /** The part that shows below `lg`. */
+  protected readonly tab = signal<ConversationTab>('thread');
 
   protected readonly conversation = computed(() => {
     const c = this.store.conversation();
@@ -503,26 +446,8 @@ export class ConversationPage {
       c.decisions.some((d) => d.status === 'OPEN' && d.mayDecide)
     );
   });
-  /**
-   * A phone, or a screen too short for a whole card above the composer (720px high, where it would
-   * cover half of it): the pinned cards are one line until unfolded.
-   */
-  protected readonly narrow = mediaQuery('(max-width: 39.99rem), (max-height: 50rem)');
-  /** From `lg` the side column stands beside the thread; below it, it is in the sheet. */
-  private readonly wide = mediaQuery('(min-width: 64rem)');
-  /** Where a sign-in started from a pinned Connect card comes back to: this page. */
-  protected readonly returnTo = computed(() => {
-    const companyId = this.current.id();
-    return companyId ? `/c/${companyId}/conversations/${this.conversationId()}` : null;
-  });
   /** Whether one of the reader's open cards in the thread is in view: then nothing is pinned. */
   protected readonly cardsInView = signal(false);
-  /**
-   * Whether the reader has scrolled into the thread, past its start. Above it, the header says what
-   * waits on them, and pinned cards would push the composer below the screen: nothing is pinned.
-   */
-  protected readonly inThread = signal(false);
-
   /** A Viewer never writes, answers or decides (ADR-0077): a note in the composer's place. */
   protected readonly viewer = computed(() => isViewer(this.current.access()));
 
@@ -543,6 +468,26 @@ export class ConversationPage {
   protected readonly canAttach = computed(
     () => this.mine() && this.conversation()?.state === 'OPEN' && this.conversation()?.test == null,
   );
+  protected readonly tabs = computed<{ id: ConversationTab; label: string; count: number }[]>(
+    () => {
+      const c = this.conversation();
+      const files = c ? c.outputs.length + c.attachments.filter((a) => !a.outputId).length : 0;
+      return [
+        { id: 'thread', label: 'Conversation', count: 0 },
+        { id: 'files', label: 'Files', count: files },
+        { id: 'details', label: 'Details', count: 0 },
+      ];
+    },
+  );
+  /** An open card may be pinned over the thread's end: room is kept under its last line. */
+  protected readonly pinnable = computed(() => {
+    const c = this.conversation();
+    return (
+      !!c &&
+      (c.decisions.some((d) => d.status === 'OPEN' && d.mayDecide) ||
+        (this.mine() && c.bindings.some((b) => b.state === 'WAITING')))
+    );
+  });
   protected readonly active = computed(() => {
     const c = this.conversation();
     return !!c && turnActive(c);
@@ -598,15 +543,10 @@ export class ConversationPage {
     const items = this.accounts.hasValue() ? (this.accounts.value()?.items ?? []) : [];
     return new Map(items.map((a) => [a.system.id, a.oauthAvailable]));
   });
-  protected readonly signInSystems = computed(() =>
-    [...this.signIn()].filter(([, available]) => available).map(([systemId]) => systemId),
-  );
 
-  /** Keeps the thread's end in view while the reader is there and the turn grows. */
-  private readonly follower = new EndFollower(
-    this.doc,
-    () => this.threadEl()?.nativeElement,
-    () => this.turnsEl()?.nativeElement,
+  protected readonly scroll = new ThreadScroll(
+    () => untracked(this.scroller)?.nativeElement,
+    () => untracked(this.content)?.nativeElement,
   );
 
   constructor() {
@@ -641,70 +581,67 @@ export class ConversationPage {
       budgetSeen = key;
     });
 
-    // The open cards in the thread ([data-open-card]): while one is in view, nothing is pinned
-    // above the composer. Without IntersectionObserver (old browsers, tests) the thread's cards
-    // stand alone.
-    const view0 = this.doc.defaultView;
-    const Observer = view0?.IntersectionObserver;
-    if (Observer) {
-      const seen = new Set<Element>();
-      const observer = new Observer(
-        (entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) seen.add(entry.target);
-            else seen.delete(entry.target);
-          }
-          this.cardsInView.set(seen.size > 0);
-        },
-        { threshold: 0.25 },
-      );
-      afterRenderEffect({
-        read: () => {
-          this.conversation();
-          const cards = this.turnsEl()?.nativeElement.querySelectorAll('[data-open-card]') ?? [];
-          const now = new Set<Element>(cards);
-          for (const element of seen) if (!now.has(element)) seen.delete(element);
-          observer.disconnect();
-          for (const element of now) observer.observe(element);
-          this.cardsInView.set(seen.size > 0);
-        },
-      });
-      // The thread's start: above the screen once the reader has scrolled past it.
-      const start = new Observer((entries) => {
-        const entry = entries.at(-1);
-        if (entry) this.inThread.set(!entry.isIntersecting && entry.boundingClientRect.top < 0);
-      });
-      let watched: Element | undefined;
-      afterRenderEffect({
-        read: () => {
-          const element = this.threadStartEl()?.nativeElement;
-          if (element === watched) return;
-          start.disconnect();
-          watched = element;
-          if (element) start.observe(element);
-          else this.inThread.set(false);
-        },
-      });
-      inject(DestroyRef).onDestroy(() => {
-        observer.disconnect();
-        start.disconnect();
-      });
-    } else {
-      this.cardsInView.set(true);
-    }
-
-    // While the reader is at the thread's end, what the turn adds keeps it in view.
+    // The thread opens once it is drawn, before it shows; from then on only the reader moves it.
+    let opened: string | null = null;
     afterRenderEffect({
       write: () => {
-        this.conversation();
-        untracked(() => this.follower.follow());
+        const c = this.conversation();
+        const content = this.content()?.nativeElement;
+        untracked(() => {
+          this.scroll.watch();
+          if (!c || !content || c.id === opened) return;
+          opened = c.id;
+          this.tab.set('thread');
+          this.openThread(c, content);
+        });
       },
     });
-    afterEveryRender({ read: () => this.follower.recheck() });
-    const view = this.doc.defaultView;
-    const onScroll = () => this.follower.measure();
-    view?.addEventListener('scroll', onScroll, { passive: true });
-    inject(DestroyRef).onDestroy(() => view?.removeEventListener('scroll', onScroll));
+
+    // The open cards in the thread ([data-open-card]): while one is in view, nothing is pinned over
+    // it. Without IntersectionObserver (old browsers, tests) the thread's cards stand alone.
+    const Observer = this.doc.defaultView?.IntersectionObserver;
+    if (!Observer) {
+      this.cardsInView.set(true);
+      return;
+    }
+    const seen = new Set<Element>();
+    let observer: IntersectionObserver | undefined;
+    afterRenderEffect({
+      read: () => {
+        this.conversation();
+        const root = this.scroller()?.nativeElement;
+        observer?.disconnect();
+        seen.clear();
+        if (!root) return;
+        observer = new Observer(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) seen.add(entry.target);
+              else seen.delete(entry.target);
+            }
+            this.cardsInView.set(seen.size > 0);
+          },
+          { root, threshold: 0.25 },
+        );
+        for (const card of root.querySelectorAll('[data-open-card]')) observer.observe(card);
+      },
+    });
+    inject(DestroyRef).onDestroy(() => observer?.disconnect());
+  }
+
+  /**
+   * Opens the thread where the reader goes on: at a card that waits on them, with what led to it
+   * above; at the end of a turn that works now; at the top of a test or a shadow conversation,
+   * whose comparison is there; else at the newest answer.
+   */
+  private openThread(c: Conversation, content: HTMLElement): void {
+    const card = content.querySelector('[data-open-card]');
+    if (card) this.scroll.openAt(card, 96);
+    else if (turnActive(c)) this.scroll.follow();
+    else if (c.shadow) this.scroll.openAt(content, 0);
+    else {
+      this.scroll.openAt(content.querySelector('[data-testid=message-list] > li:last-child'), 16);
+    }
   }
 
   protected reload(): void {
@@ -715,28 +652,23 @@ export class ConversationPage {
     return problemMessage(error);
   }
 
-  /** The reader wrote at the thread's end: the page follows their message and the turn. */
-  protected onPosted(): void {
-    this.follower.start();
+  protected onTabKeys(event: KeyboardEvent): void {
+    const to = tabKeyTarget(
+      event.key,
+      this.tabs().map((t) => t.id),
+      this.tab(),
+      false,
+    );
+    if (!to) return;
+    event.preventDefault();
+    this.tab.set(to);
+    this.doc.getElementById(`conversation-tab-${to}`)?.focus();
   }
 
-  /**
-   * The composer's attach button: the file picker of the side column's files beside the thread, or
-   * below `lg` the details sheet, whose files open the picker once drawn (where the browser still
-   * counts the tap; else the sheet's "Add a file" is there).
-   */
-  protected attach(): void {
-    if (this.wide() && this.side()?.pickFile()) return;
-    this.detailsOpen.set(true);
-    let frames = 0;
-    const tryPick = () => {
-      const picker = this.doc.querySelector<HTMLInputElement>(
-        '[data-slot=sheet-content] [data-testid=file-input]',
-      );
-      if (picker) picker.click();
-      else if (++frames <= 10) requestAnimationFrame(tryPick);
-    };
-    afterNextRender({ read: tryPick }, { injector: this.injector });
+  /** Decided in its card: a reader at the thread's end stays there as the agent goes on. */
+  protected onDecided(decision: Decision): void {
+    this.scroll.followIfAtEnd();
+    this.store.replaceDecision(decision);
   }
 
   protected onBinding(binding: ConversationBinding): void {
@@ -746,9 +678,9 @@ export class ConversationPage {
     }
   }
 
-  /** "Where it was raised" of a pinned card: its card in the thread, in view and focused. */
+  /** The pinned line's action: the card in the thread, in view and focused. */
   protected jumpTo(jump: PinnedJump): void {
-    const thread = this.turnsEl()?.nativeElement;
+    const thread = this.content()?.nativeElement;
     let card: HTMLElement | null | undefined;
     if (jump.kind === 'decision') {
       card = thread?.querySelector<HTMLElement>(`[data-decision-id="${CSS.escape(jump.id)}"]`);
@@ -759,23 +691,16 @@ export class ConversationPage {
         : null;
     }
     if (!card) return;
-    card.scrollIntoView?.({
-      behavior: prefersReducedMotion(this.doc) ? 'auto' : 'smooth',
-      block: 'center',
-    });
-    const target =
-      card.querySelector<HTMLElement>('[tabindex], button, a, input, textarea') ?? card;
-    target.focus({ preventScroll: true });
+    this.scroll.reveal(
+      card,
+      card.querySelector<HTMLElement>('[tabindex], button, a, input, textarea') ?? card,
+    );
   }
 
   /** "Connect the account" of a queued turn: the Connect cards, in view and focused. */
   protected showCards(): void {
     const cards = this.doc.getElementById('bindings');
-    cards?.scrollIntoView?.({
-      behavior: prefersReducedMotion(this.doc) ? 'auto' : 'smooth',
-      block: 'center',
-    });
-    cards?.focus({ preventScroll: true });
+    if (cards) this.scroll.reveal(cards);
   }
 
   private async afterSignIn(result: SignInResult, c: Conversation): Promise<void> {

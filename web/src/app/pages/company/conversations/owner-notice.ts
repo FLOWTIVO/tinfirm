@@ -7,9 +7,8 @@ import type { Conversation } from '../../../api/generated/models';
  * The Owner reading someone else's conversation (plan §4.1, `OwnerNotice`; security review, row
  * 18): a neutral banner where the composer would be, saying whose conversation it is, that only
  * they write, decide and connect accounts here, and that the read is recorded, which the server
- * does (`conversation.read`, shown to the person behind their eye button). Cancel, retry and end
- * stay in the header's menu, as the API allows. Its person sees who read it instead
- * (`app-conversation-reads-button`).
+ * does (`conversation.read`). Cancel, retry and end stay in the header's menu, as the API allows.
+ * Its person sees who read it in the details (`app-conversation-reads`).
  */
 @Component({
   selector: 'app-owner-notice',

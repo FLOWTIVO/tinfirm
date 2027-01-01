@@ -33,7 +33,7 @@ import { LiveTurn } from './live-turn';
 /**
  * The thread of a conversation (plan §4.1, `MessageList`; DESIGN.md, The Thread): the person's
  * messages as bubbles (the reader's own on the right, in green), each finished turn as the agent
- * speaking with "Show work", its answer and its status line, Tinfirm's notes as muted, left-aligned notes with an info icon, an
+ * speaking with its work in one row and its answer, Tinfirm's notes as muted, left-aligned notes with an info icon, an
  * issue's comments (package 4) as W5's `app-external-message`, a trigger's result reviews as W5's
  * `app-result-review-card`, the decisions where they were raised (W4b's
  * `app-decision-card`, answerable in place), the turn running now (`LiveTurn`), and last the messages that wait for the next
@@ -70,6 +70,7 @@ import { LiveTurn } from './live-turn';
                 [conversation]="c"
                 [companyId]="companyId()"
                 [agentEditable]="agentEditable()"
+                [earlier]="entry.id !== newestTurn()"
                 (decided)="decided.emit($event)"
                 (outdated)="outdated.emit()"
               >
@@ -317,6 +318,13 @@ export class MessageList {
   readonly live = viewChild(LiveTurn);
 
   protected readonly view = computed(() => timeline(this.conversation()));
+  /** The newest finished turn: its answer is never cut. */
+  protected readonly newestTurn = computed(
+    () =>
+      this.view()
+        .entries.filter((e) => e.kind === 'turn')
+        .at(-1)?.id,
+  );
 
   /**
    * Said once when a turn finishes while the reader is on the page (plan §8: a live region for new

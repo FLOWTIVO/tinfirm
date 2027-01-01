@@ -105,20 +105,16 @@ describe('ConversationFiles', () => {
     );
   });
 
-  it('describes each file, and keeps an output’s document', async () => {
+  it('describes each file people added, and leaves an output’s document to the outputs', async () => {
     await open([anAttachment({ note: 'Last week’s export' }), OUTPUT_DOC]);
-    const [mine, doc] = rows();
+    expect(rows()).toHaveLength(1);
+    const [mine] = rows();
     expect(text(mine)).toContain('export.csv');
     expect(text(mine)).toContain('18.0 KiB · added by Alice Novak');
     expect(text(mine)).toContain('Last week’s export');
     expect(by('file-download', mine)?.getAttribute('href')).toBe(`${URL}/att1`);
     expect(by('file-download', mine)?.getAttribute('download')).toBe('export.csv');
-
-    expect(text(doc)).toContain('saved by Business analyst');
-    expect(by('file-delete', doc)).toBeNull();
-    expect(text(by('file-is-output', doc))).toBe(
-      'An output’s document: it stays while its output does.',
-    );
+    expect(text(el.querySelector('h2'))).toBe('Added by you 1');
   });
 
   it('says when retention purged a file, and offers no preview or download', async () => {

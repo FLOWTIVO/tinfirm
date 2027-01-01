@@ -2,12 +2,9 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
-  ElementRef,
   inject,
   input,
   resource,
-  signal,
-  viewChild,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideEye } from '@ng-icons/lucide';
@@ -57,8 +54,7 @@ let nextId = 0;
  * Who read this conversation besides its person, and when (the package 6 contract, §5.6, §11;
  * `GET /conversations/{id}/reads`): each Owner who read it, and each approver who read a call of it
  * that needs two approvers (ADR-0124), how often, first and last, and what of it. Every read is recorded; the notice promises this list. The conversation page shows it for
- * the conversation's person, behind its eye button and in its details; reading the list is not a
- * read.
+ * the conversation's person, in its details; reading the list is not a read.
  *
  * Inputs: the company and the conversation; it reads the list itself, and again when either
  * changes, unless the list is given (`readers`). `intro` says what the list is, under its heading.
@@ -148,96 +144,5 @@ export class ConversationReads {
 
   protected times(reader: ConversationReader): string {
     return reader.reads === 1 ? 'once' : plural(reader.reads, 'time');
-  }
-}
-
-/**
- * The standing Owner notice of the conversation page, for its person (security review, row 18):
- * an eye button, "The Owner can read this · nobody has", that opens who else read it
- * (`app-conversation-reads`) in a small popover. It reads the list itself; Escape or a click
- * elsewhere closes the popover, and the button gets the focus back.
- */
-@Component({
-  selector: 'app-conversation-reads-button',
-  imports: [NgIcon, ConversationReads],
-  providers: [provideIcons({ lucideEye })],
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  host: {
-    class: 'relative inline-flex',
-    '(document:click)': 'onDocumentClick($event)',
-    '(document:keydown.escape)': 'onEscape()',
-  },
-  template: `
-    <button
-      #trigger
-      type="button"
-      class="text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-ring/50 aria-expanded:bg-accent inline-flex min-h-7 items-center gap-1.5 rounded-lg px-1.5 text-start text-[0.8125rem] font-medium outline-none focus-visible:ring-3"
-      data-testid="owner-notice"
-      aria-haspopup="dialog"
-      [attr.aria-expanded]="open()"
-      [attr.aria-controls]="open() ? panelId : null"
-      (click)="toggle()"
-    >
-      <ng-icon name="lucideEye" class="shrink-0" size="14" aria-hidden="true" />
-      <span>The Owner can read this{{ summary() ? ' · ' + summary() : '' }}</span>
-    </button>
-    @if (open()) {
-      <div
-        class="bg-popover text-popover-foreground absolute end-0 top-full z-30 mt-1.5 w-[21rem] max-w-[calc(100vw-2rem)] rounded-[14px] border px-4 py-3.5 shadow-[0_12px_32px_-8px_rgb(0_0_0/0.18)]"
-        role="dialog"
-        aria-label="Who else read it"
-        data-testid="reads-popover"
-        [id]="panelId"
-      >
-        <app-conversation-reads
-          [companyId]="companyId()"
-          [conversationId]="conversationId()"
-          [readers]="list()"
-          [intro]="introText"
-        />
-      </div>
-    }
-  `,
-})
-export class ConversationReadsButton {
-  private readonly api = inject(Api);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
-
-  readonly companyId = input.required<string>();
-  readonly conversationId = input.required<string>();
-
-  private readonly trigger = viewChild<ElementRef<HTMLButtonElement>>('trigger');
-
-  protected readonly panelId = `conversation-reads-popover-${nextId++}`;
-  protected readonly introText = OWNER_READS_TEXT;
-  protected readonly open = signal(false);
-
-  private readonly reads = resource({
-    params: () => ({ companyId: this.companyId(), conversationId: this.conversationId() }),
-    loader: ({ params }) => this.api.invoke(listConversationReads, params),
-  });
-  /** The list once read; while it loads or failed, the popover reads it again itself. */
-  protected readonly list = computed<readonly ConversationReader[] | null>(() =>
-    this.reads.hasValue() ? (this.reads.value() ?? []) : null,
-  );
-  protected readonly summary = computed(() => {
-    const list = this.list();
-    return list ? readsSummary(list) : '';
-  });
-
-  protected toggle(): void {
-    this.open.update((open) => !open);
-  }
-
-  protected onDocumentClick(event: Event): void {
-    if (this.open() && !this.host.nativeElement.contains(event.target as Node)) {
-      this.open.set(false);
-    }
-  }
-
-  protected onEscape(): void {
-    if (!this.open()) return;
-    this.open.set(false);
-    this.trigger()?.nativeElement.focus();
   }
 }

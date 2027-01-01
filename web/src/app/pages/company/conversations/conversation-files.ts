@@ -14,7 +14,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideCircleAlert,
   lucideDownload,
-  lucideEye,
+  lucideFile,
   lucidePaperclip,
   lucideRotateCw,
   lucideTrash2,
@@ -66,18 +66,19 @@ const MESSAGES: Record<string, string> = {
 };
 
 /**
- * A conversation's files (plan §4.1, the side column): the files its person added and the
- * documents its agent saved, which its turns see read-only under `/attachments`. Each is previewed
- * in place without being interpreted (ADR-0047) and downloaded as a file. Its person adds files
- * while it is open, with an `Idempotency-Key` per upload (package R), and deletes their own; an
- * output's document stays while its output does (`ATTACHMENT_IS_OUTPUT`), which the row says
- * before anyone tries. The credential scan's refusal names what it found, never the value; an
- * OWNER or ADMIN may store a file whose only matches are known formats after acknowledging it
- * (ADR-0014). A file the company's retention purged keeps its name, size and date, and says so.
+ * A conversation's files (plan §4.1, the side column): those its person added, which its turns see
+ * read-only under `/attachments` with the documents its agent saved (`app-conversation-outputs`
+ * shows these). Each is previewed by its name, without being interpreted (ADR-0047), and
+ * downloaded as a file. Its person adds files while it is open, with an `Idempotency-Key` per
+ * upload (package R), and deletes their own. The credential scan's refusal names what it found,
+ * never the value; an OWNER or ADMIN may store a file whose only matches are known formats after
+ * acknowledging it (ADR-0014). A file the company's retention purged keeps its name, size and
+ * date, and says so.
  *
  * It holds its own copy of the list, updated by what the server answers, and tells the page
- * (`added`, `deleted`) so that the conversation can be read again. Each file is a flat row with
- * its icon buttons; `pick()` opens the picker for the page (the composer's attach button).
+ * (`added`, `deleted`) so that the conversation can be read again, and when a file was refused
+ * (`refused`), which the page shows. `pick()` opens the picker for the page (the composer's attach
+ * button).
  */
 @Component({
   selector: 'app-conversation-files',
@@ -86,52 +87,118 @@ const MESSAGES: Record<string, string> = {
     provideIcons({
       lucideCircleAlert,
       lucideDownload,
-      lucideEye,
+      lucideFile,
       lucidePaperclip,
       lucideRotateCw,
       lucideTrash2,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col gap-2', 'data-testid': 'conversation-files' },
+  host: { class: 'block min-w-0 border-t', 'data-testid': 'conversation-files' },
   template: `
-    <div class="flex min-h-7 items-center gap-1.5">
-      <h2 class="text-[0.8125rem] font-semibold" [id]="headingId">Files</h2>
-      @if (files().length > 0) {
-        <span class="text-muted-foreground font-mono text-xs tabular-nums">{{
-          files().length
+    <h2 class="px-4 pt-4 pb-2 text-[0.8125rem] font-semibold" [id]="headingId">
+      {{ heading() }}
+      @if (shown().length > 0) {
+        <span class="text-muted-foreground ms-1 font-mono text-xs font-normal tabular-nums">{{
+          shown().length
         }}</span>
       }
-      <span class="flex-1"></span>
-      @if (canAdd()) {
-        <input
-          #picker
-          type="file"
-          class="sr-only"
-          tabindex="-1"
-          aria-hidden="true"
-          data-testid="file-input"
-          (change)="picked($event)"
-        />
-        <button
-          hlmBtn
-          variant="outline"
-          size="xs"
-          type="button"
-          class="h-7 max-sm:h-11 max-sm:px-3.5"
-          data-testid="add-file"
-          [disabled]="uploading()"
-          (click)="picker.click()"
-        >
-          <ng-icon name="lucidePaperclip" aria-hidden="true" />
-          Add a file
-        </button>
-      }
-    </div>
+    </h2>
+    @if (shown().length === 0) {
+      <p
+        class="text-muted-foreground px-4 pb-4 text-[0.8125rem] text-pretty"
+        data-testid="files-empty"
+      >
+        @if (canAdd()) {
+          No files yet. What you add here, every turn reads under
+          <code class="font-mono text-xs">/attachments</code>.
+        } @else {
+          No files.
+        }
+      </p>
+    } @else {
+      <ul [attr.aria-labelledby]="headingId">
+        @for (f of shown(); track f.id) {
+          <li
+            class="flex min-h-14 min-w-0 items-center gap-3 border-t py-2 ps-4 pe-2"
+            data-testid="file"
+            [attr.data-file-id]="f.id"
+            [attr.data-purged]="f.contentPurgedAt ? true : null"
+          >
+            <ng-icon name="lucideFile" class="text-primary shrink-0 text-xl" aria-hidden="true" />
+            <div class="flex min-w-0 flex-1 flex-col">
+              @if (f.contentPurgedAt) {
+                <span
+                  class="font-mono text-[0.8125rem] leading-5 font-medium break-all"
+                  data-testid="file-name"
+                  >{{ f.fileName }}</span
+                >
+              } @else {
+                <button
+                  type="button"
+                  class="focus-visible:ring-ring/50 w-fit max-w-full rounded-sm text-start font-mono text-[0.8125rem] leading-5 font-medium break-all underline-offset-2 outline-none hover:underline focus-visible:ring-3"
+                  data-testid="file-preview"
+                  title="Preview"
+                  [attr.aria-label]="'Preview ' + f.fileName"
+                  (click)="previewing.set(f)"
+                >
+                  <span data-testid="file-name">{{ f.fileName }}</span>
+                </button>
+              }
+              <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">
+                {{ size(f.sizeBytes) }} ·
+                {{ f.agentId ? 'saved by ' + f.uploadedBy : 'added by ' + f.uploadedBy }} ·
+                <app-time [value]="f.createdAt" />
+              </span>
+              @if (f.note) {
+                <p class="text-muted-foreground text-xs break-words">{{ f.note }}</p>
+              }
+              @if (f.contentPurgedAt) {
+                <p class="text-muted-foreground text-xs italic" data-testid="file-purged">
+                  {{ purged(f.contentPurgedAt) }}. Its name, size and hash stay.
+                </p>
+              }
+            </div>
+            <div class="flex shrink-0 items-center">
+              @if (canDelete()) {
+                <button
+                  hlmBtn
+                  variant="ghost"
+                  size="icon"
+                  type="button"
+                  class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive text-lg max-md:size-11"
+                  data-testid="file-delete"
+                  title="Delete"
+                  [attr.aria-label]="'Delete ' + f.fileName"
+                  (click)="askDelete(f)"
+                >
+                  <ng-icon name="lucideTrash2" aria-hidden="true" />
+                </button>
+              }
+              @if (!f.contentPurgedAt) {
+                <a
+                  hlmBtn
+                  variant="ghost"
+                  size="icon"
+                  class="text-muted-foreground text-lg max-md:size-11"
+                  data-testid="file-download"
+                  title="Download"
+                  [href]="url(f)"
+                  [attr.download]="f.fileName"
+                  [attr.aria-label]="'Download ' + f.fileName"
+                >
+                  <ng-icon name="lucideDownload" aria-hidden="true" />
+                </a>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    }
 
     @if (upload(); as u) {
       <div
-        class="bg-muted flex flex-col gap-2 rounded-[10px] px-3 py-2.5"
+        class="bg-muted mx-4 mb-3 flex flex-col gap-2 rounded-[10px] px-3 py-2.5"
         data-testid="upload"
         [attr.aria-busy]="u.busy"
       >
@@ -216,102 +283,44 @@ const MESSAGES: Record<string, string> = {
       </div>
     }
 
-    @if (files().length === 0) {
-      <p class="text-muted-foreground text-[0.8125rem] text-pretty" data-testid="files-empty">
-        @if (canAdd()) {
-          No files yet. What you add here, every turn reads under
-          <code class="font-mono text-xs">/attachments</code>.
-        } @else {
-          No files.
+    @if (canAdd()) {
+      <div class="flex flex-col gap-2 border-t px-4 py-3.5">
+        <input
+          #picker
+          type="file"
+          class="sr-only"
+          tabindex="-1"
+          aria-hidden="true"
+          data-testid="file-input"
+          (change)="picked($event)"
+        />
+        <button
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="rounded-full max-lg:h-11 max-lg:w-full lg:w-fit"
+          data-testid="add-file"
+          [disabled]="uploading()"
+          (click)="picker.click()"
+        >
+          <ng-icon name="lucidePaperclip" aria-hidden="true" />
+          Add a file
+        </button>
+        @if (shown().length > 0) {
+          <p class="text-muted-foreground text-xs" data-testid="files-where">
+            Every turn reads these under <code class="font-mono">/attachments</code>.
+          </p>
         }
-      </p>
-    } @else {
-      <ul class="flex flex-col gap-2.5" [attr.aria-labelledby]="headingId">
-        @for (f of files(); track f.id) {
-          <li
-            class="flex min-w-0 items-start gap-1"
-            data-testid="file"
-            [attr.data-file-id]="f.id"
-            [attr.data-purged]="f.contentPurgedAt ? true : null"
-          >
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span class="font-mono text-xs font-medium break-all" data-testid="file-name">{{
-                f.fileName
-              }}</span>
-              <span class="text-muted-foreground text-xs">
-                {{ size(f.sizeBytes) }} ·
-                {{ f.agentId ? 'saved by ' + f.uploadedBy : 'added by ' + f.uploadedBy }} ·
-                <app-time [value]="f.createdAt" />
-              </span>
-              @if (f.note) {
-                <p class="text-muted-foreground text-xs break-words">{{ f.note }}</p>
-              }
-              @if (f.contentPurgedAt) {
-                <p class="text-muted-foreground text-xs italic" data-testid="file-purged">
-                  {{ purged(f.contentPurgedAt) }}. Its name, size and hash stay.
-                </p>
-              }
-              @if (f.outputId && canDelete()) {
-                <p class="text-muted-foreground text-xs" data-testid="file-is-output">
-                  An output’s document: it stays while its output does.
-                </p>
-              }
-            </div>
-            @if (!f.contentPurgedAt) {
-              <button
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                type="button"
-                class="text-muted-foreground size-7 max-sm:size-11"
-                data-testid="file-preview"
-                title="Preview"
-                [attr.aria-label]="'Preview ' + f.fileName"
-                (click)="previewing.set(f)"
-              >
-                <ng-icon name="lucideEye" size="14" aria-hidden="true" />
-              </button>
-              <a
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground size-7 max-sm:size-11"
-                data-testid="file-download"
-                title="Download"
-                [href]="url(f)"
-                [attr.download]="f.fileName"
-                [attr.aria-label]="'Download ' + f.fileName"
-              >
-                <ng-icon name="lucideDownload" size="14" aria-hidden="true" />
-              </a>
-            }
-            @if (canDelete() && !f.outputId) {
-              <button
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                type="button"
-                class="text-destructive hover:bg-destructive/10 hover:text-destructive size-7 max-sm:size-11"
-                data-testid="file-delete"
-                title="Delete"
-                [attr.aria-label]="'Delete ' + f.fileName"
-                (click)="askDelete(f)"
-              >
-                <ng-icon name="lucideTrash2" size="14" aria-hidden="true" />
-              </button>
-            }
-          </li>
-        }
-      </ul>
-      @if (canAdd()) {
-        <p class="text-muted-foreground text-xs" data-testid="files-where">
-          Every turn reads these under <code class="font-mono">/attachments</code>.
-        </p>
-      }
+      </div>
     }
 
     @if (note(); as n) {
-      <p class="text-muted-foreground text-xs text-pretty" data-testid="files-note">{{ n }}</p>
+      <p
+        class="text-muted-foreground border-t px-4 py-3 text-xs text-pretty"
+        data-testid="files-note"
+      >
+        {{ n }}
+      </p>
     }
 
     <!-- Out of the column's flow: they show as dialogs. -->
@@ -363,6 +372,8 @@ export class ConversationFiles {
   readonly added = output<Attachment>();
   /** The id of a file the server deleted. */
   readonly deleted = output<string>();
+  /** A file was refused: what to do about it stands here, which the reader may not be looking at. */
+  readonly refused = output<void>();
 
   private static nextId = 0;
   protected readonly headingId = `conversation-files-${ConversationFiles.nextId++}`;
@@ -377,6 +388,13 @@ export class ConversationFiles {
     computation: (attachments) => attachments,
   });
 
+  /** The files that are no output's document: those stand under "Made by the agent". */
+  protected readonly shown = computed(() => this.files().filter((f) => !f.outputId));
+  protected readonly heading = computed(() => {
+    if (this.mine()) return 'Added by you';
+    const person = this.personName();
+    return person ? `Added by ${person}` : 'Added files';
+  });
   protected readonly canAdd = computed(() => this.mine() && !this.ended());
   protected readonly canDelete = this.canAdd;
   protected readonly note = computed(() => {
@@ -433,6 +451,7 @@ export class ConversationFiles {
         matches: [],
         error: `${file.name} is ${fileSize(file.size)}; a file may have at most ${fileSize(MAX_FILE_BYTES)}.`,
       });
+      this.refused.emit();
       return;
     }
     this.upload.set({
@@ -479,6 +498,7 @@ export class ConversationFiles {
         retryable: retryable(error),
         matches,
       });
+      this.refused.emit();
     } finally {
       this.picker()?.nativeElement.blur();
     }

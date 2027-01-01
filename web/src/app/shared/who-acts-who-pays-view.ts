@@ -15,6 +15,7 @@ import {
   RUNTIME_LABELS,
   SUBSCRIPTION_KIND_LABELS,
 } from './labels';
+import { capitalised } from './words';
 
 /**
  * The words of the who-acts / who-pays panel (plan §2, rule 2), drawn from what the server
@@ -335,25 +336,9 @@ export function fromConversation(
   };
 }
 
-// --- A conversation in one line: the head of its page ---------------------------------------------
+// --- A conversation in a few words: the folded panel ----------------------------------------------
 
-/** One part of the line: "Acts as" and what follows it in ink. */
-export interface WapLinePart {
-  readonly key: 'acts' | 'pays' | 'runs';
-  readonly label: string;
-  readonly lines: readonly WapLine[];
-}
-
-/** "Acts as GitHub: your own account · Pays from your budget, $38.20 left · Runs on build-01". */
-export interface WapLineView {
-  readonly parts: readonly WapLinePart[];
-  /** The part that most needs a look decides the line's icon: the reader's own act first. */
-  readonly tone: WapTone;
-}
-
-const TONE_WEIGHT: Record<WapTone, number> = { ok: 0, later: 1, gone: 2, blocked: 3, you: 4 };
-
-/** Who pays, in a few words after "Pays from": "your budget, $38.20 left". */
+/** Who pays, in a few words: "your budget, $38.20 left". */
 export function conversationPayerShort(
   conversation: Pick<Conversation, 'payer'>,
   reader: WapReader,
@@ -389,58 +374,14 @@ export function conversationPayerShort(
   };
 }
 
-/**
- * The panel's three parts in one line, for the head of the conversation page: each system by its
- * binding's sentence (as the panel says it), who pays in a few words, and the host of the last
- * turn (or the runtime before any). The panel itself stays one click away.
- */
-export function conversationLineView(
+/** The panel in a few words: what it waits for from the reader, else who pays. */
+export function conversationShort(
   conversation: Conversation,
   reader: WapReader = {},
   access?: ModelAccessView | null,
-): WapLineView {
-  const full = fromConversation(conversation, reader, access);
-  const host = conversation.turns.at(-1)?.runnerHostName;
-  const acts: WapLinePart =
-    full.acts.length > 0
-      ? { key: 'acts', label: 'Acts as', lines: full.acts }
-      : {
-          key: 'acts',
-          label: '',
-          lines: [
-            conversation.state === 'ENDED'
-              ? { key: 'none', text: 'Acted on no system', tone: 'ok' }
-              : { key: 'none', text: 'Systems connect when first needed', tone: 'later' },
-          ],
-        };
-  const parts: WapLinePart[] = [
-    acts,
-    {
-      key: 'pays',
-      label: 'Pays from',
-      lines: [conversationPayerShort(conversation, reader, access)],
-    },
-    host
-      ? { key: 'runs', label: 'Runs on', lines: [{ key: 'runs', text: host, tone: 'ok' }] }
-      : {
-          key: 'runs',
-          label: 'Runs',
-          lines: [
-            {
-              key: 'runs',
-              text: RUNTIME_LABELS[conversation.runtime] ?? conversation.runtime,
-              tone: 'ok',
-            },
-          ],
-        },
-  ];
-  const tone = parts
-    .flatMap((p) => p.lines)
-    .reduce<WapTone>(
-      (worst, l) => (TONE_WEIGHT[l.tone] > TONE_WEIGHT[worst] ? l.tone : worst),
-      'ok',
-    );
-  return { parts, tone };
+): string {
+  const waits = fromConversation(conversation, reader, access).acts.find((l) => l.tone === 'you');
+  return waits?.text ?? capitalised(conversationPayerShort(conversation, reader, access).text);
 }
 
 // --- One turn: Run ------------------------------------------------------------------------------

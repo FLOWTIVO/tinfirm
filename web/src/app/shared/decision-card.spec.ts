@@ -13,6 +13,7 @@ import {
   decisionTitle,
   prettyArguments,
 } from './decision-card';
+import { OwnAnswer } from './own-answer';
 
 const URL = '/api/companies/c1/decisions/d2/decide';
 const AT_PURGED = '2026-10-12T09:00:00Z';
@@ -128,15 +129,18 @@ describe('DecisionCard', () => {
   let el: HTMLElement;
   let decided: Decision[];
   let notify: ReturnType<typeof fakeNotify>['notify'];
+  /** The conversation's message box: there is none unless a test says so. */
+  let box: OwnAnswer;
 
   async function render(decision: Decision, inputs: Record<string, unknown> = {}) {
     const notifier = fakeNotify();
     notify = notifier.notify;
     TestBed.configureTestingModule({
       imports: [DecisionCard],
-      providers: [provideRouter([]), ...provideTestHttp(), notifier.provider],
+      providers: [provideRouter([]), ...provideTestHttp(), notifier.provider, OwnAnswer],
     });
     http = TestBed.inject(HttpTestingController);
+    box = TestBed.inject(OwnAnswer);
     fixture = TestBed.createComponent(DecisionCard);
     fixture.componentRef.setInput('decision', decision);
     fixture.componentRef.setInput('companyId', 'c1');
@@ -155,7 +159,7 @@ describe('DecisionCard', () => {
     'draws an open $type in orange, answerable by its approver',
     async ({ decision, part }) => {
       await render(decision);
-      expect(q('decision')?.classList).toContain('border-human');
+      expect(q('decision')?.className).toContain('border-human');
       expect(q(part)).not.toBeNull();
       expect(q('decision-read-only')).toBeNull();
       expect(el.querySelectorAll('[data-testid^=decide-]').length).toBeGreaterThan(0);
@@ -166,7 +170,7 @@ describe('DecisionCard', () => {
     'waits for its approver without mayDecide, without orange ($type)',
     async ({ decision, part }) => {
       await render({ ...decision, mayDecide: false });
-      expect(q('decision')?.classList).not.toContain('border-human');
+      expect(q('decision')?.className).not.toContain('border-human');
       expect(q(part)).not.toBeNull();
       expect(q('decision-read-only')?.textContent?.trim()).toBe('Waiting for Alice Novak.');
       expect(el.querySelector('[data-testid^=decide-]')).toBeNull();
@@ -590,6 +594,101 @@ describe('DecisionCard', () => {
     req.flush(aDecision({ status: 'DECIDED', outcome: 'ANSWERED', option: 'Yes' }));
     await settle();
     expect(decided).toHaveLength(1);
+  });
+
+  describe('a question beside the message box of its conversation (ADR-0145)', () => {
+    const option = (name: string) =>
+      Array.from(
+        el.querySelectorAll<HTMLButtonElement>('[data-testid=decision-options] button'),
+      ).find((b) => b.textContent?.trim() === name)!;
+
+    async function renderBeside(decision: Decision): Promise<void> {
+      await render(decision);
+      box.available.set(true);
+      await fixture.whenStable();
+    }
+
+    it('leads with the question, and shows a box and Send only once an option is picked', async () => {
+      await renderBeside(aDecision());
+      expect(words(q('decision'))).toMatch(/^Question · asked /);
+      expect(el.querySelector('textarea')).toBeNull();
+      expect(q('decide-ANSWERED')).toBeNull();
+
+      option('Yes').click();
+      await fixture.whenStable();
+      expect(option('Yes').getAttribute('aria-pressed')).toBe('true');
+      expect(el.querySelector('textarea')).not.toBeNull();
+      q('decide-ANSWERED')!.click();
+      await settle();
+      const req = http.expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d1/decide' });
+      expect(req.request.body).toEqual({ option: 'Yes' });
+      req.flush(aDecision({ status: 'DECIDED', outcome: 'ANSWERED', option: 'Yes' }));
+      await settle();
+    });
+
+    it('hands “My own answer” to the message box, which answers the question', async () => {
+      await renderBeside(aDecision());
+      option('Yes').click();
+      await fixture.whenStable();
+      q('own-answer')!.click();
+      await fixture.whenStable();
+      // One answer at a time: the pick is gone, and nothing is sent yet.
+      expect(option('Yes').getAttribute('aria-pressed')).toBe('false');
+      expect(q('own-answer')?.getAttribute('aria-pressed')).toBe('true');
+      expect(box.to()).toMatchObject({
+        decisionId: 'd1',
+        question: 'Should the brief cover the mobile app too?',
+      });
+
+      const sent = box.to()!.send('The web shop and the tablet.');
+      await settle();
+      const req = http.expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d1/decide' });
+      expect(req.request.body).toEqual({ answer: 'The web shop and the tablet.' });
+      const answered = aDecision({ status: 'DECIDED', outcome: 'ANSWERED' });
+      req.flush(answered);
+      expect(await sent).toBe(true);
+      expect(decided).toEqual([answered]);
+      fixture.componentRef.setInput('decision', answered);
+      await fixture.whenStable();
+      expect(box.to()).toBeNull();
+    });
+
+    it('gives the box back when an option is picked, pressed again, or the card goes', async () => {
+      await renderBeside(aDecision());
+      for (const leave of [() => option('Yes').click(), () => q('own-answer')!.click()]) {
+        q('own-answer')!.click();
+        await fixture.whenStable();
+        expect(box.to()).not.toBeNull();
+        leave();
+        expect(box.to()).toBeNull();
+      }
+      q('own-answer')!.click();
+      expect(box.to()).not.toBeNull();
+      fixture.destroy();
+      expect(box.to()).toBeNull();
+    });
+
+    it('refuses an answer that is longer than an answer may be, instead of cutting it', async () => {
+      await renderBeside(aDecision());
+      q('own-answer')!.click();
+      expect(await box.to()!.send('a'.repeat(20_001))).toBe(false);
+      expect(notify.warning).toHaveBeenCalled();
+      http.expectNone('/api/companies/c1/decisions/d1/decide');
+    });
+
+    it('says when the answer did not go, for the box to keep its text', async () => {
+      await renderBeside(aDecision({ options: [] }));
+      expect(q('own-answer')?.textContent?.trim()).toBe('Write the answer');
+      q('own-answer')!.click();
+      const sent = box.to()!.send('Yes');
+      await settle();
+      http
+        .expectOne({ method: 'POST', url: '/api/companies/c1/decisions/d1/decide' })
+        .flush(null, { status: 503, statusText: 'Unavailable' });
+      expect(await sent).toBe(false);
+      expect(notify.error).toHaveBeenCalled();
+      expect(box.to()).not.toBeNull();
+    });
   });
 
   it('approves a tool call that runs as the conversation’s account, its arguments folded', async () => {

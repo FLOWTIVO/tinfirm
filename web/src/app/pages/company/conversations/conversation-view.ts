@@ -14,7 +14,6 @@ import {
   formatTokens,
   isRunActive,
   runCostText,
-  runDuration,
   SETTLED_FROM,
   shortSha,
   stoppedAtTimeLimit,
@@ -84,6 +83,8 @@ export interface StateChip {
   readonly tone: ChipTone;
   /** A pulsing dot: the agent works now. */
   readonly live: boolean;
+  /** Nothing happens and nothing is wrong: the header says it to a screen reader alone. */
+  readonly quiet?: boolean;
 }
 
 /**
@@ -109,7 +110,7 @@ export function stateChip(c: Conversation, mine: boolean, agentPaused = false): 
   }
   if (c.turnStatus === 'CANCELLED') return { label: 'Cancelled', tone: 'muted', live: false };
   if (agentPaused) return { label: 'Agent paused', tone: 'muted', live: false };
-  return { label: c.turnCount > 0 ? 'Idle' : 'New', tone: 'muted', live: false };
+  return { label: c.turnCount > 0 ? 'Idle' : 'New', tone: 'muted', live: false, quiet: true };
 }
 
 // --- The timeline -------------------------------------------------------------------------------
@@ -160,11 +161,20 @@ function time(value: string | null | undefined): number {
 const RANK: Record<TimelineEntry['kind'], number> = { message: 0, turn: 1, decision: 2 };
 
 /**
+ * Whether a decision's card says what the message says: the agent's question, with its options, or
+ * its request is stored as a message too. Only the card is drawn, so that each is read once.
+ */
+export function saidByCard(m: ConversationMessage, decisions: readonly Decision[]): boolean {
+  return m.kind === 'AGENT' && !!m.decisionId && decisions.some((d) => d.id === m.decisionId);
+}
+
+/**
  * The thread in order (plan §4.1, `MessageList`): people's messages and Tinfirm's notes by time;
  * each finished turn at the time it was queued, with what the agent said in it and the decisions
  * it raised; the turn running now apart, drawn live; and the messages that wait for the next turn
  * after it. A message a turn took while it worked (steering) goes with that turn. A turn that ended
  * without saying anything (failed, cancelled) still has its entry, so that it speaks from its run.
+ * A question or a request of the running turn is its card alone (`saidByCard`).
  */
 export function timeline(c: Conversation): Timeline {
   const runs = new Map(c.turns.map((r) => [r.id, r]));
@@ -192,7 +202,7 @@ export function timeline(c: Conversation): Timeline {
       steeredLive.push(m);
     } else if (m.kind === 'PERSON' && m.waiting && c.state === 'OPEN') {
       waiting.push(m);
-    } else {
+    } else if (!saidByCard(m, c.decisions)) {
       rows.push({
         entry: { kind: 'message', id: `message-${m.id}`, message: m },
         at: time(m.createdAt),
@@ -246,15 +256,14 @@ export function openQuestions(c: Pick<Conversation, 'decisions'>): number {
 export type LineTone = 'success' | 'human' | 'destructive' | 'warning' | 'muted';
 
 /**
- * What the line under a finished turn says (DESIGN.md, The Thread: the status line): the outcome,
- * the duration, the push and its change requests, the commit and the cost.
+ * What the status line of a finished turn says (DESIGN.md, The Thread): the outcome, the push and
+ * its change requests, the commit and the cost. How long it took is on the row of its work.
  */
 export interface TurnLine {
   readonly label: string;
   readonly tone: LineTone;
   readonly icon: string | null;
   readonly failureClass: string | null;
-  readonly duration: string | null;
   /**
    * "Pushed 2 commits to" `agent/SHOP-241-1`, "No changes", or "1 commit not pushed: git access
    * revoked" where Tinfirm revoked the run's git access to a repository with commits left.
@@ -270,7 +279,7 @@ export interface TurnLine {
 }
 
 /** "acme/docs#12": a change request the turn opened, by its repository and number. */
-function changeRequestText(output: Output): string {
+export function changeRequestText(output: Output): string {
   if (output.repositoryName && output.externalNumber) {
     return `${output.repositoryName}#${output.externalNumber}`;
   }
@@ -342,7 +351,6 @@ export function turnLine(
   const spent = turnCost(run, cost);
   const base = {
     failureClass: null,
-    duration: runDuration(run.startedAt, run.finishedAt),
     push,
     changeRequests: outputs
       .filter((o) => o.kind === 'CHANGE_REQUEST' && o.runId === run.id && !!o.url)

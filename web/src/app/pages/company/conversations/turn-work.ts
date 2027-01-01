@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -7,6 +8,7 @@ import {
   Injectable,
   input,
   signal,
+  type TemplateRef,
   untracked,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -16,11 +18,11 @@ import { listRunEvents } from '../../../api/generated/functions';
 import type { Run, RunEvent } from '../../../api/generated/models';
 import { Markdown } from '../../../shared/markdown';
 import { runDuration } from '../../../shared/run-status';
+import { plural } from '../../../shared/words';
 import { RunStream } from '../runs/run-stream';
 import { TranscriptWork } from '../runs/transcript-items';
 import {
   agentMessages,
-  countsText,
   type MessageItem,
   runCounts,
   SAID_TYPES,
@@ -46,27 +48,29 @@ export class RunWorkChoices {
 }
 
 /**
- * "Show work" of a finished turn (plan §4.1 and §11: the owner chose messages with a live working
- * line and "Show work" in place). One row above what the agent said, a chevron and "Worked for
- * 6m 12s · 14 tool calls · 2 messages" (DESIGN.md, The Thread: the work folded into one row), that
- * unfolds the turn's work in place as `transcript-items` draws it. A failed or lost turn starts open, so that its failed call and error
- * show; the reader's choice holds for the visit. The counts come with the run (`Run.counts`); the
- * events are read only when the work is first opened (`listRunEvents`, page by page), never on the
- * page's polls. The full transcript stays on the run page, one click away.
+ * The work of a finished turn (plan §4.1 and §11: the owner chose messages with a live working
+ * line and the work in place). One row above what the agent said, a chevron and "Worked for
+ * 6m 12s, 14 steps" (DESIGN.md, The Thread: the work folded into one row), that unfolds the turn's
+ * work in place as `transcript-items` draws it, and under it the turn's status line (`status`). A
+ * failed or lost turn starts open, so that its failed call and error show; the reader's choice
+ * holds for the visit. The counts come with the run (`Run.counts`); the events are read only when
+ * the work is first opened (`listRunEvents`, page by page), never on the page's polls. The full
+ * transcript stays on the run page, one click away.
  *
- * What the agent said along the way shows while the work is folded too: a turn whose counts have
- * messages besides its answer reads only those (`listRunEvents` with `types`), once.
+ * What the agent said along the way shows while the work is folded too, in the newest turn and in
+ * one without an answer: a turn whose counts have messages besides its answer reads only those
+ * (`listRunEvents` with `types`), once. An earlier turn (`earlier`) keeps them in its work.
  */
 @Component({
   selector: 'app-turn-work',
-  imports: [NgIcon, Markdown, TranscriptWork],
+  imports: [NgTemplateOutlet, NgIcon, Markdown, TranscriptWork],
   providers: [RunStream, provideIcons({ lucideChevronRight })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-3' },
   template: `
     <button
       type="button"
-      class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 flex w-fit max-w-full flex-wrap items-center gap-x-2 gap-y-0.5 rounded-sm py-0.5 text-start text-[0.8125rem] outline-none focus-visible:ring-3"
+      class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -my-1 flex min-h-8 w-fit max-w-full flex-wrap items-center gap-x-1 gap-y-0.5 rounded-sm text-start text-[0.8125rem] outline-none focus-visible:ring-3 max-md:min-h-11"
       data-testid="turn-work-toggle"
       [attr.aria-expanded]="open()"
       [attr.aria-controls]="workId()"
@@ -74,20 +78,18 @@ export class RunWorkChoices {
     >
       <ng-icon
         name="lucideChevronRight"
-        class="shrink-0 text-[14px] transition-transform duration-150 motion-reduce:transition-none"
+        class="me-1 shrink-0 text-[14px] transition-transform duration-150 motion-reduce:transition-none"
         aria-hidden="true"
         [class.rotate-90]="open()"
       />
       @if (duration(); as d) {
-        <span
-          >Worked for <span class="text-foreground font-mono tabular-nums">{{ d }}</span></span
-        >
+        <span>Worked for {{ d }}{{ counts() ? ',' : '' }}</span>
       } @else {
-        <span class="text-foreground font-semibold">Its work</span>
+        <span>Its work{{ counts() ? ',' : '' }}</span>
       }
       @if (counts(); as c) {
         <!-- The space keeps the button's name readable; the gap shows it. -->
-        <span class="text-muted-foreground" data-testid="turn-work-counts"> {{ c }}</span>
+        <span data-testid="turn-work-counts"> {{ c }}</span>
       }
     </button>
     @if (open()) {
@@ -115,6 +117,8 @@ export class RunWorkChoices {
           </p>
         }
       </div>
+      <!-- Where it ran, what it cost and pushed, and the way to its run. -->
+      <ng-container [ngTemplateOutlet]="status()" />
     } @else if (said().length > 0) {
       <!-- What the agent said along the way, without the work between. -->
       <div class="flex min-w-0 flex-col gap-3" data-testid="turn-said">
@@ -135,6 +139,10 @@ export class TurnWork {
   readonly run = input.required<Run>();
   /** What the agent said is shown under the work, so its last message is left out of it. */
   readonly answered = input(false);
+  /** An earlier turn: folded, its answer alone shows; what it said along the way is in its work. */
+  readonly earlier = input(false);
+  /** The turn's status line, where it belongs to the unfolded work. */
+  readonly status = input<TemplateRef<unknown> | null>(null);
 
   private readonly choice = signal<boolean | null>(null);
   /** The run whose events were read, so a refreshed copy of the run reads nothing again. */
@@ -173,6 +181,7 @@ export class TurnWork {
   private readonly saysMore = computed(() => {
     const run = this.run();
     if (run.eventsPurgedAt || run.lastEventSeq === 0) return false;
+    if (this.earlier() && this.answered()) return false;
     return !run.counts || runCounts(run.counts, this.answered()).messages > 0;
   });
   /**
@@ -180,19 +189,20 @@ export class TurnWork {
    * read, else from its messages alone. Its answer shows under it and is left out.
    */
   protected readonly said = computed(() => {
+    if (this.earlier() && this.answered()) return [];
     const all =
       this.stream.state() === 'ended'
         ? this.stream.items().filter((item): item is MessageItem => item.kind === 'message')
         : this.saidItems();
     return this.answered() ? all.slice(0, -1) : all;
   });
-  /** "· 14 tool calls · 2 messages": the run's own counts, else from its events once read. */
+  /** ", 14 steps": what the run counted, else its events once read. */
   protected readonly counts = computed(() => {
     const counted = this.run().counts;
-    if (counted) return countsText(runCounts(counted, this.answered())) || null;
     const items = this.stream.items();
-    if (items.length === 0) return null;
-    return countsText(workCounts(items, this.answered())) || null;
+    const c = counted ? runCounts(counted, this.answered()) : workCounts(items, this.answered());
+    const steps = c.toolCalls + c.messages + c.thoughts;
+    return steps > 0 ? plural(steps, 'step') : null;
   });
 
   constructor() {

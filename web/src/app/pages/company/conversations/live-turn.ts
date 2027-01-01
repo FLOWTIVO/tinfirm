@@ -132,10 +132,11 @@ export function queuedLine(
 
 /**
  * The turn the conversation runs now (plan §4.1, `LiveTurn`; DESIGN.md, the turn running now), at
- * the end of the thread: the agent's name line, then a live working line, "Working · 2m 10s ·
- * Running · Read src/app.ts" (the elapsed time, the phase and the latest step), with "Show work"
- * unfolding the work so far in place, and "View run"; while the work is folded, what the agent has
- * said so far shows in its place. It follows the run with `RunStream` (`streamRunEvents`, falling
+ * the end of the thread: the agent's name line, then a live working line, "Working 2m 10s Read
+ * src/app.ts" (the elapsed time and the latest step, or the phase before any), cut to one line so
+ * that it never moves what is under it; then "Show work", unfolding the work so far in place, "View
+ * run" and which turn it is. While the work is folded, what the agent has said so far shows in its
+ * place. It follows the run with `RunStream` (`streamRunEvents`, falling
  * back to polling `listRunEvents`): the only stream on the page.
  *
  * While the run is queued it says why in a neutral line, with the link that fixes it: a spent
@@ -156,16 +157,15 @@ export function queuedLine(
   },
   template: `
     @let r = current();
-    <p class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem]">
+    <p class="text-muted-foreground flex min-w-0 items-center gap-2 text-[0.8125rem]">
       <span
         class="bg-primary text-primary-foreground inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[0.5625rem] font-bold"
         aria-hidden="true"
         >{{ agentInitials() }}</span
       >
-      <span class="text-foreground font-semibold">{{ conversation().agentName }}</span>
-      @if (r) {
-        <span>{{ meta() }}</span>
-      }
+      <span class="text-foreground min-w-0 truncate font-semibold">{{
+        conversation().agentName
+      }}</span>
     </p>
 
     @if (queued()) {
@@ -208,7 +208,7 @@ export function queuedLine(
       </p>
     } @else {
       <p
-        class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+        class="text-muted-foreground flex min-w-0 items-center gap-2 text-[0.8125rem] whitespace-nowrap"
         data-testid="live-turn-working"
       >
         @if (finished()) {
@@ -219,15 +219,16 @@ export function queuedLine(
             Working
           </span>
           @if (elapsed(); as e) {
-            <span class="font-mono tabular-nums" data-testid="live-turn-elapsed">{{ e }}</span>
-          }
-          @if (phase(); as p) {
-            <span class="text-muted-foreground" data-testid="live-turn-phase">· {{ p }}</span>
+            <span class="font-mono text-xs tabular-nums" data-testid="live-turn-elapsed">{{
+              e
+            }}</span>
           }
           @if (step(); as s) {
-            <span class="text-foreground min-w-0 break-words" data-testid="live-turn-step"
-              >· {{ s }}</span
-            >
+            <span class="text-foreground min-w-0 truncate" data-testid="live-turn-step">{{
+              s
+            }}</span>
+          } @else if (phase(); as p) {
+            <span class="min-w-0 truncate" data-testid="live-turn-phase">{{ p }}</span>
           }
         }
         @if (stream.state() === 'failed') {
@@ -277,6 +278,9 @@ export function queuedLine(
         [routerLink]="['/c', companyId(), 'runs', runId()]"
         >View run</a
       >
+      @if (r) {
+        <span data-testid="live-turn-meta">{{ meta() }}</span>
+      }
     </p>
     @if (showWork() && entries().length > 0) {
       <div class="min-w-0" data-testid="live-turn-work" [id]="workId()">

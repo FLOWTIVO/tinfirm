@@ -34,9 +34,10 @@ test.describe('V5: Carol acts through the Analysts grant, read-only', { tag: '@a
     await expect(page.getByTestId('who-acts-who-pays').locator('[data-part=acts]')).toContainText(
       'GitHub: via Analysts, read-only',
     );
-    // The side column marks the repository read-only, and says why.
-    const repository = page
-      .locator('aside')
+    // The details mark the repository read-only, and say why.
+    const details = page.getByTestId('conversation-details');
+    await details.getByRole('heading', { name: 'Repositories and network' }).click();
+    const repository = details
       .locator(`[data-repository="${seed.repository.id}"]`)
       .getByTestId('repository-access');
     await expect(repository).toHaveText('Read-only: the grant of Analysts is read-only');

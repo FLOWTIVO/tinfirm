@@ -2,7 +2,6 @@ import type { RunEvent } from '../../../api/generated/models';
 import { unifiedDiff } from './diff';
 import {
   agentMessages,
-  countsText,
   groupActivity,
   type LogsItem,
   type MessageItem,
@@ -308,8 +307,7 @@ describe('workEntries (the work of a turn in a thread)', () => {
       ]),
       true,
     );
-    expect(countsText(counts)).toBe('· 2 tool calls · 1 message · 1 thought');
-    expect(countsText({ toolCalls: 1, messages: 0, thoughts: 0 })).toBe('· 1 tool call');
+    expect(counts).toEqual({ toolCalls: 2, messages: 1, thoughts: 1 });
   });
 });
 
