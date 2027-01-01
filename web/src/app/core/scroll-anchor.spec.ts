@@ -88,6 +88,18 @@ describe('ThreadScroll', () => {
     expect(thread.scroll.away()).toBe(false);
   });
 
+  it('keeps the start of an entry that fitted in view, however much comes after it', () => {
+    const thread = aThread(2000, 1800);
+    thread.scroll.openAt(thread.entry, 16);
+    // At the end while the entry's start stays in view ...
+    thread.grow(2200);
+    expect(thread.box.scrollTop).toBe(1600);
+    // ... and no further: what the reader began to read is not pushed out.
+    thread.grow(3400);
+    expect(thread.box.scrollTop).toBe(1784);
+    expect(thread.scroll.away()).toBe(true);
+  });
+
   it('follows the end as the thread grows, until the reader scrolls up', () => {
     const thread = aThread(1000);
     thread.scroll.openAt(null, 0);

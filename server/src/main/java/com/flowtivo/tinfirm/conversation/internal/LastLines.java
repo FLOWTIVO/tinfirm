@@ -44,12 +44,9 @@ class LastLines {
             .collect(Collectors.toMap(ConversationStore.ConversationRow::id, ConversationStore.ConversationRow::info));
         Map<UUID, ConversationLastLine> lines = new HashMap<>();
         for (ConversationStore.MessageRow message : store.lastMessages(companyId, conversations.keySet(), READ)) {
-            boolean answer = "AGENT".equals(message.kind());
-            // The first message is the conversation's title already.
-            if (message.purgedAt() == null && (answer || conversations.get(message.conversationId()).turnCount() > 1)) {
-                put(lines, message.conversationId(),
-                        answer ? ConversationLastLineKind.ANSWER : ConversationLastLineKind.MESSAGE,
-                        Markdown.oneLine(message.body()));
+            if (message.purgedAt() == null) {
+                put(lines, message.conversationId(), "AGENT".equals(message.kind()) ? ConversationLastLineKind.ANSWER
+                        : ConversationLastLineKind.MESSAGE, Markdown.oneLine(message.body()));
             }
         }
         List<UUID> open = conversations.values().stream()
@@ -58,6 +55,8 @@ class LastLines {
             .toList();
         for (DecisionStore.DecisionRow decision : decisions.oldestOpen(open)) {
             boolean question = decision.kind() == DecisionStore.Kind.QUESTION;
+            // One without words leaves the row without a line: an older answer would read as the question.
+            lines.remove(decision.conversationId());
             put(lines, decision.conversationId(),
                     question ? ConversationLastLineKind.QUESTION : ConversationLastLineKind.APPROVAL,
                     question ? decision.question() != null ? Markdown.oneLine(decision.question()) : null

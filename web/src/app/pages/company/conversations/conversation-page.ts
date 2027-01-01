@@ -631,8 +631,8 @@ export class ConversationPage {
 
   /**
    * Opens the thread where the reader goes on: at a card that waits on them, with what led to it
-   * above; at the end of a turn that works now; at the top of a test or a shadow conversation,
-   * whose comparison is there; else at the newest answer.
+   * above; at the end of a turn that works now; at the top of a shadow conversation, which every
+   * test is too: its comparison is there; else at the newest answer.
    */
   private openThread(c: Conversation, content: HTMLElement): void {
     const card = content.querySelector('[data-open-card]');

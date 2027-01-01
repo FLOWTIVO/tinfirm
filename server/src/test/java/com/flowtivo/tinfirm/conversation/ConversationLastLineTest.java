@@ -36,7 +36,6 @@ class ConversationLastLineTest extends IntegrationTest {
         TestConversations.bare(company.id(), conversation, unique("c"), TestRuns.agent(company.id()), member,
                 "CLAUDE_CODE");
         said("PERSON", "Compare the two flows");
-        turns(1);
         person = loginAs(company.email("MEMBER"));
     }
 
@@ -53,8 +52,17 @@ class ConversationLastLineTest extends IntegrationTest {
             .endsWith("…");
 
         said("PERSON", "Write the brief");
-        turns(2);
         assertThat(line(person).toString()).isEqualTo("{\"kind\":\"MESSAGE\",\"text\":\"Write the brief\"}");
+    }
+
+    /** Written while the first turn works: it is no title, however few turns there were. */
+    @Test
+    void aSecondMessageOfTheFirstTurn() {
+        said("SYSTEM", "The conversation moved on");
+        assertThat(line(person).isMissingNode()).isTrue();
+
+        said("PERSON", "The guests' one first");
+        assertThat(line(person).toString()).isEqualTo("{\"kind\":\"MESSAGE\",\"text\":\"The guests' one first\"}");
     }
 
     @Test
@@ -69,6 +77,9 @@ class ConversationLastLineTest extends IntegrationTest {
         TestConversations.question(company.id(), conversation, member, "And the web shop?");
         assertThat(line(person).toString())
             .isEqualTo("{\"kind\":\"QUESTION\",\"text\":\"Should it cover the mobile app?\"}");
+
+        sql("UPDATE decision SET question = '```' WHERE conversation_id = ? AND status = 'OPEN'", conversation);
+        assertThat(line(person).isMissingNode()).isTrue();
 
         TestConversations.end(company.id(), conversation);
         assertThat(line(person).get("kind").asString()).isEqualTo("ANSWER");
@@ -94,10 +105,6 @@ class ConversationLastLineTest extends IntegrationTest {
         JsonNode items = client.get(company.path("/conversations")).json().get("items");
         assertThat(items).hasSize(1);
         return items.get(0).path("lastLine");
-    }
-
-    private void turns(int count) {
-        sql("UPDATE conversation SET turn_count = " + count + " WHERE id = ?", conversation);
     }
 
     /** A message after those before it. */
