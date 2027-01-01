@@ -45,6 +45,13 @@ export const agentMatcher = partsMatcher('agentId', {
   version: null,
 });
 
+/** A skill: its tabs, each of its versions, and a new one. */
+export const skillMatcher = partsMatcher('skillId', {
+  'new-version': null,
+  sharing: null,
+  versions: 'version',
+});
+
 /** The pages under `/c/:companyId` (plan §3); the menu's places are in `core/places.ts`. */
 export const companyRoutes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'inbox' },
@@ -153,18 +160,23 @@ export const companyRoutes: Routes = [
   {
     path: 'skills',
     title: 'Skills',
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/skills/skills').then((m) => m.Skills),
-  },
-  {
-    path: 'skills/new',
-    title: 'New skill',
-    canActivate: [companyWorkerGuard],
-    loadComponent: () => import('./pages/company/skills/new-skill').then((m) => m.NewSkill),
-  },
-  {
-    path: 'skills/:skillId',
-    title: 'Skill',
-    loadComponent: () => import('./pages/company/skills/skill-page').then((m) => m.SkillPage),
+    children: [
+      {
+        path: 'new',
+        title: 'New skill',
+        canActivate: [companyWorkerGuard],
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/skills/new-skill').then((m) => m.NewSkill),
+      },
+      {
+        matcher: skillMatcher,
+        title: 'Skill',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/skills/skill-page').then((m) => m.SkillPage),
+      },
+    ],
   },
   {
     path: 'triggers',

@@ -1,8 +1,14 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router, UrlSegment, withComponentInputBinding } from '@angular/router';
+import {
+  provideRouter,
+  Router,
+  type UrlMatcher,
+  UrlSegment,
+  withComponentInputBinding,
+} from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { CurrentUser, Role } from './api/generated/models';
-import { agentMatcher, companyRoutes, routes } from './app.routes';
+import { agentMatcher, companyRoutes, routes, skillMatcher } from './app.routes';
 import { companyAdminGuard, companyMemberGuard, companyWorkerGuard } from './core/company-guards';
 import { Session } from './core/session';
 import { chatLinkGuard } from './pages/link/chat-link-token';
@@ -24,8 +30,6 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['agents/:agentId/edit', 'everyone'],
   ['agents/:agentId/tests', 'everyone'],
   ['skills', 'everyone'],
-  ['skills/new', 'worker'],
-  ['skills/:skillId', 'everyone'],
   ['triggers', 'everyone'],
   ['triggers/new', 'worker'],
   ['triggers/:triggerId', 'everyone'],
@@ -45,6 +49,13 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
 ];
 
 const route = (path: string) => companyRoutes.find((r) => r.path === path);
+
+/** What a matcher reads from a path under its list; null where the path is not of it. */
+function parts(matcher: UrlMatcher, path: string) {
+  const segments = path.split('/').map((s) => new UrlSegment(s, {}));
+  const found = matcher(segments, null!, null!)?.posParams;
+  return found && Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.path]));
+}
 
 describe('the routes of the plan (§3 to §5)', () => {
   it.each(PLAN)('routes %s, guarded for %s', (path, who) => {
@@ -78,11 +89,7 @@ describe('the routes of the plan (§3 to §5)', () => {
       expect(paths.indexOf(`agents/${own}`), own).toBeLessThan(paths.indexOf('agents'));
     }
 
-    const match = (path: string) => {
-      const segments = path.split('/').map((s) => new UrlSegment(s, {}));
-      const found = agentMatcher(segments, null!, null!)?.posParams;
-      return found && Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.path]));
-    };
+    const match = (path: string) => parts(agentMatcher, path);
     expect(match('a1')).toEqual({ agentId: 'a1' });
     expect(match('a1/access')).toEqual({ agentId: 'a1', part: 'access' });
     expect(match('a1/settings/model')).toEqual({
@@ -93,6 +100,23 @@ describe('the routes of the plan (§3 to §5)', () => {
     for (const unknown of ['a1/nothing', 'a1/access/more', 'a1/settings/model/more']) {
       expect(match(unknown), unknown).toBeUndefined();
     }
+  });
+
+  it('opens a skill, each of its versions and a new one inside the library', () => {
+    const list = route('skills');
+    expect(list?.data?.['screen']).toBe('list');
+    expect(list?.children?.map((r) => [r.path, r.matcher, r.data?.['screen']])).toEqual([
+      ['new', undefined, 'page'],
+      [undefined, skillMatcher, 'page'],
+    ]);
+    // A Viewer reads skills, and makes none (ADR-0077).
+    expect(list?.children?.map((r) => r.canActivate)).toEqual([[companyWorkerGuard], undefined]);
+
+    const match = (path: string) => parts(skillMatcher, path);
+    expect(match('s1')).toEqual({ skillId: 's1' });
+    expect(match('s1/new-version')).toEqual({ skillId: 's1', part: 'new-version' });
+    expect(match('s1/versions/3')).toEqual({ skillId: 's1', part: 'versions', version: '3' });
+    expect(match('s1/sharing/3')).toBeUndefined();
   });
 
   it('builds the trigger pages (W5)', () => {
