@@ -10,11 +10,7 @@ import {
   signal,
 } from '@angular/core';
 import { Router } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideFileText, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { Api } from '../../../api/generated/api';
@@ -22,6 +18,9 @@ import { importAgent } from '../../../api/generated/functions';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { InboxCounts } from '../../../core/inbox-counts';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { Field } from '../../../shared/place/fields';
+import { FileDrop } from '../../../shared/place/file-drop';
+import { PANEL } from '../../../shared/place/panel';
 
 /** The longest text of an agent's file (`AgentImportRequest.text`). */
 const TEXT_MAX = 200_000;
@@ -39,109 +38,63 @@ interface PickedFile {
  */
 @Component({
   selector: 'app-agent-import-dialog',
-  imports: [
-    NgIcon,
-    HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
-    HlmSpinner,
-    HlmTextarea,
-    ErrorAlert,
-  ],
-  providers: [provideIcons({ lucideFileText, lucideX })],
+  imports: [HlmButton, HlmSpinner, HlmTextarea, ErrorAlert, Field, FileDrop, ...PANEL],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-lg"
-        data-testid="agent-import-dialog"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>{{ heading() }}</h2>
-          <p hlmDialogDescription>{{ description() }}</p>
-        </hlm-dialog-header>
-        <form id="agent-import-form" class="flex flex-col gap-4" novalidate (submit)="send($event)">
-          <app-error-alert [message]="error()" testId="agent-import-error" />
-          <input
-            #picker
-            type="file"
-            accept=".md,.markdown,text/markdown,text/plain"
-            class="sr-only"
-            tabindex="-1"
-            aria-hidden="true"
-            data-testid="agent-import-file"
-            (change)="picked($event)"
-          />
-          @if (file(); as f) {
-            <div
-              class="flex min-w-0 items-center gap-2 rounded-lg border px-3 py-2"
-              data-testid="agent-import-chosen"
-            >
-              <ng-icon
-                name="lucideFileText"
-                class="text-muted-foreground shrink-0"
-                aria-hidden="true"
-              />
-              <span class="min-w-0 flex-1 truncate font-mono text-xs">{{ f.name }}</span>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="icon-sm"
-                type="button"
-                class="shrink-0"
-                [attr.aria-label]="'Remove ' + f.name"
-                (click)="file.set(null)"
-              >
-                <ng-icon name="lucideX" aria-hidden="true" />
-              </button>
-            </div>
-          } @else {
-            <button
-              hlmBtn
-              variant="outline"
-              type="button"
-              class="self-start max-sm:h-11 max-sm:w-full"
-              data-testid="agent-import-choose"
-              (click)="picker.click()"
-            >
-              <ng-icon name="lucideFileText" aria-hidden="true" />
-              Choose a file
-            </button>
-            <div hlmField>
-              <label hlmFieldLabel for="agent-import-text">Or paste its text</label>
-              <textarea
-                hlmTextarea
-                id="agent-import-text"
-                rows="8"
-                class="max-h-72 min-h-36 font-mono text-[0.8125rem]"
-                spellcheck="false"
-                autocomplete="off"
-                placeholder="---&#10;tinfirm: agent/v1&#10;name: Issue triager"
-                [attr.maxlength]="textMax"
-                [value]="pasted()"
-                (input)="pasted.set($any($event.target).value)"
-              ></textarea>
-            </div>
+    <app-panel
+      testId="agent-import-dialog"
+      [heading]="heading()"
+      [open]="open()"
+      (closed)="closed.emit()"
+    >
+      <form id="agent-import-form" class="flex flex-col gap-4" novalidate (submit)="send($event)">
+        <app-error-alert class="empty:hidden" [message]="error()" testId="agent-import-error" />
+        <app-file-drop
+          testId="agent-import"
+          icon="text"
+          hint="an .agent.md"
+          accept=".md,.markdown,text/markdown,text/plain"
+          [chosen]="file()"
+          (picked)="read($event)"
+          (removed)="file.set(null)"
+        />
+        @if (!file()) {
+          <app-field name="Or paste its text" for="agent-import-text">
+            <textarea
+              hlmTextarea
+              id="agent-import-text"
+              rows="6"
+              class="max-h-72 min-h-32 w-full font-mono text-[0.8125rem]"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="---&#10;tinfirm: agent/v1&#10;name: Issue triager"
+              [attr.maxlength]="textMax"
+              [value]="pasted()"
+              (input)="pasted.set($any($event.target).value)"
+            ></textarea>
+          </app-field>
+        }
+        <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+          You check what it says first. Nothing is {{ target() ? 'changed' : 'made' }} yet.
+        </p>
+      </form>
+      <ng-container panelFoot>
+        <button hlmBtn variant="outline" type="button" (click)="closed.emit()">Cancel</button>
+        <button
+          hlmBtn
+          type="submit"
+          form="agent-import-form"
+          class="max-md:flex-1"
+          data-testid="agent-import-send"
+          [disabled]="busy() || !text().trim()"
+        >
+          @if (busy()) {
+            <hlm-spinner aria-hidden="true" />
           }
-        </form>
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="agent-import-form"
-            data-testid="agent-import-send"
-            [disabled]="busy() || !text().trim()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Review it
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+          Check it
+        </button>
+      </ng-container>
+    </app-panel>
   `,
 })
 export class AgentImportDialog {
@@ -176,13 +129,6 @@ export class AgentImportDialog {
     const target = this.target();
     return target ? `Import a change of ${target.name}` : 'Import an agent';
   });
-  protected readonly description = computed(() => {
-    const target = this.target();
-    return target
-      ? `A file that Tinfirm exported, edited or from elsewhere. You see what it would change on ${target.name} before anything does.`
-      : 'A file that Tinfirm exported, here or in another company. You see what the agent could do before it is made.';
-  });
-
   /** The latest file picked: an earlier one, or one of an earlier opening, that is read after it is dropped. */
   private latestPick = 0;
 
@@ -193,12 +139,7 @@ export class AgentImportDialog {
     });
   }
 
-  protected async picked(event: Event): Promise<void> {
-    const field = event.target as HTMLInputElement;
-    const file = field.files?.[0];
-    // So that the same file can be picked again after it was edited.
-    field.value = '';
-    if (!file) return;
+  protected async read(file: File): Promise<void> {
     this.error.set(null);
     const pick = ++this.latestPick;
     // A character takes at most four bytes: a larger file is not read at all.

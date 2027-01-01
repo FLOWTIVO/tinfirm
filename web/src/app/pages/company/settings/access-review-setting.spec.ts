@@ -91,7 +91,7 @@ describe('AccessReviewSetting (ADR-0128)', () => {
       el.querySelectorAll<HTMLAnchorElement>('[data-testid=access-reviews-due] a'),
     );
     expect(links.map((a) => a.textContent?.trim())).toEqual(['Business analyst', 'Tester']);
-    expect(links[0].getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}#access-review`);
+    expect(links[0].getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}/access`);
     expect(due()).toContain('Bob Svoboda · due since');
     expect(due()).toContain('never reviewed');
     expect(due()).toContain('No owner: the admins’');

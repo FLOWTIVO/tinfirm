@@ -195,7 +195,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
         await choose(page, seed.people.alice.principalId);
         await openSection(page, 'Narrowed for its runs');
         const comment = settingsTool(page, seed.systems.jira.id, 'comment');
-        await comment.getByText('As the agent says').click();
+        await comment.getByRole('combobox').selectOption({ label: 'Allowed' });
         // The warning stands beside the sections; on a phone, in Acts as and pays, whose tab says
         // it needs the reader (on a phone the tabs are hidden while a section is open).
         await openSection(page, 'Acts as and pays');

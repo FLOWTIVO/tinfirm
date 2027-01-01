@@ -2,8 +2,18 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { AgentSummary, Role } from '../../../api/generated/models';
+import { CallerPrincipal } from '../../../core/caller-principal';
+import { ListChanges } from '../../../core/list-changes';
 import { anAgentSummary } from '../../../testing/fixtures';
-import { fakeCurrentCompany, provideTestHttp, settle } from '../../../testing/test-helpers';
+import { serve } from '../../../testing/serve';
+import {
+  fakeCurrentCompany,
+  fakeNotify,
+  fakeScreen,
+  provideTestHttp,
+  settle,
+} from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { Agents } from './agents';
 
 const URL = '/api/companies/c1/agents';
@@ -15,66 +25,94 @@ describe('Agents', () => {
 
   async function open(
     items: AgentSummary[],
-    options: { role?: Role | null; show?: string } = {},
+    options: { role?: Role | null; show?: string; rem?: number; nextCursor?: string } = {},
   ): Promise<string> {
+    fakeScreen(options.rem ?? 64);
     TestBed.configureTestingModule({
       imports: [Agents],
       providers: [
         provideRouter([]),
         ...provideTestHttp(),
         fakeCurrentCompany(options.role === undefined ? 'MEMBER' : options.role).provider,
+        fakeNotify().provider,
+        { provide: CallerPrincipal, useValue: { id: () => 'p-me' } },
       ],
     });
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(Agents);
     if (options.show) fixture.componentRef.setInput('show', options.show);
     el = fixture.nativeElement;
     await settle();
     const req = http.expectOne((r) => r.url === URL);
-    req.flush({ items });
+    req.flush({ items, nextCursor: options.nextCursor });
     await settle();
     return req.request.urlWithParams;
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.unstubAllGlobals();
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
+  });
 
   const row = (id: string) => el.querySelector<HTMLElement>(`[data-testid="agent-${id}"]`)!;
+  const q = <T extends Element = HTMLElement>(id: string) =>
+    document.body.querySelector<T>(`[data-testid=${id}]`);
+  const navigate = () => TestBed.inject(Router).navigate;
+  async function search(text: string): Promise<void> {
+    const field = el.querySelector<HTMLInputElement>('input[type=search]')!;
+    field.value = text;
+    field.dispatchEvent(new Event('input'));
+    await settle();
+  }
 
-  it('lists the agents the reader may use, with what each lets them do', async () => {
+  it('lists the agents the reader may use, those with a version to accept first', async () => {
     const url = await open([
-      anAgentSummary({ wideningPending: true }),
       anAgentSummary({
         id: 'a2',
         name: 'Release notes',
         handle: 'rn',
         status: 'PAUSED',
-        editableByMe: true,
+        ownerPrincipalId: 'p-me',
       }),
+      anAgentSummary({ wideningPending: true }),
     ]);
     expect(url).toContain('usable=true');
+    expect(
+      [...el.querySelectorAll('[data-group]')].map((g) => [
+        g.getAttribute('data-group'),
+        [...g.querySelectorAll('li')].map((li) => li.getAttribute('data-testid')),
+      ]),
+    ).toEqual([
+      ['needs', ['agent-a-ba']],
+      ['rest', ['agent-a2']],
+    ]);
 
     const ba = row('a-ba');
-    expect(ba.querySelector('[data-testid=agent-widening]')?.textContent?.trim()).toBe(
-      'New version to review',
-    );
-    // The list's chip stays neutral: orange is for the agent's own page, where one accepts.
-    expect(ba.querySelector('[data-testid=agent-widening]')?.className).not.toContain('human');
+    expect(words(ba.querySelector('[data-testid=agent-widening]'))).toBe('New version to accept');
     expect(ba.querySelector('[data-testid=talk-to]')?.getAttribute('href')).toBe(
       '/c/c1/conversations/new?agentId=a-ba',
     );
-    expect(ba.querySelector('[data-testid=my-settings]')?.getAttribute('href')).toBe(
-      '/c/c1/agents/a-ba/settings',
+    expect(ba.querySelector('[data-testid=agent-link]')?.getAttribute('href')).toBe(
+      '/c/c1/agents/a-ba',
     );
-    expect(ba.querySelector('[data-testid=edit-agent]')).toBeNull();
-    expect(ba.textContent?.replace(/\s+/g, ' ')).toContain(
-      'Claude Code, then Codex · version 4 · owned by Bob Svoboda',
+    expect(words(ba.querySelector('[data-testid=agent-meta]'))).toBe(
+      'Claude Code, then Codex Bob Svoboda',
     );
 
     const rn = row('a2');
-    expect(rn.querySelector('[data-testid=agent-paused]')?.textContent?.trim()).toBe('Paused');
-    expect(rn.querySelector('[data-testid=edit-agent]')?.getAttribute('href')).toBe(
-      '/c/c1/agents/a2/edit',
+    expect(words(rn.querySelector('[data-testid=agent-paused]'))).toBe('Paused');
+    expect(words(rn.querySelector('[data-testid=agent-note]'))).toBe(
+      '· Its turns wait until it is resumed',
     );
+    expect(words(rn.querySelector('[data-testid=agent-meta]'))).toContain('You');
+  });
+
+  it('shows one group without a heading when nothing waits', async () => {
+    await open([anAgentSummary()]);
+    expect(el.querySelectorAll('[data-group]')).toHaveLength(1);
+    expect(el.textContent).not.toContain('Everything else');
   });
 
   it('tells an agent’s editors how many of its skills have an update', async () => {
@@ -83,12 +121,9 @@ describe('Agents', () => {
       anAgentSummary({ id: 'a2', name: 'Release notes', handle: 'rn', skillUpdates: 0 }),
       anAgentSummary({ id: 'a3', name: 'Reader', handle: 'reader', skillUpdates: 1 }),
     ]);
-    expect(
-      row('a-ba')
-        .querySelector('[data-testid=agent-skill-updates]')
-        ?.textContent?.replace(/\s+/g, ' ')
-        .trim(),
-    ).toBe('2 skill updates');
+    const updates = (id: string) =>
+      words(row(id).querySelector('[data-testid=agent-skill-updates]'));
+    expect(updates('a-ba')).toBe('2 skill updates');
     expect(row('a2').querySelector('[data-testid=agent-skill-updates]')).toBeNull();
     // The server says 0 to whoever does not edit it; the list never shows it to them.
     expect(row('a3').querySelector('[data-testid=agent-skill-updates]')).toBeNull();
@@ -101,52 +136,94 @@ describe('Agents', () => {
     });
     expect(url).toContain('usable=false');
     const ba = row('a-ba');
-    expect(ba.querySelector('[data-testid=agent-not-usable]')?.textContent).toBe(
-      'not shared with you',
-    );
+    expect(words(ba.querySelector('[data-testid=agent-not-usable]'))).toBe('Not shared with you');
     expect(ba.querySelector('[data-testid=talk-to]')).toBeNull();
-    expect(ba.querySelector('[data-testid=edit-agent]')).not.toBeNull();
   });
 
   it('switches between "I can use" and "All I see" in the address', async () => {
     await open([anAgentSummary()]);
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     el.querySelector<HTMLInputElement>('#agents-shown-all')!.click();
-    expect(navigate).toHaveBeenCalledWith([], {
+    expect(navigate()).toHaveBeenCalledWith([], {
       queryParams: { show: 'all' },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
   });
 
+  it('finds an agent by its name, handle, job or owner, on every page of the list', async () => {
+    await open([anAgentSummary()], { nextCursor: 'next' });
+    await search('release');
+    const [more] = await serve(http, {
+      [`GET ${URL}`]: {
+        items: [anAgentSummary({ id: 'a2', name: 'Release notes', handle: 'rn' })],
+      },
+    });
+    expect(more.request.params.get('cursor')).toBe('next');
+    expect(row('a-ba')).toBeNull();
+    expect(row('a2')).not.toBeNull();
+    await search('svoboda');
+    expect(el.querySelectorAll('[data-testid=agent-link]')).toHaveLength(2);
+    await search('no such thing');
+    expect(words(q('no-match'))).toBe('No agent matches “no such thing”.');
+  });
+
+  it('reads itself again when a page beside it changed an agent', async () => {
+    await open([anAgentSummary()]);
+    TestBed.inject(ListChanges).changed('agents');
+    await serve(http, { [`GET ${URL}`]: { items: [anAgentSummary({ status: 'PAUSED' })] } });
+    expect(row('a-ba').querySelector('[data-testid=agent-paused]')).not.toBeNull();
+  });
+
   it.each([
-    [undefined, 'No agent is shared with you yet'],
-    ['all', 'No agents yet'],
-  ])('says what to do when nothing is listed (%s)', async (show, title) => {
+    [undefined, 'No agent is shared with you yet', true],
+    ['all', 'No agents yet', false],
+  ])('says what to do when nothing is listed (%s)', async (show, title, offersAll) => {
     await open([], { show });
-    const empty = el.querySelector('[data-testid=agents-empty]')!;
-    expect(empty.textContent).toContain(title);
-    expect([...empty.querySelectorAll('a')].map((a) => a.textContent?.trim())).toEqual([
-      'Start from a template',
-      'Create an agent',
+    expect(q('agents-empty')?.textContent).toContain(title);
+    expect(q('first-agent')).not.toBeNull();
+    expect(q('show-all') !== null).toBe(offersAll);
+  });
+
+  it.each([64, 24])('starts a new agent with the Setup assistant first (%s rem)', async (rem) => {
+    await open([anAgentSummary()], { rem });
+    const choose = async (id: string) => {
+      q<HTMLButtonElement>('new-agent')!.click();
+      await settle();
+      const ids = [...q('new-agent-menu')!.querySelectorAll('button[data-testid]')]
+        .map((b) => b.getAttribute('data-testid')!)
+        .filter((testId) => /agent/.test(testId));
+      q<HTMLButtonElement>(id)!.click();
+      await new Promise((resolve) => setTimeout(resolve));
+      await settle();
+      return ids;
+    };
+    expect(await choose('describe-agent')).toEqual([
+      'describe-agent',
+      'agent-templates',
+      'import-agent',
+      'empty-agent',
     ]);
-    expect(el.querySelector('[data-testid=new-agent]')).not.toBeNull();
+    expect(navigate()).toHaveBeenLastCalledWith(['/c', 'c1', 'assistant']);
+    await choose('agent-templates');
+    expect(navigate()).toHaveBeenLastCalledWith(['/c', 'c1', 'agents', 'templates']);
+    await choose('empty-agent');
+    expect(navigate()).toHaveBeenLastCalledWith(['/c', 'c1', 'agents', 'new']);
+    await choose('import-agent');
+    expect(q('agent-import-dialog')).not.toBeNull();
   });
 
   it('tells a viewer why they create and talk to no agent (ADR-0077)', async () => {
     await open([anAgentSummary()], { role: 'VIEWER' });
-    for (const id of ['new-agent', 'agent-templates', 'import-agent']) {
-      expect(el.querySelector(`[data-testid=${id}]`)).toBeNull();
-    }
+    expect(q('new-agent')).toBeNull();
     expect(row('a-ba').querySelector('[data-testid=talk-to]')).toBeNull();
-    expect(el.querySelector('[data-testid=viewer-notice]')?.textContent).toContain(
+    expect(q('viewer-notice')?.textContent).toContain(
       'Viewers read the agents, but don’t talk to them, create or edit them.',
     );
   });
 
   it('offers no new agent to an instance admin who is not a member', async () => {
     await open([anAgentSummary({ usableByMe: false })], { role: null, show: 'all' });
-    expect(el.querySelector('[data-testid=new-agent]')).toBeNull();
+    expect(q('new-agent')).toBeNull();
     expect(row('a-ba').querySelector('[data-testid=talk-to]')).toBeNull();
   });
 });

@@ -7,7 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCopy, lucideInfo, lucideLayoutTemplate } from '@ng-icons/lucide';
+import { lucideCircle, lucideMinus } from '@ng-icons/lucide';
 import { Api } from '../../../api/generated/api';
 import {
   getAgent,
@@ -20,6 +20,7 @@ import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { agentPrefill } from '../drafts/draft-prefill';
 import { factsWanted, NO_FACTS, readFacts } from '../drafts/draft-reads';
+import { Notice } from '../../../shared/place/notice';
 import { joinWords } from '../../../shared/words';
 import { type AgentDraft, draftOf, effectiveMode } from './agent-draft';
 
@@ -165,54 +166,51 @@ export class AgentStart {
   }
 }
 
-/** Above the editor of a new agent: what filled it, and what to look at before saving. */
+/** Counts as the heading says them; a longer list says its number. */
+const COUNTS = ['', 'One thing', 'Two things', 'Three things', 'Four things', 'Five things'];
+
+/** In the editor of a new agent: what its start left to the person, or why it starts empty. */
 @Component({
   selector: 'app-agent-start-note',
-  imports: [NgIcon],
-  providers: [provideIcons({ lucideCopy, lucideInfo, lucideLayoutTemplate })],
+  imports: [NgIcon, Notice],
+  providers: [provideIcons({ lucideCircle, lucideMinus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block empty:hidden' },
   template: `
     @if (start.started(); as s) {
-      <section
-        class="bg-card flex items-start gap-2 rounded-xl border px-4 py-3 text-sm"
-        aria-label="What this form starts from"
-        data-testid="agent-start"
-      >
-        <ng-icon
-          class="text-primary mt-0.5 shrink-0"
-          aria-hidden="true"
-          [name]="s.kind === 'copy' ? 'lucideCopy' : 'lucideLayoutTemplate'"
-        />
-        <div class="flex min-w-0 flex-col gap-1.5">
-          <p class="text-pretty">{{ sentence() }}</p>
-          @if (s.notes.length > 0) {
-            <ul class="text-muted-foreground list-disc space-y-0.5 ps-5" data-testid="start-notes">
-              @for (note of s.notes; track $index) {
-                <li class="text-pretty break-words">{{ note }}</li>
-              }
-            </ul>
-          }
-        </div>
-      </section>
+      @if (s.notes.length > 0) {
+        <section
+          class="bg-muted rounded-[14px] px-3.5 py-3 text-sm"
+          aria-labelledby="start-heading"
+          data-testid="agent-start"
+        >
+          <h2 class="font-semibold" id="start-heading">{{ heading() }}</h2>
+          <ul class="mt-1.5 flex flex-col gap-1.5" data-testid="start-notes">
+            @for (note of s.notes; track $index) {
+              <li class="text-muted-foreground flex items-start gap-2 text-[0.8125rem] leading-5">
+                <ng-icon
+                  class="mt-1 shrink-0 text-xs"
+                  aria-hidden="true"
+                  [name]="s.kind === 'copy' ? 'lucideMinus' : 'lucideCircle'"
+                />
+                <span class="min-w-0 text-pretty wrap-anywhere">{{ note }}</span>
+              </li>
+            }
+          </ul>
+        </section>
+      }
     } @else if (start.problem(); as message) {
-      <p
-        class="bg-card text-muted-foreground flex items-start gap-2 rounded-xl border px-4 py-3 text-sm text-pretty"
-        role="status"
-        data-testid="agent-start-problem"
-      >
-        <ng-icon name="lucideInfo" class="mt-0.5 shrink-0" aria-hidden="true" />
-        {{ message }} The form below starts empty.
-      </p>
+      <app-notice role="status" data-testid="agent-start-problem">
+        {{ message }} The form starts empty.
+      </app-notice>
     }
   `,
 })
 export class AgentStartNote {
   protected readonly start = inject(AgentStart);
-  protected readonly sentence = computed(() => {
+  protected readonly heading = computed(() => {
     const s = this.start.started();
-    if (!s) return '';
-    const from = s.kind === 'copy' ? `This copies ${s.name}` : `From the template ${s.name}`;
-    return `${from}. Nothing is saved until you press Create agent, and it is private to you until you share it.`;
+    if (!s || s.kind === 'copy') return 'Left out of the copy';
+    return `${COUNTS[s.notes.length] ?? `${s.notes.length} things`} to do`;
   });
 }

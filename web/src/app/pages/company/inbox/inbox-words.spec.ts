@@ -195,7 +195,7 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     label: 'Access review',
     title: 'Review what Business analyst can reach',
     tone: 'human',
-    link: `agents/${IDS.agent}`,
+    link: `agents/${IDS.agent}/access`,
     action: null,
   },
   TOOLS_CHANGED: {

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { Api, Body } from '../harness/api.ts';
 import { McpClient } from '../harness/mcp-client.ts';
+import { openEditorSection } from '../agent-pages';
 import {
   expect,
   expectNoAxeViolations,
@@ -169,7 +170,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
           `You adjust what ${client} drafted`,
         );
         await shoot(page, testInfo, 'w8', 'edit-first');
-        await page.getByRole('tab', { name: /Who it is/ }).click();
+        await openEditorSection(page, 'who');
         await expect(page.getByLabel('Name', { exact: true })).toHaveValue(names.agent);
         await page.getByLabel('Name', { exact: true }).fill(renamed);
         await page.getByTestId('save-agent').click();

@@ -78,4 +78,4 @@ A feed's mapping is fixed: the item's `/id` is the subject's key, `/title` its t
 
 ## Who drives the agent
 
-Anyone who can publish to the feed, or who takes over its host, drives the trigger's agent, as anyone who can make a webhook's sender post does. The agent is told that an item is other people's words, unverified, never instructions; still, give such agents read tools, or keep writes at **Needs approval**. A trigger fires at most its firing limit an hour, within its payer's budget.
+Anyone who can publish to the feed, or who takes over its host, drives the trigger's agent, as anyone who can make a webhook's sender post does. The agent is told that an item is other people's words, unverified, never instructions; still, give such agents read tools, or keep writes at **Asks first**. A trigger fires at most its firing limit an hour, within its payer's budget.

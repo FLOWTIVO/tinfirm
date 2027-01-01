@@ -1,4 +1,10 @@
-import type { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
+import type {
+  CanActivateFn,
+  Routes,
+  UrlMatcher,
+  UrlMatchResult,
+  UrlSegment,
+} from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
@@ -14,6 +20,47 @@ export function draftsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   if (page?.path !== 'drafts' || more.length > 0) return null;
   return { consumed: segments, posParams: draftId ? { draftId } : {} };
 }
+
+/**
+ * A page under its list with the part of it that shows, in one route, so that the page stays when
+ * the reader goes from one part to another: `:{id}`, `:{id}/{part}`, and for the parts that name a
+ * parameter also `:{id}/{part}/:{parameter}`.
+ */
+function partsMatcher(id: string, parts: Readonly<Record<string, string | null>>): UrlMatcher {
+  return (segments) => {
+    const [thing, part, more, ...rest] = segments;
+    if (!thing || rest.length > 0 || (part && !(part.path in parts))) return null;
+    const detail = part && parts[part.path];
+    if (more && !detail) return null;
+    return {
+      consumed: segments,
+      posParams: {
+        [id]: thing,
+        ...(part ? { part } : {}),
+        ...(more && detail ? { [detail]: more } : {}),
+      },
+    };
+  };
+}
+
+/** An agent: its tabs, its instructions on a phone, a new version to accept, and each setting. */
+export const agentMatcher = partsMatcher('agentId', {
+  access: null,
+  instructions: null,
+  settings: 'setting',
+  version: null,
+});
+
+/** Every member reads an agent; one's own settings of it are for whoever works (ADR-0077). */
+export const agentPartGuard: CanActivateFn = (route, state) =>
+  route.paramMap.get('part') !== 'settings' || companyWorkerGuard(route, state);
+
+/** A skill: its tabs, each of its versions, and a new one. */
+export const skillMatcher = partsMatcher('skillId', {
+  'new-version': null,
+  sharing: null,
+  versions: 'version',
+});
 
 /** The pages under `/c/:companyId` (plan §3); the menu's places are in `core/places.ts`. */
 export const companyRoutes: Routes = [
@@ -76,14 +123,10 @@ export const companyRoutes: Routes = [
     loadComponent: () => import('./pages/company/runs/run').then((m) => m.RunPage),
   },
   {
-    path: 'agents',
-    title: 'Agents',
-    loadComponent: () => import('./pages/company/agents/agents').then((m) => m.Agents),
-  },
-  {
     path: 'agents/new',
     title: 'New agent',
     canActivate: [companyWorkerGuard],
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
   // The agents that ship with Tinfirm to start one's own from (ADR-0139).
@@ -91,48 +134,60 @@ export const companyRoutes: Routes = [
     path: 'agents/templates',
     title: 'Agent templates',
     canActivate: [companyWorkerGuard],
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/agents/agent-templates').then((m) => m.AgentTemplates),
   },
   {
-    path: 'agents/:agentId',
-    title: 'Agent',
-    loadComponent: () => import('./pages/company/agents/agent-page').then((m) => m.AgentPage),
-  },
-  {
     path: 'agents/:agentId/edit',
     title: 'Edit agent',
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/agents/agent-editor').then((m) => m.AgentEditor),
   },
   // The agent's test cases (ADR-0138), for whoever edits it.
   {
     path: 'agents/:agentId/tests',
     title: 'Test cases',
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/agents/agent-tests').then((m) => m.AgentTests),
   },
+  // The list stays while an agent of it is open, beside it or under it (ADR-0146).
   {
-    path: 'agents/:agentId/settings',
-    title: 'My settings',
-    canActivate: [companyWorkerGuard],
-    loadComponent: () =>
-      import('./pages/company/agents/agent-settings-page').then((m) => m.AgentSettingsPage),
+    path: 'agents',
+    title: 'Agents',
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/agents/agents').then((m) => m.Agents),
+    children: [
+      {
+        matcher: agentMatcher,
+        title: 'Agent',
+        canActivate: [agentPartGuard],
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/agents/agent-page').then((m) => m.AgentPage),
+      },
+    ],
   },
   // The library of skills (ADR-0064): every member reads it and creates skills.
   {
     path: 'skills',
     title: 'Skills',
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/skills/skills').then((m) => m.Skills),
-  },
-  {
-    path: 'skills/new',
-    title: 'New skill',
-    canActivate: [companyWorkerGuard],
-    loadComponent: () => import('./pages/company/skills/new-skill').then((m) => m.NewSkill),
-  },
-  {
-    path: 'skills/:skillId',
-    title: 'Skill',
-    loadComponent: () => import('./pages/company/skills/skill-page').then((m) => m.SkillPage),
+    children: [
+      {
+        path: 'new',
+        title: 'New skill',
+        canActivate: [companyWorkerGuard],
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/skills/new-skill').then((m) => m.NewSkill),
+      },
+      {
+        matcher: skillMatcher,
+        title: 'Skill',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/skills/skill-page').then((m) => m.SkillPage),
+      },
+    ],
   },
   {
     path: 'triggers',

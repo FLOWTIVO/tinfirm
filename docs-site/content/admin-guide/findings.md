@@ -105,7 +105,7 @@ After a run that asked for at least 5 hosts or repositories, a model judges whet
 
 !!! warning "A second look, not a guarantee"
 
-    A model can be wrong, and a text that misleads the agent may mislead the model too. A tool that must never run without a person belongs on **Needs approval**, where no model decides.
+    A model can be wrong, and a text that misleads the agent may mislead the model too. A tool that must never run without a person belongs on **Asks first**, where no model decides.
 
 **What it costs and who reads what.** The company key pays, under its budget. The provider of a chosen model gets the agent's instructions, the conversation's messages, and the call with everything it would send: choose models you trust with them. A conversation above **Standard** is only shown to a model [whose hosting its level allows](security-levels.md); another one counts as a model that gives no answer.
 
