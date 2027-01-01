@@ -52,7 +52,7 @@ describe('accountProblemMessage', () => {
     expect(accountProblemMessage(failure(status, code), 'Jira')).toContain(words);
   });
 
-  it('names the company’s credential whose user it is, and whom to ask (ADR-0072)', () => {
+  it('names the company’s account whose user it is, and whom to ask (ADR-0072)', () => {
     const shared = new HttpErrorResponse({
       status: 409,
       error: {
@@ -61,7 +61,7 @@ describe('accountProblemMessage', () => {
       },
     });
     expect(accountProblemMessage(shared, 'GitHub')).toBe(
-      'This GitHub account is the company’s credential “Analysts bot”, which groups act with as ' +
+      'This GitHub account is the company’s own, “Analysts bot”, which groups act with as ' +
         'a shared account. Ask an owner or admin to give “Analysts bot” another user, such as a ' +
         'machine user; then connect yours.',
     );

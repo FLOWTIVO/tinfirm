@@ -18,9 +18,9 @@ const REASONS: Record<string, string> = {
     'The sign-in did not include this Jira site. Try again, and choose that site when you allow Tinfirm at Atlassian.',
   identity_in_use: 'That account on the system already belongs to someone else in this company.',
   identity_shared:
-    'That account on the system is one of the company’s credentials there, which groups use as a shared account. Ask an owner or admin to give the credential another user, such as a machine user; then connect yours.',
+    'That account on the system is one of the company’s own there, which it lends. Ask an owner or admin to give that one another user, such as a machine user; then connect yours.',
   name_taken:
-    'Another credential of the system took this name in the meantime, so nothing was added. Add it again under another name.',
+    'Another account of the system took this name in the meantime, so nothing was added. Add it again under another name.',
   already_linked: 'You are linked to another Slack user here. Sign in as that user instead.',
   system_moved:
     'The system moved to another endpoint while you signed in, so nothing was connected. Connect it again.',

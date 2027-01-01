@@ -5,6 +5,11 @@ export function firstError<T>(field: FieldTree<T>): string {
   return field().errors()[0]?.message ?? '';
 }
 
+/** The same once the person left the field or sent the form, for `<app-field>`'s `error`. */
+export function shownError<T>(field: FieldTree<T>): string {
+  return field().touched() ? firstError(field) : '';
+}
+
 /** "Ada Lovelace" → "AL"; falls back to the first letter of an email. */
 export function initials(name: string | undefined | null): string {
   const parts = (name ?? '')
