@@ -784,6 +784,21 @@ describe('SystemPage', () => {
     });
   });
 
+  it('closes the tool that was open when another system opens', async () => {
+    await open(aSystem(), 'ADMIN', { at: '?tab=tools' });
+    await click(part('tools')!.querySelector<HTMLElement>('[data-effect] button'));
+    expect(over('tool-dialog')).not.toBeNull();
+    const other = aSystem({ id: 'sys-other', name: 'GitHub two' });
+    await harness.navigateByUrl('/c/c1/systems/sys-other?tab=tools');
+    await settle();
+    await serve(http, routes(other));
+    harness.detectChanges();
+    expect(words(el().querySelector('h1'))).toBe('GitHub two');
+    // It has a tool of the same name.
+    expect(part('tools')!.querySelector('[data-effect]')).not.toBeNull();
+    expect(over('tool-dialog')).toBeNull();
+  });
+
   it('is the not-found page and nothing more for a system the server does not show', async () => {
     await open(
       aSystem({ id: 'sys-gone' }),
