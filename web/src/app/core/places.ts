@@ -50,6 +50,8 @@ export interface Place {
   readonly pages: readonly PlacePage[];
   /** Other pages that belong to it and are no tab. */
   readonly also?: readonly string[];
+  /** Where a phone begins: the list of its pages, which stands in for the tabs. */
+  readonly phone?: string;
 }
 
 export const PLACE_GROUPS: readonly { readonly id: PlaceGroup; readonly label: string }[] = [
@@ -181,6 +183,8 @@ export const PLACES: readonly Place[] = [
       page('/admin/errors', 'Errors'),
       page('/admin/licence', 'Licence'),
     ],
+    also: ['/admin'],
+    phone: '/admin',
   },
 ];
 

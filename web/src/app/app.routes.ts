@@ -9,6 +9,7 @@ import {
 } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companySpendGuard, companyWorkerGuard } from './core/company-guards';
+import { phoneGuard } from './core/media-query';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
@@ -515,32 +516,46 @@ export const routes: Routes = [
         path: 'admin',
         canActivate: [adminGuard],
         children: [
+          // A phone begins with the list of these pages; a computer shows them as tabs.
+          {
+            path: '',
+            pathMatch: 'full',
+            title: 'Instance',
+            canMatch: [phoneGuard],
+            data: { screen: 'list' },
+            loadComponent: () => import('./pages/admin/instance-home').then((m) => m.InstanceHome),
+          },
           { path: '', pathMatch: 'full', redirectTo: 'users' },
           {
             path: 'users',
             title: 'Users',
+            data: { screen: 'page' },
             loadComponent: () => import('./pages/admin/users/users').then((m) => m.Users),
           },
           {
             path: 'companies',
             title: 'Companies',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/companies/companies').then((m) => m.Companies),
           },
           {
             path: 'audit',
             title: 'Instance audit log',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/instance-audit').then((m) => m.InstanceAudit),
           },
           {
             path: 'licence',
             title: 'Licence',
+            data: { screen: 'page' },
             loadComponent: () => import('./pages/admin/licence/licence').then((m) => m.LicencePage),
           },
           {
             path: 'errors',
             title: 'Errors',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/error-reports/error-reports').then((m) => m.ErrorReports),
           },

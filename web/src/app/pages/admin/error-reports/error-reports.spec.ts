@@ -1,155 +1,86 @@
-import { HttpTestingController } from '@angular/common/http/testing';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import type { ErrorReport, ErrorReportDetail, ErrorReporting } from '../../../api/generated/models';
-import { fakeNotify, problem, provideTestHttp, settle } from '../../../testing/test-helpers';
+import type { ErrorReport, ErrorReporting } from '../../../api/generated/models';
+import { anErrorReport, anErrorReporting } from '../../../testing/fixtures';
+import { closePage, openPage, type OpenPage } from '../../../testing/open-page';
+import { type Answer, Refuse } from '../../../testing/serve';
+import { words } from '../../../testing/words';
 import { ErrorReports } from './error-reports';
 
 const SETTINGS = '/api/admin/error-reporting';
 const REPORTS = '/api/admin/error-reports';
-const INSTANCE = '0192f1e2-3b4c-7d5e-8f90-a1b2c3d4e5f6';
-
-function settings(overrides: Partial<ErrorReporting> = {}): ErrorReporting {
-  return {
-    mode: 'LOCAL',
-    setBy: 'ADMIN',
-    destination: 'errors.example.com',
-    instanceId: INSTANCE,
-    pending: 2,
-    ...overrides,
-  };
-}
-
-function aReport(overrides: Partial<ErrorReport> = {}): ErrorReport {
-  return {
-    id: 'r1',
-    source: 'SERVER',
-    title: 'java.lang.IllegalStateException',
-    message: 'Issue <str> at <url>',
-    logger: 'com.flowtivo.tinfirm.system.Sync',
-    route: 'POST /api/companies/{companyId}/systems/{systemId}/test',
-    occurrences: 3,
-    unreported: 3,
-    firstSeenAt: '2026-10-16T08:00:00Z',
-    lastSeenAt: '2026-10-16T09:00:00Z',
-    firstVersion: '0.6.0',
-    lastVersion: '0.6.1',
-    ...overrides,
-  };
-}
 
 describe('ErrorReports', () => {
-  let fixture: ComponentFixture<ErrorReports>;
-  let http: HttpTestingController;
-  let el: HTMLElement;
-  let notify: ReturnType<typeof fakeNotify>['notify'];
+  let page: OpenPage<ErrorReports>;
 
-  async function open(current: ErrorReporting = settings(), reports: ErrorReport[] = [aReport()]) {
-    const fake = fakeNotify();
-    notify = fake.notify;
-    TestBed.configureTestingModule({
-      imports: [ErrorReports],
-      providers: [provideRouter([]), ...provideTestHttp(), fake.provider],
+  const open = async (
+    reporting: Partial<ErrorReporting> = {},
+    items: ErrorReport[] = [anErrorReport()],
+  ) => {
+    page = await openPage(ErrorReports, {
+      [`GET ${SETTINGS}`]: anErrorReporting(reporting),
+      [`GET ${REPORTS}`]: { items },
     });
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(ErrorReports);
-    el = fixture.nativeElement;
-    await settle();
-    http.expectOne(SETTINGS).flush(current);
-    http.expectOne((r) => r.url === REPORTS).flush({ items: reports });
-    await settle();
-    fixture.detectChanges();
-  }
+  };
+  const send = () => page.el.querySelector<HTMLElement>('#reporting-automatic')!;
+  const turn = (answer: Answer) => page.click(send(), { [`PUT ${SETTINGS}`]: answer });
+  const show = (answer: Answer) =>
+    page.click(page.find('report')!.querySelector('button'), { [`GET ${REPORTS}/r1`]: answer });
 
-  function automaticSwitch(): HTMLElement {
-    return el.querySelector<HTMLElement>('hlm-switch [role=switch]')!;
-  }
+  afterEach(() => closePage(page));
 
-  afterEach(() => http.verify());
+  it('lists them, and offers the download of what would be sent', async () => {
+    await open({ label: 'acme-staging' });
+    expect(words(page.find('report'))).toMatch(/^Issue <str> at <url> .*3 times/);
+    expect(page.find('download')!.getAttribute('href')).toBe('/api/admin/error-reports/export');
+    expect(words(page.find('instance-id'))).toContain('acme-staging · 0192f1e2-');
+  });
 
-  it('lists the reports and offers the download of what would be sent', async () => {
+  it('sends them by itself once that is turned on', async () => {
     await open();
-
-    const rows = el.querySelectorAll('[data-testid=report]');
-    expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain('java.lang.IllegalStateException');
-    expect(rows[0].textContent).toContain('Issue <str> at <url>');
-    expect(rows[0].textContent).toContain('Server');
-    expect(el.querySelector('[data-testid=download]')!.getAttribute('href')).toBe(
-      '/api/admin/error-reports/export',
+    const [put] = await turn(anErrorReporting({ mode: 'AUTOMATIC' }));
+    expect(put.request.body).toEqual({ automatic: true });
+    expect(page.notify.success).toHaveBeenCalledWith(
+      'Errors are sent from now on',
+      'The next delivery takes them to errors.example.com.',
     );
-    expect(el.querySelector('[data-testid=instance-id]')!.textContent).toContain(INSTANCE);
-    expect(el.querySelector('[data-testid=pending]')!.textContent).toContain('2');
+    expect(words(page.find('sending'))).toContain('to errors.example.com');
   });
 
-  it('turns automatic delivery on', async () => {
+  it('puts the switch back when the change is refused, and says why', async () => {
     await open();
-
-    automaticSwitch().click();
-    await settle();
-    const request = http.expectOne(SETTINGS);
-    expect(request.request.method).toBe('PUT');
-    expect(request.request.body).toEqual({ automatic: true });
-    request.flush(settings({ mode: 'AUTOMATIC' }));
-    await settle();
-    fixture.detectChanges();
-
-    expect(notify.success).toHaveBeenCalledWith(
-      'Errors are sent automatically',
-      'The next delivery sends them to errors.example.com.',
-    );
-    expect(el.textContent).toContain('Sent to errors.example.com.');
+    await turn(new Refuse(409, 'ERROR_REPORTING_NO_DESTINATION'));
+    expect(words(page.find('delivery-error'))).toMatch(/^That was not saved ./);
+    expect(send().getAttribute('aria-checked')).toBe('false');
+    expect(page.notify.success).not.toHaveBeenCalled();
   });
 
-  it('puts the switch back when the change is refused', async () => {
+  it('cannot move the operator’s choice, and says where it is made', async () => {
+    await open({ mode: 'AUTOMATIC', setBy: 'OPERATOR' });
+    expect(send().getAttribute('aria-checked')).toBe('true');
+    expect(send().hasAttribute('disabled')).toBe(true);
+    expect(words(page.find('sending'))).toContain('TINFIRM_ERROR_REPORTS');
+  });
+
+  it('says why the last delivery failed', async () => {
+    await open({ mode: 'AUTOMATIC', lastDeliveryError: 'Connection refused' });
+    expect(words(page.find('delivery-error'))).toBe('The last delivery failed Connection refused');
+  });
+
+  it('says when reporting is off, and when nothing broke', async () => {
+    await open({ mode: 'OFF', setBy: 'OPERATOR' }, []);
+    expect(page.find('reporting-off')).not.toBeNull();
+    expect(page.find('sending')).toBeNull();
+    expect(page.find('no-reports')).not.toBeNull();
+  });
+
+  it('opens one with its stack trace', async () => {
     await open();
-
-    automaticSwitch().click();
-    await settle();
-    http.expectOne(SETTINGS).flush(problem(409, 'ERROR_REPORTING_NO_DESTINATION'), {
-      status: 409,
-      statusText: 'Conflict',
-    });
-    await settle();
-    fixture.detectChanges();
-
-    expect(notify.error).toHaveBeenCalled();
-    expect(automaticSwitch().getAttribute('aria-checked')).toBe('false');
-  });
-
-  it("cannot move the operator's choice, and says where it is made", async () => {
-    await open(settings({ mode: 'AUTOMATIC', setBy: 'OPERATOR', label: 'acme-staging' }));
-
-    expect(automaticSwitch().getAttribute('aria-checked')).toBe('true');
-    expect(
-      automaticSwitch().hasAttribute('disabled') ||
-        automaticSwitch().dataset['disabled'] !== undefined,
-    ).toBe(true);
-    expect(el.textContent).toContain('TINFIRM_ERROR_REPORTS');
-    expect(el.textContent).toContain('acme-staging');
-  });
-
-  it('says when reporting is off', async () => {
-    await open(settings({ mode: 'OFF', setBy: 'OPERATOR' }), []);
-
-    expect(el.querySelector('[data-testid=reporting-off]')).not.toBeNull();
-    expect(el.querySelector('hlm-switch')).toBeNull();
-    expect(el.querySelector('[data-testid=no-reports]')).not.toBeNull();
-  });
-
-  it("opens a report's sample with its frames, Tinfirm's own code apart", async () => {
-    await open();
-
-    el.querySelector<HTMLButtonElement>('[data-testid=report] button[aria-expanded]')!.click();
-    await settle();
-    const detail: ErrorReportDetail = {
-      ...aReport(),
+    await show({
+      ...anErrorReport(),
       logMessage: 'Sync of {} failed',
       runtime: 'Java 25.0.4',
       exceptions: [
         {
           type: 'java.lang.IllegalStateException',
-          message: 'Issue <str>',
           frames: [
             {
               module: 'com.flowtivo.tinfirm.system.Sync',
@@ -162,34 +93,25 @@ describe('ErrorReports', () => {
           ],
         },
       ],
-    };
-    http.expectOne(`${REPORTS}/r1`).flush(detail);
-    await settle();
-    fixture.detectChanges();
-
-    const frames = el.querySelectorAll('[data-testid=report-detail] li');
-    expect(frames[0].textContent!.trim()).toBe(
-      'at com.flowtivo.tinfirm.system.Sync.run (Sync.java:42)',
-    );
-    expect(frames[1].classList).toContain('text-muted-foreground');
-    expect(el.querySelector('[data-testid=report-detail]')!.textContent).toContain('Java 25.0.4');
+    });
+    expect(words(page.find('error-panel'))).toContain('Runs on Java 25.0.4');
+    expect(words(page.find('error-panel'))).toContain('Sync of {} failed');
+    const lines = page.find('error-trace')!.querySelectorAll('span');
+    expect(words(lines[1])).toBe('at com.flowtivo.tinfirm.system.Sync.run (Sync.java:42)');
+    expect(lines[1].classList).not.toContain('text-muted-foreground');
+    expect(lines[2].classList).toContain('text-muted-foreground');
   });
 
-  it('deletes a report', async () => {
+  it('deletes one', async () => {
     await open();
-
-    el.querySelector<HTMLButtonElement>('[aria-label^="Delete the report"]')!.click();
-    await settle();
-    const request = http.expectOne(`${REPORTS}/r1`);
-    expect(request.request.method).toBe('DELETE');
-    request.flush(null, { status: 204, statusText: 'No Content' });
-    await settle();
-    fixture.detectChanges();
-
-    expect(el.querySelectorAll('[data-testid=report]')).toHaveLength(0);
-    expect(notify.success).toHaveBeenCalledWith(
-      'Report deleted',
-      'It starts again if the error happens again.',
+    await show(new Refuse(500, 'INTERNAL'));
+    expect(words(page.find('error-panel'))).toContain('Couldn’t load this error');
+    await page.click(page.find('delete-error'), { [`DELETE ${REPORTS}/r1`]: null });
+    expect(page.find('report')).toBeNull();
+    expect(page.find('error-panel')).toBeNull();
+    expect(page.notify.success).toHaveBeenCalledWith(
+      'Error deleted',
+      'It is listed again if it happens again.',
     );
   });
 });

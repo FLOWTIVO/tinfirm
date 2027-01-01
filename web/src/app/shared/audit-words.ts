@@ -58,6 +58,17 @@ function asked(details: Readonly<Record<string, unknown>>, lead: string): string
   return tool ? `${lead}the tool ${tool}` : host ? `${lead}access to ${host}` : '';
 }
 
+/** What stands for the target of an event that names none. */
+const NOTHING = 'something';
+
+/** Why a sign-in was refused, where a few words say it. */
+const NO_ENTRY: Readonly<Record<string, string>> = {
+  bad_credentials: 'wrong password',
+  inactive: 'deactivated',
+  not_local_user: 'signs in without a password',
+  unknown_user: 'unknown email',
+};
+
 /** The codes that say it in words of their own. */
 const SPECIAL: Readonly<Record<string, Words>> = {
   'account.connected': () => 'Connected an account',
@@ -76,7 +87,10 @@ const SPECIAL: Readonly<Record<string, Words>> = {
   'agent.widened': (target) => `Let ${target} do more`,
   'audit.check_acknowledged': () => 'Accepted a failed check of the audit log',
   'audit.exported': () => 'Exported the audit log',
-  'auth.login.failed': () => 'Failed to sign in',
+  'auth.login.failed': (target, details) => {
+    const why = NO_ENTRY[text(details['reason']) ?? ''];
+    return `Failed to sign in${target === NOTHING ? '' : ` as ${target}`}${why ? `: ${why}` : ''}`;
+  },
   'auth.login.succeeded': () => 'Signed in',
   'auth.logout': () => 'Signed out',
   'chat.link_offered': () => 'Offered a chat user a sign-in link',
@@ -109,7 +123,11 @@ const SPECIAL: Readonly<Record<string, Words>> = {
   'hold.lifted': () => 'Lifted a legal hold',
   'hold.set': () => 'Set a legal hold',
   'identity.erased': () => 'Erased what an outside person wrote',
-  'licence.key.activated': () => 'Activated the licence',
+  'error_report.deleted': () => 'Deleted an error',
+  'error_reporting.changed': (_, details) =>
+    details['mode'] === 'AUTOMATIC' ? 'Let errors be sent to FLOWTIVO' : 'Stopped sending errors',
+  'licence.key.activated': () => 'Put the next licence key in force',
+  'licence.key.applied': () => 'Entered a licence key',
   'member.added': (target) => `Added ${target}`,
   'member.password_reset_by_instance_admin': (target) => `Reset the password of ${target}`,
   'member.role.changed': (target, details) => {
@@ -150,6 +168,7 @@ const SPECIAL: Readonly<Record<string, Words>> = {
   'runner_host.health_failed': (target) => `Found a problem on ${target}`,
   'runner_host.health_restored': (target) => `Found ${target} working again`,
   'saml.metadata.failed': () => 'Failed to read the SAML metadata',
+  'scim.refused': () => 'Was refused as a SCIM client',
   'secret.accessed': (target) => `Used ${target}`,
   'skill.passed_to_admins': (target) => `Passed ${target} to the admins`,
   'skill.version_added': (target) => `Added a version of ${target}`,
@@ -169,6 +188,7 @@ const SPECIAL: Readonly<Record<string, Words>> = {
   'system.tools_refreshed': (target) => `Read the tools of ${target} again`,
   'system.webhook_secret_rotated': (target) => `Changed the secret of ${target}`,
   'token.created': () => 'Created an access token',
+  'token.renewed': () => 'Renewed an access token',
   'token.revoked': () => 'Revoked an access token',
   'tool.called': (_, details) => `Used ${text(details['tool']) ?? 'a tool'}`,
   'tool.denied': (_, details) => `Was denied ${text(details['tool']) ?? 'a tool'}`,
@@ -182,13 +202,20 @@ const SPECIAL: Readonly<Record<string, Words>> = {
   'user.identity_bound': (target) => `Tied ${target} to a sign-in provider`,
   'user.password.changed': (target) => `Changed the password of ${target}`,
   'user.password.set': (target) => `Set the password of ${target}`,
+  'user.updated': (target, details) => {
+    if (details['active'] === false) return `Deactivated ${target}`;
+    if (details['active'] === true) return `Activated ${target}`;
+    if (details['instanceAdmin'] === true) return `Made ${target} an instance admin`;
+    if (details['instanceAdmin'] === false) return `Took instance admin from ${target}`;
+    return `Changed ${target}`;
+  },
   'vault.rewrapped': () => 'Encrypted the secrets again',
   'webhook.refused': (target) => `Refused a delivery to ${target}`,
 };
 
 /** Codes whose target needs no "the": a person by name, the company itself. */
 function targetWords(target: TargetView | null): string {
-  if (!target) return 'something';
+  if (!target) return NOTHING;
   const noun = target.noun;
   if (noun === 'Company') return 'the company';
   if (target.name && ['Member', 'User', 'Principal'].includes(noun)) return target.name;
@@ -247,6 +274,7 @@ const ICONS: Readonly<Record<string, string>> = {
   decision: 'lucideCheck',
   grant: 'lucideKeyRound',
   group: 'lucideUsers',
+  licence: 'lucideKeyRound',
   member: 'lucideUser',
   memory: 'lucideBrain',
   model_key: 'lucideKeyRound',

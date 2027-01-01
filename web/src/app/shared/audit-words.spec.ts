@@ -66,6 +66,29 @@ describe('the words of an audit event', () => {
       'Switched merge of the system Jira off',
     ],
     ['company.runs_stopped', { targetType: 'company' }, 'Stopped every agent'],
+    ['auth.login.failed', {}, 'Failed to sign in'],
+    [
+      'auth.login.failed',
+      { targetType: 'user', targetName: 'Ana', details: { reason: 'bad_credentials' } },
+      'Failed to sign in as Ana: wrong password',
+    ],
+    [
+      'error_reporting.changed',
+      { details: { mode: 'AUTOMATIC' } },
+      'Let errors be sent to FLOWTIVO',
+    ],
+    ['error_reporting.changed', { details: { mode: 'LOCAL' } }, 'Stopped sending errors'],
+    ['licence.key.applied', { targetType: 'licence' }, 'Entered a licence key'],
+    [
+      'user.updated',
+      { targetType: 'user', targetName: 'Ana', details: { active: false } },
+      'Deactivated Ana',
+    ],
+    [
+      'user.updated',
+      { targetType: 'user', targetName: 'Ana', details: { instanceAdmin: true } },
+      'Made Ana an instance admin',
+    ],
     ['something.new_here', { targetType: 'agent' }, 'Something new here'],
   ])('%s with %o', (action, event, sentence) => {
     const whole = { targetType: null, targetId: null, ...event, action };
