@@ -196,6 +196,12 @@ describe('ConversationDrafts', () => {
         'Look at what it may do before you apply it.',
       ],
       [
+        'a system that cannot be read',
+        agent('ASK'),
+        { [`GET ${API}/systems`]: new Refuse(503, 'UNAVAILABLE') },
+        'Look at what it may do before you apply it.',
+      ],
+      [
         'a trigger that anyone may drive',
         trigger(),
         {

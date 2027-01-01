@@ -241,6 +241,7 @@ export class DraftCard {
     if (preview && (preview.payer.state === 'REFUSED' || !preview.hosts.runnable)) {
       return 'It could not run as things are. Its review says why.';
     }
+    if (this.factsRes.error()) return 'Look at what it may do before you apply it.';
     const reach = this.reach();
     if (reach.some((r) => r.kind === 'host')) {
       return 'It may reach a host on the internet. Read it before you apply it.';
