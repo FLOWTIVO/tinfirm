@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import type { Api } from '../harness/api';
 import { urls } from '../harness/config';
 import { waitFor } from '../harness/http-util';
@@ -15,11 +15,11 @@ import {
 } from '../fixtures';
 
 /**
- * W6, chats and the webhook (package 5's UI; the plan §5 and §7's W6 row): an admin registers a Slack system, stores
+ * W6, chats and the webhook (package 5's UI; the plan §5 and §7's W6 row): an admin adds a Slack system, stores
  * its signing secret, sets its bot (which only the bot's own workspace may replace) and sees its channels; a member
  * links their Slack user through the sign-in link the bot sends, sees the link on Accounts and picks the agent of
- * their direct messages, and an admin removes the link on Members; an admin registers a webhook, maps it against a
- * sample, sees a delivery and rotates its secret; an admin registers a feed that is not public and stores its token.
+ * their direct messages, and an admin removes the link on Members; an admin adds a webhook, maps it against a
+ * sample, sees a delivery and rotates its secret; an admin adds a feed that is not public and stores its token.
  * Slack is the harness's stub (slack-stub.ts): a bot token
  * `xoxb-e2e-<TAG>-…` is the bot of the workspace `T<TAG>`. Every test makes its own systems, workspace and service
  * identity, and removes them.
@@ -51,13 +51,26 @@ async function openTab(page: Page, label: string): Promise<void> {
   await expect(page.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true');
 }
 
-/**
- * Runs an action of a system's page header: a button on a wide screen, behind its ⋯ on a phone; Pause and
- * Remove are always behind it.
- */
-async function systemAction(page: Page, testId: string): Promise<void> {
-  if (!(await page.getByTestId(testId).isVisible())) await page.getByTestId('system-menu').click();
-  await page.getByTestId(testId).click();
+/** Opens "Add a system" from the list and picks what to connect; answers the form. */
+async function addSystem(page: Page, path: string, kind: string): Promise<Locator> {
+  await page.goto(path);
+  await page.getByTestId('add-system').first().click();
+  await page.getByRole('button', { name: kind, exact: true }).click();
+  const form = page.getByTestId('new-system-form');
+  await expect(form.getByLabel('Handle')).toHaveCount(0);
+  return form;
+}
+
+/** Opens a line of the setup by what it is about. */
+async function openLine(page: Page, testId: string): Promise<void> {
+  await page.getByTestId(testId).getByRole('button').click();
+}
+
+/** Runs the system's test from its three dots and answers its panel. */
+async function openTest(page: Page): Promise<Locator> {
+  await page.getByTestId('system-menu').click();
+  await page.getByTestId('open-test').click();
+  return page.getByTestId('system-test');
 }
 
 async function newServiceIdentity(admin: Api, path: (s: string) => string, name: string) {
@@ -65,7 +78,7 @@ async function newServiceIdentity(admin: Api, path: (s: string) => string, name:
 }
 
 test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
-  test('an admin registers a Slack system, stores its secret and sets its bot', async ({
+  test('an admin adds a Slack system, stores its secret and sets its bot', async ({
     adminPage: page,
     api,
     apiPath,
@@ -79,55 +92,52 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     const identity = await newServiceIdentity(admin, apiPath, `svc-slack-${tag.toLowerCase()}`);
     let systemId: string | undefined;
     try {
-      await page.goto(appPath('/systems'));
-      await page.getByTestId('register-system').click();
-      const dialog = page.getByRole('dialog', { name: 'Register a system' });
-      await dialog.getByRole('radio', { name: /^Slack/ }).check();
-      await dialog.getByTestId('system-next').click();
-      await expect(dialog.getByLabel('Handle')).toHaveCount(0);
-      await dialog.getByLabel('Name').fill(name);
-      await dialog.getByTestId('system-next').click();
-      await expect(dialog.getByRole('radio', { name: /^Events API/ })).toBeChecked();
-      await check(page, testInfo, 'register-slack', true);
-      await dialog.getByRole('button', { name: 'Register' }).click();
-      await expect(dialog).toBeHidden();
+      const form = await addSystem(page, appPath('/systems'), 'Slack');
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await expect(form.getByRole('radio', { name: /^Events API/ })).toBeChecked();
+      await check(page, testInfo, 'add-slack');
+      await page.getByTestId('system-save').click();
       await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-      systemId = page.url().split('/').pop();
+      systemId = page.url().split('/').pop()!.split('?')[0];
 
-      // A new system: no bot, the URLs to set at Slack, and the signing secret to store first.
-      await expect(page.getByTestId('health-bot')).toContainText('Bot: not set');
-      await expect(page.getByTestId('chat-url-0')).toHaveText(
-        `${urls.app}/api/chat/slack/${systemId}/events`,
-      );
+      // A new system opens at its setup: no bot, the addresses to set at Slack, and the signing secret to store.
+      await expect(page.getByTestId('system-no-bot')).toHaveText('No bot yet');
+      await expect(page.getByTestId('chat-bot')).toContainText('Not set');
       await expect(page.getByTestId('secret-signingSecret')).toHaveAttribute('data-set', 'false');
       await check(page, testInfo, 'slack-new');
+      await openLine(page, 'chat-app');
+      const app = page.getByTestId('chat-app-dialog');
+      await expect(app.getByTestId('chat-url-0')).toContainText(
+        `${urls.app}/api/chat/slack/${systemId}/events`,
+      );
+      await check(page, testInfo, 'slack-app', true);
+      await page.keyboard.press('Escape');
 
       // The signing secret, written and never shown again.
-      await page.getByTestId('set-signingSecret').click();
-      const secret = page.getByRole('dialog', { name: 'Store the signing secret' });
+      await openLine(page, 'secret-signingSecret');
+      const secret = page.getByRole('dialog', { name: 'Signing secret' });
       await secret.getByLabel('Signing secret').fill(SIGNING_SECRET);
-      await secret.getByRole('button', { name: 'Store' }).click();
+      await secret.getByTestId('secret-save').click();
       await expect(secret).toBeHidden();
       await expect(page.getByTestId('secret-signingSecret')).toHaveAttribute('data-set', 'true');
 
       // The bot: the service account that holds it, and the bot token Slack checks.
-      await openTab(page, 'Bot');
-      await expect(page.getByTestId('bot-missing')).toBeVisible();
-      await page.getByTestId('set-bot').click();
-      const bot = page.getByRole('dialog', { name: 'Set the bot' });
-      await bot.getByLabel('Service account').selectOption({ label: identity.name });
+      await openLine(page, 'chat-bot');
+      const bot = page.getByRole('dialog', { name: 'The bot' });
+      await bot.getByLabel('Borrowed by').selectOption({ label: identity.name });
       await bot.getByLabel('Bot token').fill(workspace.botToken);
       await check(page, testInfo, 'set-bot', true);
-      await bot.getByRole('button', { name: 'Check and set' }).click();
+      await bot.getByTestId('bot-save').click();
       await expect(bot).toBeHidden();
       await expect(page.getByTestId('chat-bot')).toHaveAttribute('data-bot-set', 'true');
-      await expect(page.getByTestId('bot-holder')).toContainText(identity.name);
-      await expect(page.getByTestId('bot-workspace')).toContainText(workspace.teamId);
+      await expect(page.getByTestId('chat-bot')).toContainText(identity.name);
 
       // Test checks the bot and the secret.
-      await systemAction(page, 'test-system');
-      await expect(page.getByTestId('test-result')).toHaveAttribute('data-ok', 'true');
-      await expect(page.getByTestId('test-result')).toContainText("the bot's token is accepted");
+      const test = await openTest(page);
+      await test.getByTestId('test-system').click();
+      await expect(test.getByTestId('test-result')).toHaveAttribute('data-ok', 'true');
+      await expect(test.getByTestId('test-result')).toContainText("the bot's token is accepted");
+      await test.getByRole('button', { name: 'Close' }).last().click();
       // The channels the bot is in: public ones; a private one only to a member in it.
       await openTab(page, 'Channels');
       const channels = page.getByTestId('chat-channels');
@@ -137,17 +147,16 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await check(page, testInfo, 'slack-ready');
 
       // Only the bot of this workspace replaces it: another workspace's token is refused in words.
-      await openTab(page, 'Bot');
-      await page.getByTestId('replace-bot').click();
-      const replace = page.getByRole('dialog', { name: 'Replace the bot token of the bot' });
-      await expect(replace.getByTestId('bot-principal-fixed')).toHaveText(identity.name);
-      await replace.getByLabel('Bot token').fill(other.botToken);
-      await replace.getByRole('button', { name: 'Check and set' }).click();
-      await expect(replace.getByTestId('bot-form-error')).toContainText(
+      await openTab(page, 'Setup');
+      await openLine(page, 'chat-bot');
+      await expect(bot.getByTestId('bot-holder')).toContainText(identity.name);
+      await expect(bot.getByTestId('bot-workspace')).toContainText(workspace.teamId);
+      await bot.getByLabel('New bot token').fill(other.botToken);
+      await bot.getByTestId('bot-save').click();
+      await expect(bot.getByTestId('bot-form-error')).toContainText(
         'This token belongs to another workspace or another bot than the system’s.',
       );
       await check(page, testInfo, 'bot-mismatch', true);
-      await replace.getByRole('button', { name: 'Cancel' }).click();
 
       // Another service account cannot take the bot while one holds it.
       const second = await newServiceIdentity(admin, apiPath, `svc-other-${tag.toLowerCase()}`);
@@ -166,7 +175,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await page.getByTestId('remove-bot').click();
       const remove = page.getByRole('alertdialog', { name: `Remove the bot of ${name}?` });
       await remove.getByRole('button', { name: 'Remove the bot' }).click();
-      await expect(page.getByTestId('bot-missing')).toBeVisible();
+      await expect(page.getByTestId('chat-bot')).toHaveAttribute('data-bot-set', 'false');
     } finally {
       if (systemId) await admin.delete(apiPath(`/systems/${systemId}`)).catch(() => undefined);
       await admin.delete(apiPath(`/service-identities/${identity.id}`)).catch(() => undefined);
@@ -255,21 +264,21 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
 
       // Alice's Accounts lists the link, with Unlink.
       await page.getByRole('link', { name: 'Go to Tinfirm' }).click();
-      await page.goto(appPath('/accounts?tab=systems'));
-      const row = page.locator(`#chat-${system.id}`);
-      await expect(row).toHaveAttribute('data-linked', 'true');
-      await expect(row.getByTestId('chat-link-says')).toContainText(`Slack user`);
-      await expect(row.getByTestId('chat-unlink')).toBeVisible();
+      await page.goto(appPath('/accounts'));
+      const row = page.locator(`[data-testid=account][data-system="${system.id}"]`);
+      await expect(row).toContainText('Linked');
       await row.scrollIntoViewIfNeeded();
+      await check(page, testInfo, 'accounts-chats');
+      await row.getByRole('button').click();
+      const chat = page.getByTestId('chat-panel');
+      await expect(chat.getByTestId('chat-facts')).toContainText('Alice Novak');
+      await expect(chat.getByTestId('chat-unlink')).toBeVisible();
       // Their direct messages go to the agent they pick.
-      await row
-        .page()
-        .getByLabel('Your direct messages go to')
-        .selectOption({ label: 'Analyst (@analyst)' });
+      await chat.locator('#chat-default-agent').selectOption({ label: 'Analyst (@analyst)' });
       await expect
         .poll(async () => (await (await api('alice')).get(apiPath('/me/chat'))).defaultAgentId)
         .toBe(seed.agent.id);
-      await check(page, testInfo, 'accounts-chat-links');
+      await check(page, testInfo, 'accounts-chat-link', true);
       await (await api('alice')).put(apiPath('/me/chat'), { defaultAgentId: null });
 
       // An admin sees the link on Members, and removes it.
@@ -287,13 +296,14 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await expect(chip).toHaveCount(0);
 
       await page.reload();
-      await expect(page.locator(`#chat-${system.id}`)).toHaveAttribute('data-linked', 'false');
+      await expect(row).toContainText('Not linked');
     } finally {
       await admin.delete(apiPath(`/systems/${system.id}`)).catch(() => undefined);
       await admin.delete(apiPath(`/service-identities/${identity.id}`)).catch(() => undefined);
     }
   });
-  test('an admin registers a sender that signs its own way, and enters the secret it made', async ({
+
+  test('an admin adds a sender that signs its own way, and enters the secret it made', async ({
     adminPage: page,
     api,
     apiPath,
@@ -305,37 +315,34 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     const secret = 'senders-own-test-secret';
     let systemId: string | undefined;
     try {
-      await page.goto(appPath('/systems'));
-      await page.getByTestId('register-system').click();
-      const dialog = page.getByRole('dialog', { name: 'Register a system' });
-      await dialog.getByRole('radio', { name: /^Webhook/ }).check();
-      await dialog.getByTestId('system-next').click();
-      await dialog.getByLabel('Name').fill(name);
-      await dialog.getByTestId('system-next').click();
-      await dialog.getByRole('radio', { name: /^Signed the sender’s own way/ }).check();
-      await dialog.getByRole('button', { name: 'Linear', exact: true }).click();
-      await expect(dialog.getByLabel('Signature header')).toHaveValue('Linear-Signature');
-      await expect(dialog.getByLabel('Time it was sent, in the body')).toHaveValue(
+      const form = await addSystem(page, appPath('/systems'), 'Webhook');
+      await form.getByLabel('Who sends it').selectOption('Linear');
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await expect(form.getByLabel('How it proves it is them')).toHaveValue('BODY_SIGNATURE');
+      await form.getByTestId('more-settings').getByRole('button').first().click();
+      await expect(form.getByLabel('Signature header')).toHaveValue('Linear-Signature');
+      await expect(form.getByLabel('Time it was sent, in the body')).toHaveValue(
         '/webhookTimestamp',
       );
-      await check(page, testInfo, 'register-webhook-own-signature', true);
-      await dialog.getByRole('button', { name: 'Register' }).click();
-      const shown = page.getByRole('dialog', { name: `${name} is registered` });
-      await expect(shown.getByTestId('webhook-own-secret-hint')).toBeVisible();
-      await shown.getByRole('button', { name: 'I have copied the secret' }).click();
-      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-      systemId = page.url().split('/').pop()!;
+      await check(page, testInfo, 'add-webhook-own-signature');
+      await page.getByTestId('system-save').click();
+      await expect(page.getByRole('heading', { level: 1, name: `${name} is added` })).toBeVisible();
+      await expect(page.getByTestId('webhook-own-secret-hint')).toBeVisible();
+      await page.getByText('I have copied the secret').click();
+      await page.getByTestId('webhook-secret-done').click();
+      await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+      systemId = page.url().split('/').pop()!.split('?')[0];
 
       // The sender's own secret, in place of Tinfirm's.
-      await page.getByTestId('rotate-secret').click();
+      await openTab(page, 'Setup');
+      await openLine(page, 'rotate-secret');
       const rotate = page.getByRole('alertdialog', { name: `Rotate the secret of ${name}?` });
-      await rotate.getByLabel(/^Enter the secret the sender made/).check();
+      await rotate.getByText(`${name} made its own secret`).click();
       await rotate.getByLabel('The sender’s secret').fill(secret);
       await check(page, testInfo, 'webhook-own-secret', true);
       await rotate.getByRole('button', { name: 'Use this secret' }).click();
       await expect(rotate).toBeHidden();
       await expect(page.getByTestId('webhook-scheme-shown')).toContainText('Linear-Signature');
-      await page.getByTestId('webhook-setup').scrollIntoViewIfNeeded();
       await check(page, testInfo, 'webhook-own-signature');
 
       const body = { type: 'Issue', action: 'create', webhookTimestamp: Date.now() };
@@ -353,7 +360,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
-  test('an admin registers a feed that is not public, and Tinfirm reads it with its token', async ({
+  test('an admin adds a feed that is not public, and Tinfirm reads it with its token', async ({
     adminPage: page,
     api,
     apiPath,
@@ -379,36 +386,38 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     const host = `127.0.0.1:${(feed.address() as AddressInfo).port}`;
     let systemId: string | undefined;
     try {
-      await page.goto(appPath('/systems'));
-      await page.getByTestId('register-system').click();
-      const dialog = page.getByRole('dialog', { name: 'Register a system' });
-      await dialog.getByRole('radio', { name: /^Feed/ }).check();
-      await dialog.getByTestId('system-next').click();
-      await dialog.getByLabel('Name').fill(name);
-      await dialog.getByLabel('Feed URL').fill(`http://${host}/releases.atom`);
-      await dialog.getByTestId('system-next').click();
-      await dialog.getByRole('button', { name: 'Register' }).click();
+      const form = await addSystem(page, appPath('/systems'), 'Feed');
+      await form.getByLabel('Feed URL').fill(`http://${host}/releases.atom`);
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await check(page, testInfo, 'add-feed');
+      await page.getByTestId('system-save').click();
       await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-      systemId = page.url().split('/').pop()!;
+      systemId = page.url().split('/').pop()!.split('?')[0];
 
-      await page.getByTestId('health-test-feed').click();
-      await expect(page.getByTestId('test-result')).toContainText('it is not public');
+      await openTab(page, 'Setup');
+      const test = await openTest(page);
+      await test.getByTestId('test-system').click();
+      await expect(test.getByTestId('test-result')).toContainText('it is not public');
+      await check(page, testInfo, 'feed-not-public', true);
+      await test.getByRole('button', { name: 'Close' }).last().click();
 
-      await page.getByTestId('set-feed-token').click();
-      const add = page.getByRole('dialog', { name: 'Add the feed’s token' });
-      await expect(add).toContainText(`sends it to ${host} only`);
-      await add.getByLabel('How the feed takes it').selectOption('HEADER');
+      await openLine(page, 'feed-token');
+      const add = page.getByRole('dialog', { name: 'Token of the feed' });
+      await expect(add).toContainText(host);
+      await add.getByLabel('It goes as').selectOption('HEADER');
       await add.getByLabel('Header').fill('PRIVATE-TOKEN');
-      await add.getByLabel('Token').fill(token);
+      await add.getByLabel('Token', { exact: true }).fill(token);
       await check(page, testInfo, 'feed-token', true);
-      await add.getByRole('button', { name: 'Store and test' }).click();
+      await add.getByTestId('feed-token-save').click();
       await expect(add).toBeHidden();
-      await expect(page.getByTestId('test-result')).toContainText('Read 1 item');
+      await expect(test.getByTestId('test-result')).toContainText('Read 1 item');
+      await check(page, testInfo, 'feed-read', true);
+      await test.getByRole('button', { name: 'Close' }).last().click();
       await expect(page.getByTestId('feed-token')).toContainText('In the header PRIVATE-TOKEN');
       await check(page, testInfo, 'feed-with-token');
 
       // Another host never gets it.
-      await page.getByTestId('change-feed').click();
+      await openLine(page, 'setup-address');
       const change = page.getByRole('dialog', { name: `Change ${name}` });
       await change.getByLabel('Feed URL').fill('https://feeds.example.test/releases.atom');
       await expect(change.getByTestId('system-feed-token-warning')).toBeVisible();
@@ -416,7 +425,8 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await change.getByRole('button', { name: 'Cancel' }).click();
       await expect(change).toBeHidden();
 
-      await page.getByTestId('remove-feed-token').click();
+      await openLine(page, 'feed-token');
+      await add.getByTestId('remove-feed-token').click();
       await page.getByTestId('confirm-remove-feed-token').click();
       await expect(page.getByTestId('feed-token')).toContainText('None: read as a public feed');
     } finally {
@@ -425,7 +435,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
-  test('an admin registers a webhook, maps it against a sample, sees a delivery and rotates its secret', async ({
+  test('an admin adds a webhook, maps it against a sample, sees a delivery and rotates its secret', async ({
     adminPage: page,
     api,
     apiPath,
@@ -436,43 +446,48 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
     const admin = await api('admin');
     let systemId: string | undefined;
     try {
-      await page.goto(appPath('/systems'));
-      await page.getByTestId('register-system').click();
-      const dialog = page.getByRole('dialog', { name: 'Register a system' });
-      await dialog.getByRole('radio', { name: /^Webhook/ }).check();
-      await dialog.getByTestId('system-next').click();
-      await dialog.getByLabel('Name').fill(name);
-      await dialog.getByTestId('system-next').click();
-      await expect(dialog.getByRole('radio', { name: 'Signed (Standard Webhooks)' })).toBeChecked();
-      await check(page, testInfo, 'register-webhook', true);
-      await dialog.getByRole('button', { name: 'Register' }).click();
+      const form = await addSystem(page, appPath('/systems'), 'Webhook');
+      await form.getByLabel('Name', { exact: true }).fill(name);
+      await expect(form.getByLabel('How it proves it is them')).toHaveValue('STANDARD');
+      await check(page, testInfo, 'add-webhook');
+      await page.getByTestId('system-save').click();
 
       // The secret, once, before the page.
-      const shown = page.getByRole('dialog', { name: `${name} is registered` });
-      const secret = (await shown.getByTestId('webhook-secret').textContent())!.trim();
-      expect(secret).toMatch(/^whsec_/);
-      await check(page, testInfo, 'webhook-secret', true);
-      await shown.getByRole('button', { name: 'I have copied the secret' }).click();
-      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-      systemId = page.url().split('/').pop()!;
-      await expect(page.getByTestId('webhook-url')).toHaveText(`${urls.app}/api/hooks/${systemId}`);
+      await expect(page.getByRole('heading', { level: 1, name: `${name} is added` })).toBeVisible();
+      const said = page.getByTestId('webhook-secret');
+      const secret = /whsec_\S+/.exec((await said.textContent())!)![0];
+      await check(page, testInfo, 'webhook-secret');
+      await page.getByText('I have copied the secret').click();
+      await page.getByTestId('webhook-secret-done').click();
+      await expect(page.getByRole('heading', { level: 1, name, exact: true })).toBeVisible();
+      systemId = page.url().split('/').pop()!.split('?')[0];
+      await openTab(page, 'Setup');
+      await expect(page.getByTestId('webhook-url')).toContainText(
+        `${urls.app}/api/hooks/${systemId}`,
+      );
+      await check(page, testInfo, 'webhook-setup');
 
       // The mapping, saved, then tried against a sample delivery.
       await openTab(page, 'Mapping');
-      await page.getByLabel('Event').fill('/action');
-      await page.getByLabel('Subject key').fill('/issue/key');
-      await page.getByLabel('Subject title').fill('/issue/title');
+      await page.getByLabel('Event', { exact: true }).fill('/action');
+      await page.getByLabel('What it is about').fill('/issue/key');
+      await page.getByLabel('Its title').fill('/issue/title');
       await page.getByTestId('mapping-save').click();
       // Saved, not only saving: the button is disabled while the request is out as well, and a try made
-      // before the server has the mapping reads the old one. The hint goes once the saved mapping is back.
-      await expect(page.getByText('Not saved yet: a try uses the saved one.')).toBeHidden();
+      // before the server has the mapping reads the old one. The notice goes once the saved mapping is back.
       await expect(page.getByTestId('mapping-save')).toBeDisabled();
+      await page.getByTestId('mapping-try-open').click();
+      const tries = page.getByTestId('mapping-try');
+      await expect(tries.getByTestId('mapping-try-saved')).toBeHidden();
       const sample = { action: 'opened', issue: { key: `OPS-${tag}`, title: 'Disk full' } };
       await page.locator('#mapping-sample').fill(JSON.stringify(sample, null, 2));
       await page.getByTestId('mapping-try-run').click();
       await expect(page.getByTestId('mapping-result')).toContainText(`OPS-${tag}`);
-      await expect(page.getByTestId('mapping-triggers')).toContainText('None on this system yet');
-      await check(page, testInfo, 'webhook-mapped');
+      await expect(page.getByTestId('mapping-triggers')).toContainText(
+        'No trigger starts on it yet',
+      );
+      await check(page, testInfo, 'webhook-mapped', true);
+      await tries.getByRole('button', { name: 'Close' }).last().click();
 
       // A signed delivery arrives and is listed, with what the mapping read.
       const answer = await deliverWebhook(urls.server, systemId, secret, sample);
@@ -492,21 +507,25 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await expect(delivery).toContainText(`OPS-${tag}`);
       await delivery.getByRole('button').click();
       await expect(page.getByTestId('delivery-body')).toContainText('Disk full');
-      await page.getByTestId('webhook-deliveries').scrollIntoViewIfNeeded();
+      await check(page, testInfo, 'webhook-delivery', true);
+      await page.keyboard.press('Escape');
       await check(page, testInfo, 'webhook-deliveries');
 
       // Rotate: the new secret once; the old one still accepted meanwhile.
-      await openTab(page, 'Overview');
-      await page.getByTestId('rotate-secret').click();
+      await openTab(page, 'Setup');
+      await openLine(page, 'rotate-secret');
       await page
         .getByRole('alertdialog', { name: `Rotate the secret of ${name}?` })
-        .getByRole('button', { name: 'Rotate' })
+        .getByTestId('confirm-rotate-secret')
         .click();
       const rotated = page.getByRole('dialog', { name: `The new secret of ${name}` });
-      const next = (await rotated.getByTestId('webhook-secret').textContent())!.trim();
+      const next = /whsec_\S+/.exec(
+        (await rotated.getByTestId('webhook-secret').textContent())!,
+      )![0];
       expect(next).not.toBe(secret);
       await check(page, testInfo, 'webhook-rotated', true);
-      await rotated.getByRole('button', { name: 'I have copied the secret' }).click();
+      await rotated.getByText('I have copied the secret').click();
+      await rotated.getByTestId('rotated-done').click();
       expect((await deliverWebhook(urls.server, systemId, next, { ...sample, n: 2 })).status).toBe(
         202,
       );

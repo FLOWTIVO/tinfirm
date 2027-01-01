@@ -229,7 +229,7 @@ test.describe('W3: agents', { tag: '@app' }, () => {
       await row.getByTestId('agent-link').click();
       const card = alicePage.getByTestId('widening-card');
       await expect(card).toContainText('Triage has a new version to accept');
-      await expect(card).toContainText(/Jira · .+: Allowed, where it needed your approval/);
+      await expect(card).toContainText('it needed your approval');
       await expect(card.getByTestId('accept-version')).toHaveText('Accept version 2');
       await expectNoAxeViolations(alicePage, testInfo);
       await capture(alicePage, testInfo, 'agent-widening-card');
@@ -311,21 +311,13 @@ test.describe('W3: agents', { tag: '@app' }, () => {
         await expandJira.click();
         await expect(expandJira).toHaveAttribute('aria-expanded', 'true');
 
-        // Jira's comment asks: the settings offer as the agent says, ask, or off; never "Allowed".
+        // Jira's comment asks: the settings offer that, two approvers or off; never "Allowed".
         const comment = toolRow(page, seed.systems.jira.id, 'comment');
         await expect(comment).toHaveAttribute('data-agent-mode', 'ASK');
-        await expect(comment).toContainText('Analyst asks you');
-        await expect(comment.locator('app-segmented label')).toHaveText([
-          'As the agent says',
-          'Ask me',
-          'Two approvers',
-          'Off',
-        ]);
-        await expect(comment.locator('input[value=ALLOW]')).toHaveCount(0);
+        await expect(comment.locator('option')).toHaveText(['Asks first', 'Two approvers', 'Off']);
         // Jira's get runs: the reader may make it ask.
         const get = toolRow(page, seed.systems.jira.id, 'get');
         await expect(get).toHaveAttribute('data-agent-mode', 'ALLOW');
-        await expect(get).toContainText('Analyst runs it');
         await expect(get.getByTestId('narrowed')).toHaveCount(0);
         await expect(page.getByTestId('settings-who-acts')).toContainText(
           'Jira: via Analysts, read-only',
@@ -342,8 +334,8 @@ test.describe('W3: agents', { tag: '@app' }, () => {
         await expect(page.locator(`[data-system="${seed.systems.github.id}"]`)).toContainText(
           'Off for your conversations',
         );
-        await get.getByText('Ask me').click();
-        await expect(get.getByTestId('narrowed')).toHaveText('Narrowed');
+        await get.getByRole('combobox').selectOption('ASK');
+        await expect(get.getByTestId('narrowed')).toContainText('asks for you');
         await expect(get).toHaveAttribute('data-choice', 'ASK');
         const unsaved = page.getByRole('region', { name: 'Unsaved changes' });
         await expect(unsaved.getByTestId('unsaved-count')).toHaveText('2 unsaved changes');

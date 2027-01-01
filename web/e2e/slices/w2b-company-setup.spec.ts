@@ -74,9 +74,20 @@ async function rootSession(
   return { api, page: await context.newPage() };
 }
 
-/** A runner host's card on Runner hosts, by the host's name. */
-function hostCard(page: Page, name: string): Locator {
+/** A runner host's row on Runner hosts, by the host's name. */
+function hostRow(page: Page, name: string): Locator {
   return page.locator(`li[data-host="${name}"]`);
+}
+
+/** The host's row among those that are online. */
+function online(page: Page, name: string): Locator {
+  return page.getByRole('list', { name: 'Online' }).locator(`li[data-host="${name}"]`);
+}
+
+/** Opens a runner host's page from its row. */
+async function openHost(page: Page, name: string): Promise<void> {
+  await hostRow(page, name).getByRole('link').click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 
 /**
@@ -253,35 +264,39 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     const oldRunner = new ScriptedRunner(urls.server, '0.1.4');
     const made: string[] = [];
     try {
-      await openPage(page, appPath('/runner-hosts'), 'Runner hosts');
-      const seeded = hostCard(page, seed.runnerHost.name);
-      await expect(seeded.getByTestId('host-state')).toHaveText('Online');
-      await expect(seeded).toContainText('v0.2.0');
+      await openPage(page, appPath('/runner-hosts'), 'Systems');
+      await expect(online(page, seed.runnerHost.name)).toBeVisible();
       await expect(page.getByTestId('none-takes-turns')).toHaveCount(0);
 
-      // Register a company host: its token is shown once, with the commands of a company host.
+      // Add a company host: its token is shown once, in the first of a company host's commands.
       await page.getByTestId('open-register-host').click();
-      const dialog = page.getByRole('dialog', { name: 'Register a company runner host' });
+      const dialog = page.getByRole('dialog', { name: 'Add a runner host' });
       await dialog.getByLabel('Name').fill(oldName);
+      await check(page, testInfo, 'runner-host-add', { dialog: true });
       await dialog.getByTestId('register-runner-host').click();
       const setUp = page.getByRole('dialog', { name: `Set up ${oldName}` });
-      const token = (await setUp.getByTestId('runner-token').textContent())!.trim();
+      const login = setUp.getByText('tinfirm-runner-host login --server');
+      const token = (await login.textContent())!.trim().split(' ').at(-1)!;
       expect(token).toMatch(/^tfr_/);
-      await expect(setUp.getByTestId('token-once')).toContainText('Copy the token now');
+      await expect(setUp.getByTestId('token-once')).toContainText('Copy this before you leave');
       await expect(setUp.locator('ol')).not.toContainText('credential add');
       await check(page, testInfo, 'runner-host-token', { dialog: true });
       await setUp.getByTestId('runner-host-done').click();
-      await expect(setUp).toBeHidden();
-      const old = hostCard(page, oldName);
-      await expect(old.getByTestId('host-state')).toHaveText('Offline · never connected');
+      await expect(setUp).toHaveCount(0);
+      const old = hostRow(page, oldName);
+      await expect(old.getByTestId('host-state')).toHaveText('Offline');
+      await expect(old.getByTestId('host-note')).toContainText('not connected yet');
       made.push(oldName);
 
       // A runner of an old version connects with it: online, its version shown, and nothing
       // refused for it: compatibility is the protocol, never the version (ADR-0109).
       await oldRunner.connect(token);
       await page.reload();
-      await expect(old.getByTestId('host-state')).toHaveText('Online');
-      await expect(old).toContainText('v0.1.4');
+      await expect(online(page, oldName)).toBeVisible();
+      await openHost(page, oldName);
+      await expect(page.getByTestId('host-state')).toHaveText('Online');
+      await expect(page.getByTestId('host-kind')).toContainText('version 0.1.4');
+      await check(page, testInfo, 'runner-host');
 
       // A host that never connected keeps its number of runs until it does.
       const spare = await admin.post(apiPath('/runner-hosts'), {
@@ -289,10 +304,11 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
         scope: 'COMPANY',
       });
       made.push(spareName);
-      await page.reload();
-      const spareCard = hostCard(page, spareName);
-      await spareCard.getByLabel(`Runs at a time on ${spareName}`).selectOption('3');
-      await expect(spareCard.getByTestId('host-pending')).toHaveText(
+      await page.goto(appPath('/runner-hosts'));
+      await check(page, testInfo, 'runner-hosts');
+      await openHost(page, spareName);
+      await page.getByLabel(`Runs at a time on ${spareName}`).selectOption('3');
+      await expect(page.getByTestId('host-pending')).toHaveText(
         `${spareName} applies the change when it connects.`,
       );
       const hosts = await admin.all(apiPath('/runner-hosts'));
@@ -300,16 +316,19 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
         desiredMaxConcurrentRuns: 3,
         configPending: true,
       });
-      await check(page, testInfo, 'runner-hosts');
+      await check(page, testInfo, 'runner-host-pending');
 
-      // Remove both through the page.
+      // Remove both through their pages.
       oldRunner.disconnect();
       for (const name of [spareName, oldName]) {
-        await hostCard(page, name).getByTestId('host-remove').click();
+        await page.goto(appPath('/runner-hosts'));
+        await openHost(page, name);
+        await page.getByTestId('host-remove').click();
         const confirm = page.getByRole('alertdialog', { name: `Remove ${name}?` });
         await confirm.getByTestId('confirm-remove-host').click();
         await expect(confirm).toBeHidden();
-        await expect(hostCard(page, name)).toHaveCount(0);
+        await expect(page.getByRole('heading', { level: 1, name: 'Systems' })).toBeVisible();
+        await expect(hostRow(page, name)).toHaveCount(0);
         made.splice(made.indexOf(name), 1);
       }
     } finally {
@@ -338,17 +357,18 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
       // Asserted before the click: a host that runs nothing would be removed for good.
       expect(seeded.activeRuns).toBeGreaterThan(0);
 
-      await openPage(page, appPath('/runner-hosts'), 'Runner hosts');
-      const card = hostCard(page, seed.runnerHost.name);
-      await card.getByTestId('host-remove').click();
+      await openPage(page, appPath('/runner-hosts'), 'Systems');
+      await openHost(page, seed.runnerHost.name);
+      await expect(page.getByTestId('host-slots')).toContainText('runs at work now');
+      await page.getByTestId('host-remove').click();
       const confirm = page.getByRole('alertdialog', { name: `Remove ${seed.runnerHost.name}?` });
-      await confirm.getByTestId('confirm-remove-host').click();
-      await expect(confirm.getByTestId('remove-host-error')).toHaveText(
-        'Runs are queued for or running on this runner host. Cancel them or wait for them to finish, then try again.',
+      await expect(confirm).toContainText(
+        'at work on it. Cancel them or wait for them to finish, then remove it.',
       );
+      await expect(confirm.getByTestId('confirm-remove-host')).toBeDisabled();
       await check(page, testInfo, 'runner-host-busy', { dialog: true });
       await confirm.getByRole('button', { name: 'Cancel' }).click();
-      await expect(card.getByTestId('host-state')).toHaveText('Online');
+      await expect(page.getByTestId('host-state')).toHaveText('Online');
     } finally {
       await runner.finish(run.runId, { summary: 'Done.' });
     }
