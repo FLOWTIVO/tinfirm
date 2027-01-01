@@ -12,7 +12,7 @@ import {
   viewChild,
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideActivity,
@@ -116,6 +116,7 @@ const EARLIER_TABS: Record<string, SystemTab> = { bot: 'setup', triggers: 'setup
     NotFound,
     Notice,
     StateText,
+    RouterLink,
     SystemAbout,
     SystemCredentials,
     SystemDialog,
@@ -298,8 +299,14 @@ const EARLIER_TABS: Record<string, SystemTab> = { bot: 'setup', triggers: 'setup
               }
               @if (s.personal) {
                 <app-notice data-testid="system-personal">
-                  Your own MCP server: it acts for you only, with your own account, and nobody else
-                  sees it, admins included.
+                  Your own MCP server: it acts for you only, with
+                  <a
+                    class="font-semibold underline underline-offset-2"
+                    data-testid="system-own-account"
+                    [fragment]="'system-' + s.id"
+                    [routerLink]="['/c', companyId, 'accounts']"
+                    >your own account</a
+                  >, and nobody else sees it, admins included.
                 </app-notice>
               }
             </div>

@@ -41,7 +41,6 @@ import {
   credentialState,
   lentLine,
   memberAccountsLine,
-  triggersActing,
   triggersFollowing,
   triggersPausing,
 } from './credential-labels';
@@ -137,8 +136,6 @@ describe('the words of an account', () => {
       '1 trigger of svc-reader acts with it and switches to CI bot; its author is told',
     );
     expect(triggersFollowing(aCredentialLending({ triggers: 0 }), 'CI bot')).toBeNull();
-    expect(triggersActing(0)).toBe('no trigger acts with it');
-    expect(triggersActing(1)).toBe('1 trigger acts with it');
   });
 
   it.each`

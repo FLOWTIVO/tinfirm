@@ -46,7 +46,7 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
 import { FIELDS } from '../../../shared/place/fields';
-import { PANEL } from '../../../shared/place/panel';
+import { PANEL, PANEL_ACTION } from '../../../shared/place/panel';
 import { ROWS } from '../../../shared/place/rows';
 import { Time } from '../../../shared/time';
 import { joinWords, plural } from '../../../shared/words';
@@ -582,8 +582,7 @@ export class CredentialPanel {
   protected readonly accessOptions = ACCESS_OPTIONS;
   protected readonly maxName = MAX_CREDENTIAL_NAME;
   protected readonly stateOf = credentialState;
-  protected readonly action =
-    'hover:bg-accent focus-visible:ring-ring/50 -mx-2 flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-start text-sm font-semibold outline-none focus-visible:ring-3 disabled:opacity-50 md:min-h-9';
+  protected readonly action = PANEL_ACTION;
 
   private readonly id = signal<string | null>(null);
   protected readonly screen = signal<Screen | null>(null);

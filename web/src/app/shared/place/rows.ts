@@ -143,7 +143,11 @@ export class Row {
     }
     <ng-content select="[settingLead]" />
     <span class="flex min-w-0 flex-1 flex-col">
-      <span class="text-[0.9375rem] leading-5 font-semibold wrap-anywhere">{{ name() }}</span>
+      <span
+        class="text-[0.9375rem] leading-5 font-semibold wrap-anywhere"
+        [class.text-muted-foreground]="off()"
+        >{{ name() }}</span
+      >
       <span
         class="text-[0.8125rem] leading-[1.125rem] empty:hidden"
         [class]="tones[tone()] + (wrap() ? ' text-pretty' : ' truncate')"
@@ -166,6 +170,8 @@ export class Setting {
   /** One the host provides. */
   readonly icon = input<string>();
   readonly tone = input<Tone>('muted');
+  /** Of something that is off or not set up. */
+  readonly off = input(false, { transform: booleanAttribute });
   /** The value takes the lines it needs. */
   readonly wrap = input(false, { transform: booleanAttribute });
   /** It leads somewhere, which the arrow at its end says. */

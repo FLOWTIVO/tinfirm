@@ -43,14 +43,6 @@ export const ACCESS_OPTIONS: readonly SegmentedOption[] = ACCESS_CHOICES.map((ch
   title: choice.hint,
 }));
 
-/** "Token", "Sign-in" or "Client credentials": how a credential was connected. */
-export const CREDENTIAL_KIND_LABELS: Record<SystemCredential['kind'], string> = {
-  TOKEN: 'Token',
-  OAUTH: 'Sign-in',
-  CLIENT: 'Client credentials',
-  APP: 'GitHub App installation',
-};
-
 /**
  * What an admin does to a credential the system refused, by how it was connected. An installation
  * of the GitHub App takes no token or sign-in: GitHub is asked for it again (ADR-0116).
@@ -81,13 +73,6 @@ export function credentialState(
     default:
       return { label: 'Not working', tone: 'destructive' };
   }
-}
-
-/** "2 triggers act with it", or that none does: a lending's live triggers (ADR-0072). */
-export function triggersActing(triggers: number): string {
-  return triggers
-    ? `${plural(triggers, 'trigger')} ${triggers === 1 ? 'acts' : 'act'} with it`
-    : 'no trigger acts with it';
 }
 
 /**

@@ -167,6 +167,7 @@ export const companyRoutes: Routes = [
   {
     path: 'accounts',
     title: 'Accounts',
+    data: { screen: 'list' },
     canActivate: [companyWorkerGuard],
     loadComponent: () => import('./pages/company/accounts/accounts').then((m) => m.Accounts),
   },

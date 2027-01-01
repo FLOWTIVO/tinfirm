@@ -18,6 +18,10 @@ import { mediaQuery, PHONE_SCREEN } from '../../core/media-query';
 @Directive({ selector: '[panelFoot]' })
 export class PanelFoot {}
 
+/** A row of a panel that does something: an icon and what it does, of a thumb's height on a phone. */
+export const PANEL_ACTION =
+  'hover:bg-accent focus-visible:ring-ring/50 -mx-2 flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-start text-sm font-semibold outline-none focus-visible:ring-3 disabled:opacity-50 md:min-h-9';
+
 const WIDTHS = {
   narrow: 'w-[27.5rem]',
   normal: 'w-[32.5rem]',

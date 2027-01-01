@@ -10,7 +10,7 @@ import {
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { MyModelKey } from './my-model-key';
+import { modelKeyNote, MyModelKey } from './my-model-key';
 
 const URL = '/api/companies/c1/me/model-access/key';
 
@@ -28,6 +28,7 @@ describe('MyModelKey', () => {
     fixture = TestBed.createComponent(MyModelKey);
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('access', access);
+    fixture.componentRef.setInput('open', true);
     changed = [];
     fixture.componentInstance.changed.subscribe((v) => changed.push(v));
     await settle();
@@ -35,19 +36,22 @@ describe('MyModelKey', () => {
   }
 
   const $ = <T extends Element = HTMLElement>(selector: string) =>
-    (fixture.nativeElement as HTMLElement).querySelector<T>(selector);
+    document.querySelector('.cdk-overlay-container')!.querySelector<T>(selector);
   const click = async (selector: string) => {
     $<HTMLButtonElement>(selector)!.click();
     await settle();
     await fixture.whenStable();
   };
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
+  });
 
   it('lets a member enter their own key where the company allows it', async () => {
     await render(aModelAccess({ canEnterOwnKey: true }));
     expect(words($('[data-testid=my-model-key-state]'))).toBe(
-      'No key yet: until one is entered, the work it pays for waits.',
+      'You have none yet: the work it pays for waits until one is entered.',
     );
     expect($('[data-testid=remove-my-key]')).toBeNull();
     typeInto($('#my-model-key'), 'sk-my-key-from-the-team-zz99');
@@ -66,7 +70,8 @@ describe('MyModelKey', () => {
     );
     await settle();
     expect(changed.map((v) => v.keyHint)).toEqual(['zz99']);
-    expect($<HTMLInputElement>('#my-model-key')!.value).toBe('');
+    // The panel closes with the key, which stays nowhere on the page.
+    expect(fixture.componentInstance.open()).toBe(false);
   });
 
   it('says when the gateway refuses the key', async () => {
@@ -80,7 +85,7 @@ describe('MyModelKey', () => {
       .flush(problem(400, 'MODEL_KEY_REFUSED'), { status: 400, statusText: 'Bad Request' });
     await settle();
     await fixture.whenStable();
-    expect(words($('#my-model-key-error'))).toBe(
+    expect(words($('[data-testid=my-model-key-error]'))).toBe(
       'The gateway refused this key. Check it with your gateway team.',
     );
     expect(changed).toHaveLength(0);
@@ -88,9 +93,9 @@ describe('MyModelKey', () => {
 
   it('shows a key an admin entered without letting the member change it', async () => {
     await render(aModelAccess({ keyProvided: true, keyHint: 'a1b2' }));
-    expect(words($('[data-testid=my-model-key-state]'))).toContain(
-      'Entered by an admin · ends in …a1b2',
-    );
+    expect(words($('[data-testid=my-model-key-state]'))).toBe('Ends in a1b2 Entered by an admin');
+    expect($('[data-testid=save-my-key]')).toBeNull();
+    expect($('[data-testid=remove-my-key]')).toBeNull();
     expect($('#my-model-key')).toBeNull();
     expect(words($('[data-testid=my-model-key]'))).toContain(
       'An admin entered it; ask them to change it.',
@@ -101,11 +106,22 @@ describe('MyModelKey', () => {
     await render(
       aModelAccess({ canEnterOwnKey: true, keyProvided: true, keyProvidedBySelf: true }),
     );
+    expect(words($('[data-testid=my-model-key-state]'))).toContain('by you');
     await click('[data-testid=remove-my-key]');
     http
       .expectOne({ method: 'DELETE', url: URL })
       .flush(aModelAccess({ canEnterOwnKey: true, keyProvided: false }));
     await settle();
     expect(changed.map((v) => v.keyProvided)).toEqual([false]);
+  });
+
+  it.each`
+    access                                                             | note
+    ${{ canEnterOwnKey: true }}                                        | ${'None. Paste one to pay with it'}
+    ${{ canEnterOwnKey: false }}                                       | ${'None. An admin enters it for you'}
+    ${{ keyProvided: true, keyHint: 'a1b2' }}                          | ${'Ends in a1b2, entered by an admin'}
+    ${{ keyProvided: true, keyHint: 'zz99', keyProvidedBySelf: true }} | ${'Ends in zz99'}
+  `('its row reads “$note”', ({ access, note }) => {
+    expect(modelKeyNote(aModelAccess(access))).toBe(note);
   });
 });

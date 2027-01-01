@@ -1,11 +1,3 @@
-import {
-  lucideBlocks,
-  lucideFolderGit2,
-  lucideMessagesSquare,
-  lucidePlug,
-  lucideRss,
-  lucideTicket,
-} from '@ng-icons/lucide';
 import type { ExternalSystem, SystemKind } from '../../../api/generated/models';
 import { SYSTEM_KIND_LABELS } from '../../../shared/labels';
 
@@ -322,41 +314,6 @@ export function isChatKind(kind: SystemKind): boolean {
  * point 13): the server refuses others.
  */
 export const SLACK_HISTORY_SCOPES = 'channels:history groups:history';
-
-/** The Lucide icon of a system's kind, on the pages that list accounts per system. */
-export function systemKindIcon(kind: SystemKind): string {
-  switch (kind) {
-    case 'JIRA_DC':
-    case 'JIRA_CLOUD':
-    case 'LINEAR':
-      return 'lucideTicket';
-    case 'GITHUB':
-    case 'GITLAB':
-    case 'BITBUCKET_CLOUD':
-    case 'BITBUCKET_DC':
-    case 'GIT':
-      return 'lucideFolderGit2';
-    case 'MCP':
-      return 'lucideBlocks';
-    case 'SLACK':
-    case 'TEAMS':
-      return 'lucideMessagesSquare';
-    case 'FEED':
-      return 'lucideRss';
-    default:
-      return 'lucidePlug';
-  }
-}
-
-/** Every icon `systemKindIcon` names, for a component's `provideIcons`. */
-export const SYSTEM_KIND_ICONS = {
-  lucideBlocks,
-  lucideFolderGit2,
-  lucideMessagesSquare,
-  lucidePlug,
-  lucideRss,
-  lucideTicket,
-};
 
 /** A base URL the form accepts before the server's outbound guard decides. */
 export const BASE_URL_PATTERN = /^https?:\/\/[^\s/@?#]+(\/[^\s?#]*)?$/;

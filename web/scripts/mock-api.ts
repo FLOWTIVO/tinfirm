@@ -4,7 +4,6 @@ import {
   aBorrowedCredential,
   aCompany,
   aConversation,
-  aGrantChoice,
   aGroup,
   aGroupRef,
   aGroupSummary,
@@ -15,7 +14,6 @@ import {
   aMemberAccount,
   aModelAccess,
   aModelSettings,
-  aMyAccount,
   anAgent,
   anAgentSummary,
   anErasurePreview,
@@ -28,7 +26,6 @@ import {
   aSystem,
   aSystemCredential,
   aSystemCredentialList,
-  aSystemRef,
   aSystemRepository,
   aSystemTool,
   aWebhookDelivery,
@@ -41,6 +38,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { MY_ACCOUNTS } from './mock-accounts';
 import { HOSTS } from './mock-hosts';
 import { serviceAccountAnswers } from './mock-service-accounts';
 import { systemAnswers } from './mock-systems';
@@ -115,21 +113,8 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     ],
     [new RegExp(`^${company}/conversations/${IDS.conversation}$`), () => aConversation()],
     // Accounts (W1): the reader's accounts, budget and personal runner hosts.
-    [
-      new RegExp(`^${company}/me/accounts$`),
-      () => ({
-        items: [
-          aMyAccount(),
-          aMyAccount({
-            system: aSystemRef({ id: IDS.jira, name: 'Jira', handle: 'jira', kind: 'JIRA_DC' }),
-            account: null,
-            binding: 'GRANTED',
-            grants: [aGrantChoice()],
-            oauthAvailable: false,
-          }),
-        ],
-      }),
-    ],
+    [new RegExp(`^${company}/me/accounts$`), () => ({ items: MY_ACCOUNTS })],
+    [new RegExp(`^${company}/me/chat$`), () => ({ defaultAgentId: IDS.agent })],
     [
       new RegExp(`^${company}/assistant$`),
       () => ({
@@ -162,7 +147,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     ],
     [
       new RegExp(`^${company}/me/model-access$`),
-      () => aModelAccess({ subscriptions: [aSubscription()] }),
+      () => aModelAccess({ subscriptions: [aSubscription()], canEnterOwnKey: true }),
     ],
     [new RegExp(`^${company}/runner-hosts$`), () => ({ items: HOSTS })],
     // Model access (W2b).
