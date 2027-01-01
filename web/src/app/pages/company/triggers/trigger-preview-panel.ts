@@ -77,9 +77,9 @@ import { actsLines, hostsLine, keptWords, payerLine } from './trigger-view';
           </div>
         }
       </dl>
-      @if (p.warnings?.length) {
+      @if (warnings().length) {
         <app-notice tone="warn" heading="Mind that" data-testid="preview-warnings">
-          @for (w of p.warnings; track w) {
+          @for (w of warnings(); track w) {
             <p>{{ w }}</p>
           }
         </app-notice>
@@ -109,6 +109,11 @@ export class TriggerPreviewPanel {
     blocked: 'text-warning',
     gone: 'text-muted-foreground',
   };
+
+  /** Without the one that tells an API client which field to send: the editor asks for it itself. */
+  protected readonly warnings = computed(() =>
+    (this.preview()?.warnings ?? []).filter((w) => !w.includes('acknowledgeOpenEvents')),
+  );
 
   protected readonly facts = computed<readonly { name: string; lines: readonly WapLine[] }[]>(
     () => {

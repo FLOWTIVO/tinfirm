@@ -342,11 +342,16 @@ describe('TriggerEditor', () => {
   });
 
   it('holds Save until “I understand” while anyone may drive it with the author’s own account (V14)', async () => {
-    const open$ = aTriggerPreview({ openToAnyone: anOpenToAnyone() });
+    const open$ = aTriggerPreview({
+      openToAnyone: anOpenToAnyone(),
+      warnings: ['Anyone drives this trigger: acknowledge it (acknowledgeOpenEvents)'],
+    });
     await open({ routes: { [`POST ${API}/triggers/preview`]: open$ } });
     await fillTheRule();
     await answer({ [`POST ${API}/triggers/preview`]: open$ });
 
+    // Said once, in the editor's own words: the server's are for an API client.
+    expect($('[data-testid=preview-warnings]')).toBeNull();
     const notice = () => $('[data-testid=open-notice]')!;
     expect(words(notice())).toContain(
       'Anyone who may comment on issues in SHOP can start it, and it writes as you.',

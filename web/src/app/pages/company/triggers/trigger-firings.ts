@@ -127,7 +127,7 @@ interface FiringDay {
   host: { class: '@container block', id: 'firings', tabindex: '-1' },
   template: `
     @for (f of waiting(); track f.id) {
-      <div class="px-4 pt-4">
+      <div class="px-4 pt-4" [class.pb-4]="$last">
         <app-notice
           tone="human"
           [heading]="'Go on with ' + (f.subjectKey ?? 'it') + '?'"
