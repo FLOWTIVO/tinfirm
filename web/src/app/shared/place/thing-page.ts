@@ -18,6 +18,7 @@ import { tabKeyTarget } from '../../core/tab-keys';
 export interface ThingTab {
   readonly id: string;
   readonly label: string;
+  /** Shown from one up: a part with nothing in it has no number, as everywhere in the app. */
   readonly count?: number | string;
   /** Something in it needs the reader. */
   readonly needs?: boolean;

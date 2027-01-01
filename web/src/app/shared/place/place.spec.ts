@@ -70,7 +70,7 @@ class Host {
   readonly section = signal<string | null>(null);
   readonly tabs = [
     { id: 'tools', label: 'Tools', count: 12 },
-    { id: 'who', label: 'Who' },
+    { id: 'who', label: 'Who', count: 0 },
   ];
   readonly actions: MenuAction[] = [
     { id: 'pause', label: 'Pause', icon: 'lucidePause', note: 'Agents cannot use it' },
@@ -121,6 +121,7 @@ describe('The parts of a place’s pages', () => {
     const { el, host } = await render();
     const tab = (id: string) => one(el, `[data-testid=tab-${id}]`);
     expect(words(tab('tools'))).toBe('Tools 12');
+    expect(words(tab('who'))).toBe('Who');
     tab('tools').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
     await settle();
     expect(host.tab()).toBe('who');
