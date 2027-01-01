@@ -52,6 +52,7 @@ const conversation = (key: Record<string, unknown>) => ({
 describe('the spend', () => {
   let fixture: ComponentFixture<unknown>;
   let http: HttpTestingController;
+  let company: ReturnType<typeof fakeCurrentCompany>;
   let el: HTMLElement;
   let routes: Record<string, Answer>;
 
@@ -65,14 +66,10 @@ describe('the spend', () => {
     } = {},
   ): Promise<TestRequest[]> {
     fakeScreen(rem);
+    company = fakeCurrentCompany(role);
     routes = { ...ROUTES, [`GET ${SPEND}`]: report };
     TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        ...provideTestHttp(),
-        fakeCurrentCompany(role).provider,
-        fakeNotify().provider,
-      ],
+      providers: [provideRouter([]), ...provideTestHttp(), company.provider, fakeNotify().provider],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent<unknown>(page);
@@ -207,6 +204,38 @@ describe('the spend', () => {
     await click('#spend-group-period');
     const weekly = await click('#spend-bucket-WEEK');
     expect(weekly.every((r) => r.request.params.get('bucket') === 'WEEK')).toBe(true);
+  });
+
+  it('forgets the second grouping once it is the first', async () => {
+    await open(aSpendReport({ rows: [] }));
+    await click('[data-testid=spend-then]');
+    pick('select#spend-then', 'agent');
+    await show();
+    expect(words(by('spend-then'))).toBe('Then by agent');
+    await click('#spend-group-agent');
+    expect(words(by('spend-then'))).toBe('Then by');
+    await click('#spend-group-model');
+    expect(words(by('spend-then'))).toBe('Then by');
+  });
+
+  it('shows nothing of one company in another, and keeps the last report while it reads', async () => {
+    await open();
+    await click('[data-testid=spend-row] button');
+    expect(words(by('spend-chips'))).toBe('Alice');
+    $('#spend-group-model').click();
+    TestBed.tick();
+    expect(words(by('spend-total'))).toBe('$4.70');
+    await asked();
+
+    company.fake.id.set('c2');
+    TestBed.tick();
+    expect(words(by('spend-total'))).toBe('…');
+    expect(words(by('spend-chips'))).toBe('');
+    expect(rows()).toEqual([]);
+    http.match(() => true).forEach((r) => r.flush(null, { status: 500, statusText: 'Down' }));
+    await fixture.whenStable();
+    expect(words(by('spend-total'))).toBe('…');
+    expect(words(el)).toContain("Couldn't load the spend");
   });
 
   /** Presses "Show", with an answer by what is grouped. */
