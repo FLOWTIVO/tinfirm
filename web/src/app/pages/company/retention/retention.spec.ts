@@ -1,6 +1,5 @@
-import { HttpTestingController } from '@angular/common/http/testing';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { TestBed } from '@angular/core/testing';
+import type { TestRequest } from '@angular/common/http/testing';
 import type { LegalHold, Licence, RetentionSettings, Role } from '../../../api/generated/models';
 import { Session } from '../../../core/session';
 import {
@@ -8,7 +7,6 @@ import {
   aMember,
   aCommunityLicence,
   aLicence,
-  anEnterpriseLicence,
   anErasure,
   anErasurePreview,
   aRetention,
@@ -17,17 +15,10 @@ import {
   IDS,
   noSweep,
 } from '../../../testing/fixtures';
-import {
-  currentUser,
-  fakeCurrentCompany,
-  fakeLicence,
-  fakeNotify,
-  problem,
-  provideTestHttp,
-  settle,
-  submitForm,
-  typeInto,
-} from '../../../testing/test-helpers';
+import { closePage, type OpenPage, overlay } from '../../../testing/open-page';
+import { type Answer, Refuse } from '../../../testing/serve';
+import { openSection } from '../../../testing/settings-section';
+import { currentUser, submitForm, typeInto } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import {
   askPhrase,
@@ -44,15 +35,16 @@ import { holdSetPhrase } from './holds-panel';
 import { personChoices } from './person-choice';
 import { RETENTION_PREVIEW_DEBOUNCE, RetentionPage } from './retention';
 import {
+  changePhrase,
   duePhrase,
   forecastOf,
   periodErrors,
   periodsForm,
   periodsRequest,
-  periodsSummary,
   samePeriods,
   shortenedPeriods,
-  shorteningPhrase,
+  shorterQuestion,
+  sweepHeadline,
   sweepWords,
 } from './retention-view';
 
@@ -127,22 +119,18 @@ describe('the retention periods', () => {
       '1 message, 1 file and the transcripts of 1 turn',
     ],
     ['outputs alone', { outputs: 2 }, '2 outputs’ titles'],
-    [
-      'agents’ memory notes',
-      { files: 2, memoryNotes: 14 },
-      '2 files and 14 memory notes',
-    ],
+    ['agents’ memory notes', { files: 2, memoryNotes: 14 }, '2 files and 14 memory notes'],
   ])('says what a sweep deletes: %s', (_, counts, text) => {
     expect(sweepWords(noSweep(counts))).toBe(text);
   });
 
   it('says what the changed periods delete, beside the saved ones and what the holds keep', () => {
     expect(forecastOf(aRetentionPreview())).toEqual({
+      headline: 'the content of 31 conversations',
       proposed:
         'With these periods, the next sweep deletes 1,204 messages, 40 questions and approvals, 9 files and the content of 31 conversations.',
       current: 'With the saved ones, nothing.',
       held: 'Legal holds keep 40 messages and the content of 1 conversation from it.',
-      some: true,
     });
     expect(
       forecastOf(
@@ -153,10 +141,10 @@ describe('the retention periods', () => {
         }),
       ),
     ).toEqual({
+      headline: 'nothing',
       proposed: 'With these periods, the next sweep deletes nothing.',
       current: 'With the saved ones, the transcripts of 3 turns.',
       held: null,
-      some: false,
     });
   });
 
@@ -169,11 +157,16 @@ describe('the retention periods', () => {
     expect(samePeriods(a, null)).toBe(false);
   });
 
-  it('sums the saved periods up for the rail, in the order of the page', () => {
-    expect(periodsSummary(aRetention())).toBe('365 · 365 · 30 · 90 · 730');
-    expect(periodsSummary(aRetention({ contentDays: null, filesDays: 30 }))).toBe(
-      'keep · 30 · 30 · 90 · 730',
-    );
+  it.each<[string, Parameters<typeof noSweep>[0], string]>([
+    [
+      'conversations first',
+      { conversations: 31, messages: 1204 },
+      'the content of 31 conversations',
+    ],
+    ['else its first kind', { messages: 1204, files: 3, runEvents: 2 }, '1,204 messages'],
+    ['nothing', {}, 'nothing'],
+  ])('says the most of what a sweep deletes in one line: %s', (_, counts, text) => {
+    expect(sweepHeadline(noSweep(counts))).toBe(text);
   });
 
   it.each<[string, Partial<typeof form>, string[]]>([
@@ -189,10 +182,24 @@ describe('the retention periods', () => {
     const saved = { ...form, filesDays: '' };
     const typed = { ...saved, filesDays: '30' };
     expect(shortenedPeriods(typed, saved)).toEqual(['filesDays']);
-    expect(shorteningPhrase('filesDays', typed, saved)).toBe('Files: 30 days, was kept for good');
-    expect(shorteningPhrase('contentDays', { ...form, contentDays: '180' }, form)).toBe(
-      'Conversations’ content: 180 days, was 365',
+    expect(changePhrase('filesDays', typed, saved)).toBe('Files: 30 days, was for good');
+    expect(changePhrase('filesDays', saved, typed)).toBe('Files: for good, was 30 days');
+    expect(changePhrase('contentDays', { ...form, contentDays: '180' }, form)).toBe(
+      'Conversations: 180 days, was 365',
     );
+  });
+
+  it('asks about one shorter period by its name, and about several together', () => {
+    const typed = { ...form, contentDays: '180', filesDays: '1' };
+    expect(shorterQuestion(['contentDays'], typed)).toEqual({
+      heading: 'Keep conversations only 180 days?',
+      confirm: 'Keep 180 days',
+    });
+    expect(shorterQuestion(['filesDays'], typed).confirm).toBe('Keep 1 day');
+    expect(shorterQuestion(['contentDays', 'filesDays'], typed)).toEqual({
+      heading: 'Keep less from now on?',
+      confirm: 'Save the periods',
+    });
   });
 
   it('offers the member who left first, then every member by name', () => {
@@ -388,669 +395,350 @@ describe('what an erasure says before it is made', () => {
 });
 
 describe('RetentionPage', () => {
-  let fixture: ComponentFixture<RetentionPage>;
-  let http: HttpTestingController;
-  let el: HTMLElement;
-  let notify: ReturnType<typeof fakeNotify>['notify'];
+  let page: OpenPage<RetentionPage>;
 
-  async function open(
-    role: Role,
-    settings: RetentionSettings = aRetention(),
-    holds: LegalHold[] = [],
-    query: Record<string, string> = {},
-    licence: Licence = anEnterpriseLicence(),
-  ) {
-    const notifier = fakeNotify();
-    notify = notifier.notify;
-    TestBed.configureTestingModule({
-      imports: [RetentionPage],
-      providers: [
-        provideRouter([]),
-        ...provideTestHttp(),
-        fakeCurrentCompany(role).provider,
-        notifier.provider,
-        fakeLicence(licence).provider,
-        { provide: RETENTION_PREVIEW_DEBOUNCE, useValue: 0 },
+  const OWNERS: Record<string, Answer> = {
+    [`GET ${BASE}/retention/open-conversations`]: {
+      items: [
+        {
+          id: 'cv-old',
+          key: 'SHOP-9-1',
+          place: 'TRACKER_ISSUE',
+          createdAt: '2025-01-01T00:00:00Z',
+          ageDays: 400,
+        },
       ],
+    },
+    [`GET ${BASE}/members`]: {
+      items: [
+        aMember({ userId: IDS.aliceUser, principalId: IDS.alice, displayName: 'Alice' }),
+        aMember({
+          userId: IDS.ownerUser,
+          principalId: IDS.owner,
+          displayName: 'Olga Owner',
+          role: 'OWNER',
+        }),
+      ],
+    },
+    [`GET ${BASE}/systems`]: { items: [aSystem({ id: IDS.jira, name: 'Jira' })] },
+  };
+
+  const open = async (
+    role: Role,
+    options: {
+      settings?: RetentionSettings;
+      holds?: LegalHold[];
+      query?: Record<string, string>;
+      licence?: Licence;
+    } = {},
+  ) => {
+    page = await openSection(
+      RetentionPage,
+      'retention',
+      {
+        [`GET ${BASE}/retention`]: options.settings ?? aRetention(),
+        ...(role === 'OWNER'
+          ? { ...OWNERS, [`GET ${BASE}/holds`]: { items: options.holds ?? [] } }
+          : {}),
+      },
+      {
+        role,
+        licence: options.licence,
+        inputs: options.query,
+        providers: [{ provide: RETENTION_PREVIEW_DEBOUNCE, useValue: 0 }],
+      },
+    );
+  };
+  const text = (id: string) => words(page.find(id));
+  const tab = (id: string) => page.el.querySelector<HTMLButtonElement>(`#page-tab-${id}`)!;
+  const shown = () =>
+    ['periods', 'holds', 'erasure'].filter(
+      (id) => !page.find(id)?.closest('[hidden]') && page.find(id),
+    );
+  /** The requests of a method, of those just answered. */
+  const sent = (asked: TestRequest[], method: string) =>
+    asked.filter((req) => req.request.method === method).map((req) => req.request);
+
+  afterEach(() => closePage(page));
+
+  describe('the periods', () => {
+    const PREVIEW = `POST ${BASE}/retention/preview`;
+    const PUT = `PUT ${BASE}/retention`;
+    const PERIODS = periodsRequest(periodsForm(aRetention()));
+    const field = (name: string) => page.el.querySelector<HTMLInputElement>(`#period-${name}`)!;
+    /** Types a period; what it deletes is counted once the typing pauses. */
+    const type = (name: string, value: string, preview: Answer = aRetentionPreview()) => {
+      typeInto(field(name), value);
+      return page.answer({ [PREVIEW]: preview });
+    };
+    const submit = (routes: Record<string, Answer> = {}) => {
+      submitForm(page.el.querySelector('#periods-form'));
+      return page.answer(routes);
+    };
+
+    it('are there to read for an admin, with no tabs, holds or erasure', async () => {
+      await open('ADMIN', { settings: aRetention({ contentDays: null }) });
+      expect(field('runEventsDays')).toBeNull();
+      expect(page.el.querySelector('[role=tab]')).toBeNull();
+      expect(text('period-contentDays')).toBe('for good');
+      expect(text('period-runEventsDays')).toBe('90 days');
+      expect(text('periods')).toContain('Conversations Titles, messages, answers and results');
+      expect(text('periods')).toContain('Only an owner changes this.');
+      expect(page.find('holds')).toBeNull();
+      expect(page.find('erasure')).toBeNull();
     });
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(RetentionPage);
-    for (const [key, value] of Object.entries(query)) fixture.componentRef.setInput(key, value);
-    el = fixture.nativeElement;
-    await settle();
-    http.expectOne(`${BASE}/retention`).flush(settings);
-    if (role === 'OWNER') {
-      http
-        .expectOne((r) => r.url === `${BASE}/retention/open-conversations`)
-        .flush({
-          items: settings.openOlder
-            ? [
-                {
-                  id: 'cv-old',
-                  key: 'SHOP-9-1',
-                  place: 'TRACKER_ISSUE',
-                  createdAt: '2025-01-01T00:00:00Z',
-                  ageDays: 400,
-                },
-              ]
-            : [],
-        });
-      http.expectOne((r) => r.url === `${BASE}/holds`).flush({ items: holds });
-      http
-        .expectOne((r) => r.url === `${BASE}/members`)
-        .flush({
-          items: [
-            aMember({ userId: IDS.aliceUser, principalId: IDS.alice, displayName: 'Alice' }),
-            aMember({
-              userId: IDS.ownerUser,
-              principalId: IDS.owner,
-              displayName: 'Olga Owner',
-              role: 'OWNER',
-            }),
-          ],
-        });
-      await settle();
-      http
-        .expectOne((r) => r.url === `${BASE}/systems`)
-        .flush({
-          items: [aSystem({ id: IDS.jira, name: 'Jira' })],
-        });
-    }
-    await settle();
-    await fixture.whenStable();
-  }
 
-  async function idle() {
-    await settle();
-    await fixture.whenStable();
-  }
-
-  const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
-  const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
-  const inOverlay = (id: string) => overlay().querySelector<HTMLElement>(`[data-testid=${id}]`);
-  const tab = (id: string) => el.querySelector<HTMLButtonElement>(`#retention-tab-${id}`)!;
-  const panel = (id: string) => el.querySelector<HTMLElement>(`#retention-panel-${id}`)!;
-  const detail = (id: string) => words(tab(id).querySelector('[data-testid=section-detail]'));
-
-  afterEach(() => {
-    http.verify();
-    overlay()?.replaceChildren();
-  });
-
-  it('under Community lets the Owner read the periods and lift holds, never set them (ADR-0077)', async () => {
-    await open('OWNER', aRetention({ mode: 'KEEP_EVERYTHING' }), [aHold()], {}, aCommunityLicence());
-
-    expect(el.querySelector('input#period-runEventsDays')).toBeNull();
-    expect(words(q('periods-edition'))).toContain(
-      'Under Community nothing is removed by retention: everything is kept. Periods of your own need a Pro licence.',
-    );
-    expect(q('set-hold')).toBeNull();
-    expect(words(q('holds-edition'))).toBe(
-      'Setting a hold needs an Enterprise licence. The holds already set stay in force, and can be lifted.',
-    );
-  });
-
-  it('under Pro lets the Owner change the periods, but sets no hold', async () => {
-    await open('OWNER', aRetention(), [], {}, aLicence());
-
-    expect(el.querySelector('input#period-runEventsDays')).not.toBeNull();
-    expect(q('periods-edition')).toBeNull();
-    expect(q('set-hold')).toBeNull();
-    expect(q('holds-edition')).not.toBeNull();
-  });
-
-  it('follows the server’s mode over the licence’s features: frozen periods', async () => {
-    await open('OWNER', aRetention({ mode: 'FROZEN' }), [], {}, anEnterpriseLicence());
-    expect(el.querySelector('input#period-runEventsDays')).toBeNull();
-    expect(words(q('periods-edition'))).toContain('the periods in force keep running');
-  });
-
-  it('shows Community’s periods as kept for good', async () => {
-    await open(
-      'OWNER',
-      aRetention({
-        mode: 'KEEP_EVERYTHING',
-        runEventsDays: null,
-        chatContentDays: null,
-        contentDays: null,
-        filesDays: null,
-      }),
-      [],
-      {},
-      aCommunityLicence(),
-    );
-    expect(el.querySelector('input#period-contentDays')).toBeNull();
-    expect(words(q('periods'))).toContain('Transcripts What the agent did in each turn');
-    expect(words(q('periods-edition'))).toContain('Under Community nothing is removed by retention');
-  });
-
-  it('says the periods in force keep running once the licence ran out', async () => {
-    await open('OWNER', aRetention({ mode: 'FROZEN' }), [], {}, aCommunityLicence({ state: 'EXPIRED' }));
-    expect(words(q('periods-edition'))).toContain(
-      'The licence ran out: the periods in force keep running, and changing them needs a Pro licence again.',
-    );
-  });
-
-  it('shows an admin the periods to read, and no sections, holds or erasure', async () => {
-    await open('ADMIN', aRetention({ contentDays: null }));
-    expect(el.querySelector('input#period-runEventsDays')).toBeNull();
-    expect(q('retention-sections')).toBeNull();
-    expect(words(q('periods'))).toContain(
-      'Conversations’ content Messages, titles, questions and answers, results and outputs’ titles. Kept for good',
-    );
-    expect(words(q('periods'))).toContain(
-      'Transcripts What the agent did in each turn: its steps, tool calls and their results. 90 days after the turn ended',
-    );
-    expect(words(q('periods'))).toContain('Agents’ memory notes');
-    expect(words(q('periods'))).toContain('730 days after their last use');
-    expect(words(q('periods'))).toContain('Only the Owner changes retention');
-    expect(q('holds')).toBeNull();
-    expect(q('erasure')).toBeNull();
-  });
-
-  it('names each section with its state, and opens one at a time', async () => {
-    await open('OWNER', aRetention(), [aHold()]);
-    expect(detail('periods')).toBe('365 · 365 · 30 · 90 · 730 days');
-    expect(detail('holds')).toBe('1 active');
-    expect(detail('erase')).toBe('Removes content now');
-    expect(tab('periods').getAttribute('aria-selected')).toBe('true');
-    expect(panel('periods').hidden).toBe(false);
-    expect(panel('holds').hidden).toBe(true);
-
-    tab('periods').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
-    await idle();
-    expect(tab('holds').getAttribute('aria-selected')).toBe('true');
-    expect(tab('holds').tabIndex).toBe(0);
-    expect(tab('periods').tabIndex).toBe(-1);
-    expect(panel('holds').hidden).toBe(false);
-
-    tab('holds').dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
-    await idle();
-    expect(panel('erase').hidden).toBe(false);
-    tab('erase').click();
-    tab('periods').click();
-    await idle();
-    expect(panel('periods').hidden).toBe(false);
-  });
-
-  /** The preview of the periods as typed, answered. */
-  async function previewed(answer = aRetentionPreview()) {
-    const req = http.expectOne({ method: 'POST', url: `${BASE}/retention/preview` });
-    req.flush(answer);
-    await idle();
-    return req.request.body;
-  }
-
-  it('saves a longer period without asking, and says what the next sweep removes', async () => {
-    await open('OWNER');
-    typeInto(el.querySelector('#period-runEventsDays'), '120');
-    await settle();
-    expect(words(q('unsaved-count'))).toBe('1 unsaved change');
-    expect(words(q('unsaved-names'))).toBe('Transcripts');
-    expect(words(q('period-was'))).toBe('was 90');
-    expect(detail('periods')).toBe('365 · 365 · 30 · 90 · 730 days · unsaved');
-    expect(await previewed(aRetentionPreview({ proposed: noSweep(), held: noSweep() }))).toEqual({
-      runEventsDays: 120,
-      chatContentDays: 30,
-      contentDays: 365,
-      filesDays: 365,
-      memoryDays: 730,
+    it('are kept for good under Community, whose owner still lifts holds (ADR-0077)', async () => {
+      await open('OWNER', {
+        settings: aRetention({ mode: 'KEEP_EVERYTHING' }),
+        holds: [aHold()],
+        licence: aCommunityLicence(),
+      });
+      expect(field('runEventsDays')).toBeNull();
+      expect(text('periods-edition')).toBe(
+        'Under Community everything is kept. Periods of your own need Pro.',
+      );
+      await page.click(tab('holds'));
+      expect(page.find('set-hold')).toBeNull();
+      expect(text('holds-edition')).toBe(
+        'Setting a hold needs Enterprise. Those already set stay in force, and can be lifted.',
+      );
+      expect(page.button('Lift the hold on Alice')).not.toBeNull();
     });
-    expect(words(q('due'))).toContain(
-      'With these periods, the next sweep deletes nothing. With the saved ones, nothing.',
-    );
 
-    submitForm(el.querySelector('#periods-form'));
-    await settle();
-    const req = http.expectOne({ method: 'PUT', url: `${BASE}/retention` });
-    expect(req.request.body).toEqual({
-      runEventsDays: 120,
-      chatContentDays: 30,
-      contentDays: 365,
-      filesDays: 365,
-      memoryDays: 730,
+    it('are the owner’s to change under Pro, which sets no hold', async () => {
+      await open('OWNER', { licence: aLicence() });
+      expect(field('runEventsDays')).not.toBeNull();
+      expect(page.find('periods-edition')).toBeNull();
+      await page.click(tab('holds'));
+      expect(page.find('set-hold')).toBeNull();
     });
-    req.flush(aRetention({ runEventsDays: 120, defaults: false }));
-    await idle();
-    expect(notify.success).toHaveBeenCalledWith(
-      'Retention saved',
-      'The next daily sweep removes nothing.',
-    );
-    expect(q('unsaved-count')).toBeNull();
-    expect(q('periods-saved')).not.toBeNull();
-    expect(detail('periods')).toBe('365 · 365 · 30 · 120 · 730 days');
-  });
 
-  it('asks before saving a shorter period, and says what the next sweep then deletes', async () => {
-    await open('OWNER');
-    typeInto(el.querySelector('#period-contentDays'), '30');
-    await settle();
-    await previewed();
-    submitForm(el.querySelector('#periods-form'));
-    await idle();
-    http.expectNone({ method: 'PUT', url: `${BASE}/retention` });
-    expect(words(inOverlay('shorter-periods-dialog'))).toContain('Save the shorter periods?');
-    expect(words(inOverlay('shorter-periods'))).toBe('Conversations’ content: 30 days, was 365');
-    expect(words(inOverlay('shorter-periods-count'))).toBe(
-      'With these periods, the next sweep deletes 1,204 messages, 40 questions and approvals, 9 files and the content of 31 conversations. Legal holds keep 40 messages and the content of 1 conversation from it.',
-    );
-
-    inOverlay('confirm-save-retention')!.click();
-    await settle();
-    const req = http.expectOne({ method: 'PUT', url: `${BASE}/retention` });
-    expect(req.request.body).toEqual({
-      runEventsDays: 90,
-      chatContentDays: 30,
-      contentDays: 30,
-      filesDays: 365,
-      memoryDays: 730,
+    it('follow the server’s mode over the licence’s features, and keep running once it ran out', async () => {
+      await open('OWNER', { settings: aRetention({ mode: 'FROZEN' }) });
+      expect(field('runEventsDays')).toBeNull();
+      expect(text('periods-edition')).toBe(
+        'The licence ran out. These periods keep running, and changing them needs Pro again.',
+      );
     });
-    req.flush(
-      aRetention({
-        contentDays: 30,
-        defaults: false,
-        due: { conversations: 3, runs: 0, files: 0 },
-        nextSweep: noSweep({ conversations: 3 }),
-      }),
-    );
-    await idle();
-    expect(notify.success).toHaveBeenCalledWith(
-      'Retention saved',
-      'The next daily sweep removes the content of 3 conversations.',
-    );
-    expect(words(q('due'))).toContain(
-      'The next daily sweep removes the content of 3 conversations.',
-    );
-  });
 
-  it('counts what the changed periods delete once the typing pauses, beside the saved ones', async () => {
-    await open('OWNER');
-    const content = el.querySelector('#period-contentDays');
-    // Typed in a row: one question, for the periods as they ended up.
-    typeInto(content, '20');
-    typeInto(content, '200');
-    typeInto(content, '180');
-    await settle();
-    expect(await previewed()).toEqual({
-      runEventsDays: 90,
-      chatContentDays: 30,
-      contentDays: 180,
-      filesDays: 365,
-      memoryDays: 730,
+    it('save without asking when they are longer, and say what the next sweep removes', async () => {
+      await open('OWNER');
+      const preview = aRetentionPreview({ proposed: noSweep(), held: noSweep() });
+      const counted = await type('runEventsDays', '120', preview);
+      const body = { ...PERIODS, runEventsDays: 120 };
+      expect(sent(counted, 'POST').map((r) => r.body)).toEqual([body]);
+      expect(text('unsaved-changes')).toBe('Not saved yet: Transcripts: 120 days, was 90');
+      expect(text('due')).toContain('The next sweep would remove nothing');
+      expect(text('due')).toContain('With the saved ones, nothing.');
+
+      const saved = await submit({ [PUT]: aRetention({ runEventsDays: 120, defaults: false }) });
+      expect(sent(saved, 'PUT').map((r) => r.body)).toEqual([body]);
+      expect(page.notify.success).toHaveBeenCalledWith(
+        'Retention saved',
+        'The next daily sweep removes nothing.',
+      );
+      expect(page.find('unsaved-changes')).toBeNull();
     });
-    http.expectNone({ method: 'POST', url: `${BASE}/retention/preview` });
-    expect(words(q('due-proposed'))).toBe(
-      'With these periods, the next sweep deletes 1,204 messages, 40 questions and approvals, 9 files and the content of 31 conversations.',
-    );
-    expect(words(q('due'))).toContain('With the saved ones, nothing.');
-    expect(words(q('due-held'))).toBe(
-      'Legal holds keep 40 messages and the content of 1 conversation from it.',
-    );
 
-    // A marked period asks nothing; back to the saved periods, the line counts them again.
-    typeInto(content, '10');
-    await idle();
-    http.expectNone({ method: 'POST', url: `${BASE}/retention/preview` });
-    expect(words(q('due'))).toContain(
-      'The next daily sweep removes nothing. Counted for the saved periods.',
-    );
-    typeInto(content, '365');
-    await idle();
-    http.expectNone({ method: 'POST', url: `${BASE}/retention/preview` });
-    expect(q('due-proposed')).toBeNull();
-  });
+    it('ask before one gets shorter, and say what then goes', async () => {
+      await open('OWNER');
+      await type('contentDays', '30');
+      expect(sent(await submit(), 'PUT')).toEqual([]);
+      expect(text('shorter-periods')).toContain('Keep conversations only 30 days?');
+      expect(text('shorter-periods-count')).toContain(
+        'With these periods, the next sweep deletes 1,204 messages, 40 questions and approvals, 9 files and the content of 31 conversations.',
+      );
+      expect(text('shorter-periods-count')).toContain(
+        'Legal holds keep 40 messages and the content of 1 conversation from it.',
+      );
 
-  it('says when what the changed periods delete could not be counted, and counts again', async () => {
-    await open('OWNER');
-    typeInto(el.querySelector('#period-filesDays'), '30');
-    await settle();
-    http
-      .expectOne({ method: 'POST', url: `${BASE}/retention/preview` })
-      .flush(problem(500), { status: 500, statusText: 'Server Error' });
-    await idle();
-    expect(words(q('due-preview-failed'))).toContain(
-      'Counted for the saved periods: what the new ones delete couldn’t be counted.',
-    );
-    submitForm(el.querySelector('#periods-form'));
-    await idle();
-    expect(words(inOverlay('shorter-periods-count'))).toBe(
-      'What goes couldn’t be counted now; the line under the periods says it once they are saved.',
-    );
-    overlay().querySelector<HTMLButtonElement>('[hlmAlertDialogCancel]')!.click();
-    await idle();
-
-    q('due-preview-retry')!.click();
-    await settle();
-    await previewed(aRetentionPreview({ proposed: noSweep({ files: 3 }), held: noSweep() }));
-    expect(words(q('due-proposed'))).toBe('With these periods, the next sweep deletes 3 files.');
-  });
-
-  it('discards the changes', async () => {
-    await open('OWNER');
-    const files = el.querySelector<HTMLInputElement>('#period-filesDays')!;
-    typeInto(files, '');
-    await settle();
-    await previewed();
-    expect(words(q('periods'))).toContain('kept for good was 365');
-    q('unsaved-count')!.closest('app-unsaved-changes-bar')!.querySelector('button')!.click();
-    await idle();
-    expect(files.value).toBe('365');
-    expect(q('unsaved-count')).toBeNull();
-  });
-
-  it('checks the periods as they are typed, and explains RETENTION_INVALID', async () => {
-    await open('OWNER');
-    typeInto(el.querySelector('#period-chatContentDays'), '400');
-    await idle();
-    expect(words(q('periods'))).toContain(
-      'Chats’ words cannot be kept longer than conversations’ content.',
-    );
-    expect(words(q('unsaved-names'))).toBe('Fix the marked period first.');
-    expect(q('save-retention')!.hasAttribute('disabled')).toBe(true);
-    submitForm(el.querySelector('#periods-form'));
-    await settle();
-    http.expectNone({ method: 'PUT', url: `${BASE}/retention` });
-
-    typeInto(el.querySelector('#period-chatContentDays'), '40');
-    await settle();
-    await previewed();
-    submitForm(el.querySelector('#periods-form'));
-    await settle();
-    http
-      .expectOne({ method: 'PUT', url: `${BASE}/retention` })
-      .flush(problem(400, 'RETENTION_INVALID'), { status: 400, statusText: 'Bad Request' });
-    await idle();
-    expect(words(q('periods-error'))).toContain('A period is out of range');
-  });
-
-  it('lists the open conversations older than their period by key, never by title', async () => {
-    await open('OWNER', aRetention({ openOlder: 1 }));
-    expect(words(q('open-conversations'))).toContain(
-      '1 open conversation is older than its period.',
-    );
-    const row = q('open-conversations')!.querySelector('li');
-    expect(words(row)).toBe('SHOP-9-1, on an issue, open for 400 days');
-    expect(row?.querySelector('a')?.getAttribute('href')).toBe('/c/c1/conversations/cv-old');
-  });
-
-  async function openSetHold() {
-    tab('holds').click();
-    await idle();
-    q('set-hold')!.click();
-    await idle();
-  }
-
-  it('holds a conversation by its link, with a reason', async () => {
-    await open('OWNER');
-    await openSetHold();
-    overlay().querySelector<HTMLInputElement>('#hold-kind-conversation')!.click();
-    await idle();
-    expect(words(inOverlay('hold-untold'))).toBe(
-      'Nobody in the conversation is told. It goes on as before.',
-    );
-    typeInto(
-      overlay().querySelector('#hold-conversation'),
-      `https://t.test/c/c1/conversations/${CONVERSATION}`,
-    );
-    typeInto(overlay().querySelector('textarea'), 'A customer’s claim');
-    await settle();
-    inOverlay('hold-dialog-confirm')!.click();
-    await settle();
-    const req = http.expectOne({ method: 'POST', url: `${BASE}/holds` });
-    expect(req.request.body).toEqual({
-      reason: 'A customer’s claim',
-      conversationId: CONVERSATION,
+      const nextSweep = noSweep({ conversations: 3 });
+      const saved = await page.click(page.find('confirm-save-retention'), {
+        [PUT]: aRetention({ contentDays: 30, defaults: false, nextSweep }),
+      });
+      expect(sent(saved, 'PUT').map((r) => r.body)).toEqual([{ ...PERIODS, contentDays: 30 }]);
+      expect(page.find('shorter-periods')).toBeNull();
+      expect(text('due')).toContain('The next sweep removes the content of 3 conversations');
     });
-    req.flush(
+
+    it('count what they delete once the typing pauses, never while one is marked', async () => {
+      await open('OWNER');
+      // Typed in a row: one question, for the periods as they ended up.
+      typeInto(field('contentDays'), '20');
+      typeInto(field('contentDays'), '200');
+      const counted = await type('contentDays', '180');
+      expect(sent(counted, 'POST').map((r) => r.body)).toEqual([{ ...PERIODS, contentDays: 180 }]);
+      expect(text('due')).toContain('The next sweep would remove the content of 31 conversations');
+
+      expect(await type('contentDays', '10')).toEqual([]);
+      expect(text('due')).toContain('The next sweep removes nothing');
+      expect(await type('contentDays', '365')).toEqual([]);
+      expect(page.find('unsaved-changes')).toBeNull();
+    });
+
+    it('say when that could not be counted, and count again', async () => {
+      await open('OWNER');
+      await type('filesDays', '30', new Refuse(500, 'INTERNAL'));
+      expect(text('due-preview-failed')).toContain('what the new ones delete couldn’t be counted');
+      await submit();
+      expect(text('shorter-periods-count')).toContain('It could not be counted now.');
+      await page.click(page.button('Cancel'));
+
+      await page.click(page.find('due-preview-retry'), {
+        [PREVIEW]: aRetentionPreview({ proposed: noSweep({ files: 3 }), held: noSweep() }),
+      });
+      expect(text('due')).toContain('With these periods, the next sweep deletes 3 files.');
+    });
+
+    it('go back to the saved ones on Discard', async () => {
+      await open('OWNER');
+      await type('filesDays', '');
+      expect(text('periods')).toContain('Was 365 days');
+      await page.click(page.find('discard-changes'));
+      expect(field('filesDays').value).toBe('365');
+      expect(page.find('unsaved-changes')).toBeNull();
+    });
+
+    it('are checked as they are typed, and again by the server', async () => {
+      await open('OWNER');
+      expect(await type('chatContentDays', '400')).toEqual([]);
+      expect(text('periods')).toContain('Not longer than conversations.');
+      expect(text('unsaved-changes')).toBe('Correct the marked period first');
+      expect(page.find<HTMLButtonElement>('save-retention')!.disabled).toBe(true);
+      expect(await submit()).toEqual([]);
+
+      await type('chatContentDays', '40');
+      await submit({ [PUT]: new Refuse(400, 'RETENTION_INVALID') });
+      expect(text('periods-error')).toContain('A period is out of range');
+    });
+
+    it('list the open conversations older than theirs by key, never by title', async () => {
+      await open('OWNER', { settings: aRetention({ openOlder: 1 }) });
+      expect(text('open-conversations')).toContain('1 open conversation is older');
+      const row = page.find('open-conversations')!.querySelector('li');
+      expect(words(row)).toBe('SHOP-9-1, on an issue, open for 400 days');
+      expect(row?.querySelector('a')?.getAttribute('href')).toBe('/c/c1/conversations/cv-old');
+    });
+  });
+
+  describe('the legal holds', () => {
+    const HOLDS = `${BASE}/holds`;
+    const again = (holds: LegalHold[]) => ({
+      [`GET ${HOLDS}`]: { items: holds },
+      [`GET ${BASE}/retention`]: aRetention(),
+    });
+    const onConversation = (key: string) =>
       aHold({
         principalId: null,
         principalName: null,
         conversationId: CONVERSATION,
-        conversationKey: 'SHOP-1-1',
-      }),
-    );
-    await settle();
-    http.expectOne((r) => r.url === `${BASE}/holds`).flush({ items: [] });
-    http.expectOne(`${BASE}/retention`).flush(aRetention());
-    await settle();
-    expect(notify.success).toHaveBeenCalledWith('SHOP-1-1 is on hold');
+        conversationKey: key,
+      });
+    const openSet = async (kind?: 'conversation') => {
+      await page.click(tab('holds'));
+      await page.click(page.find('set-hold'));
+      if (kind) await page.click(overlay()!.querySelector<HTMLElement>(`#hold-kind-${kind}`));
+    };
+    const set = async (reason: string, routes: Record<string, Answer>, conversation?: string) => {
+      if (conversation) typeInto(overlay()!.querySelector('#hold-conversation'), conversation);
+      typeInto(overlay()!.querySelector('#hold-reason'), reason);
+      await page.answer();
+      submitForm(overlay()!.querySelector('#hold-form'));
+      return page.answer(routes);
+    };
+
+    it('hold a person, who is not told', async () => {
+      await open('OWNER');
+      await openSet();
+      expect(text('hold-panel')).toContain('Nobody is told.');
+      const asked = await set('Litigation', {
+        [`POST ${HOLDS}`]: aHold(),
+        ...again([aHold({ setByUserId: IDS.ownerUser })]),
+      });
+      expect(sent(asked, 'POST').map((r) => r.body)).toEqual([
+        { reason: 'Litigation', principalId: IDS.alice },
+      ]);
+      expect(page.find('hold-panel')).toBeNull();
+      expect(words(page.el.querySelector('[data-hold=Alice]'))).toMatch(
+        /Alice .*“Litigation with a customer” Set by Olga Owner · since/,
+      );
+      expect(words(tab('holds'))).toContain('1');
+    });
+
+    it('hold a conversation by its link', async () => {
+      await open('OWNER');
+      await openSet('conversation');
+      const asked = await set(
+        'A customer’s claim',
+        { [`POST ${HOLDS}`]: onConversation('SHOP-1-1'), ...again([]) },
+        `https://t.test/c/c1/conversations/${CONVERSATION}`,
+      );
+      expect(sent(asked, 'POST').map((r) => r.body)).toEqual([
+        { reason: 'A customer’s claim', conversationId: CONVERSATION },
+      ]);
+      expect(page.notify.success).toHaveBeenCalledWith('SHOP-1-1 is on hold');
+    });
+
+    it('hold a conversation by its key, looked up without reading it', async () => {
+      await open('OWNER');
+      await openSet('conversation');
+      const asked = await set(
+        'A claim',
+        {
+          [`GET ${HOLDS}/conversations/SHOP-12-1`]: {
+            conversationId: CONVERSATION,
+            key: 'SHOP-12-1',
+          },
+          [`POST ${HOLDS}`]: onConversation('SHOP-12-1'),
+          ...again([onConversation('SHOP-12-1')]),
+        },
+        ' SHOP-12-1 ',
+      );
+      expect(sent(asked, 'POST')[0].body.conversationId).toBe(CONVERSATION);
+      expect(page.el.querySelector('[aria-label="Open SHOP-12-1"]')?.getAttribute('href')).toBe(
+        `/c/c1/conversations/${CONVERSATION}`,
+      );
+    });
+
+    it('say when no conversation has the key', async () => {
+      await open('OWNER');
+      await openSet('conversation');
+      await set(
+        'A claim',
+        { [`GET ${HOLDS}/conversations/NOPE-1`]: new Refuse(404, 'NOT_FOUND') },
+        'NOPE-1',
+      );
+      expect(text('hold-error')).toBe('No conversation of this company has this key.');
+    });
+
+    it('are lifted after a question', async () => {
+      await open('OWNER', { holds: [aHold()] });
+      await page.click(tab('holds'));
+      await page.click(page.button('Lift the hold on Alice'));
+      expect(text('lift-hold-dialog')).toContain('Nobody is told.');
+      await page.click(page.find('confirm-lift-hold'), {
+        [`DELETE ${HOLDS}/hold-1`]: null,
+        ...again([]),
+      });
+      expect(page.notify.success).toHaveBeenCalledWith('The hold on Alice is lifted');
+      expect(text('no-holds')).toContain('None is set');
+    });
   });
 
-  it('holds a conversation by its key, looked up without reading it', async () => {
-    await open('OWNER');
-    await openSetHold();
-    overlay().querySelector<HTMLInputElement>('#hold-kind-conversation')!.click();
-    await idle();
-    typeInto(overlay().querySelector('#hold-conversation'), ' SHOP-12-1 ');
-    typeInto(overlay().querySelector('textarea'), 'A claim');
-    await settle();
-    inOverlay('hold-dialog-confirm')!.click();
-    await settle();
-    http
-      .expectOne(`${BASE}/holds/conversations/SHOP-12-1`)
-      .flush({ conversationId: CONVERSATION, key: 'SHOP-12-1' });
-    await settle();
-    const req = http.expectOne({ method: 'POST', url: `${BASE}/holds` });
-    expect(req.request.body).toEqual({ reason: 'A claim', conversationId: CONVERSATION });
-    req.flush(
-      aHold({
-        principalId: null,
-        principalName: null,
-        conversationId: CONVERSATION,
-        conversationKey: 'SHOP-12-1',
-      }),
-    );
-    await settle();
-    http.expectOne((r) => r.url === `${BASE}/holds`).flush({ items: [] });
-    http.expectOne(`${BASE}/retention`).flush(aRetention());
-    await settle();
-    expect(notify.success).toHaveBeenCalledWith('SHOP-12-1 is on hold');
-  });
-
-  it('says when no conversation has the key', async () => {
-    await open('OWNER');
-    await openSetHold();
-    overlay().querySelector<HTMLInputElement>('#hold-kind-conversation')!.click();
-    await idle();
-    typeInto(overlay().querySelector('#hold-conversation'), 'NOPE-1');
-    typeInto(overlay().querySelector('textarea'), 'A claim');
-    await settle();
-    inOverlay('hold-dialog-confirm')!.click();
-    await settle();
-    http
-      .expectOne(`${BASE}/holds/conversations/NOPE-1`)
-      .flush(problem(404), { status: 404, statusText: 'Not Found' });
-    await idle();
-    expect(words(inOverlay('hold-dialog'))).toContain(
-      'No conversation of this company has this key.',
-    );
-  });
-
-  it('holds a person by their principal, and says they are not told', async () => {
-    await open('OWNER');
-    await openSetHold();
-    expect(words(inOverlay('hold-untold'))).toBe(
-      'Alice is not told. Their conversations go on as before.',
-    );
-    typeInto(overlay().querySelector('textarea'), 'Litigation');
-    await settle();
-    inOverlay('hold-dialog-confirm')!.click();
-    await settle();
-    const req = http.expectOne({ method: 'POST', url: `${BASE}/holds` });
-    expect(req.request.body).toEqual({ reason: 'Litigation', principalId: IDS.alice });
-    req.flush(aHold());
-    await settle();
-    http
-      .expectOne((r) => r.url === `${BASE}/holds`)
-      .flush({ items: [aHold({ setByUserId: IDS.ownerUser })] });
-    http.expectOne(`${BASE}/retention`).flush(aRetention());
-    await idle();
-    const row = words(el.querySelector('[data-hold=Alice]'));
-    expect(row).toContain('Alice · Person “Litigation with a customer” Set by Olga Owner · since');
-    expect(detail('holds')).toBe('1 active');
-  });
-
-  it('lifts a hold', async () => {
-    await open('OWNER', aRetention(), [aHold()]);
-    tab('holds').click();
-    await idle();
-    el.querySelector<HTMLButtonElement>('button[aria-label="Lift the hold on Alice"]')!.click();
-    await idle();
-    expect(words(inOverlay('lift-hold-dialog'))).toContain('Nobody is told.');
-    inOverlay('confirm-lift-hold')!.click();
-    await settle();
-    http
-      .expectOne({ method: 'DELETE', url: `${BASE}/holds/hold-1` })
-      .flush(null, { status: 204, statusText: 'No Content' });
-    await settle();
-    http.expectOne((r) => r.url === `${BASE}/holds`).flush({ items: [] });
-    http.expectOne(`${BASE}/retention`).flush(aRetention());
-    await idle();
-    expect(notify.success).toHaveBeenCalledWith('The hold on Alice is lifted');
-    expect(words(q('no-holds'))).toContain('No hold is set.');
-    expect(detail('holds')).toBe('None');
-  });
-
-  /** The dry run of Dave's erasure, answered. */
-  async function dryRun(answer: object, failed?: { status: number; statusText: string }) {
-    const req = http.expectOne({ method: 'POST', url: `${BASE}/principals/p-dave/erase/preview` });
-    expect(req.request.body).toEqual({});
-    req.flush(answer, failed);
-    await idle();
-  }
-
-  /** From the checklist's link: Dave, who left, picked; reviewed, counted, then confirmed. */
-  async function toConfirm() {
-    q('erase-review')!.click();
-    await settle();
-    await dryRun(anErasurePreview());
-    q('erase-next')!.click();
-    await idle();
-  }
-
-  async function erase(answer: (url: string) => void | Promise<void>) {
-    typeInto(el.querySelector('#erase-typed'), ' dave ');
-    await idle();
-    submitForm(q('confirm-erase')!.closest('form'));
-    await settle();
-    await answer(`${BASE}/principals/p-dave/erase`);
-    await idle();
-  }
-
-  it('erases a person who left in three steps and says what remains', async () => {
-    await open('OWNER', aRetention(), [], { erase: 'p-dave', name: 'Dave' });
-    expect(panel('erase').hidden).toBe(false);
-    expect(el.querySelector<HTMLSelectElement>('#erase-person')!.value).toBe('p-dave');
-    expect(words(q('erase-person-note'))).toBe('Dave left Acme: everything of theirs goes.');
-
-    q('erase-review')!.click();
-    await settle();
-    expect(detail('erase')).toBe('Step 2 of 3 · Dave');
-    expect(words(q('erasure-target'))).toContain('Dave Left the company · everything of theirs');
-    // Until the dry run answers, the review says it in words.
-    expect(words(q('erasure-counting'))).toBe('Counting what goes…');
-    expect(words(q('erasure-goes'))).toContain('Their personal conversations');
-
-    await dryRun(anErasurePreview());
-    expect(words(q('erasure-counts'))).toContain(
-      '2 Conversations Their personal conversations, erased whole. 14 Messages',
-    );
-    expect(words(q('erasure-goes'))).toContain('Goes now');
-    expect(words(q('erasure-stays'))).toContain(
-      'Stays What each conversation was Its key, agent, place and dates, and the spend of every turn, without its words. The audit log',
-    );
-    expect(words(q('erasure-elsewhere'))).toContain('The agent’s own words · 2');
-    expect(words(q('erasure-counted'))).toContain('Counted now, as the erasure counts');
-    expect(q('erasure-held')).toBeNull();
-
-    q('erase-next')!.click();
-    await idle();
-    // The confirmation counts what goes; the dry run is not asked again.
-    expect(words(q('erase-lead'))).toBe(
-      'Dave’s content goes now: 2 conversations, 14 messages, 1 decision, 1 file, the texts of 3 turns and the transcripts of 3 turns.',
-    );
-    expect(q('confirm-erase')!.hasAttribute('disabled')).toBe(true);
-    await erase((url) => http.expectOne({ method: 'POST', url }).flush(anErasure()));
-    const result = words(q('erasure-result'));
-    expect(result).toContain('Dave: erased');
-    expect(result).toContain('Erased 2 conversations, 14 messages');
-    expect(result).toContain('Recorded in the audit log as principal.erased.');
-    expect(words(q('erasure-remains'))).toBe(
-      'The audit log The company’s audit log, ids only. Nobody: the audit log is kept for good The source system The issue’s comments on Jira. The company, at the system',
-    );
-    expect(detail('erase')).toBe('Done · Dave');
-
-    q('erase-again')!.click();
-    await idle();
-    expect(q('erase-review')).not.toBeNull();
-    expect(detail('erase')).toBe('Removes content now');
-  });
-
-  it('stops at the review when a hold covers the person, naming it', async () => {
-    const hold = aHold({
+  describe('the erasure', () => {
+    const DAVE = { erase: 'p-dave', name: 'Dave' };
+    const ERASE = `POST ${BASE}/principals/p-dave/erase`;
+    const PREVIEW = `${ERASE}/preview`;
+    const onDave = aHold({
       id: 'hold-dave',
       principalId: 'p-dave',
       principalName: 'Dave',
       reason: 'Audit 2026',
       setByUserId: IDS.ownerUser,
     });
-    await open('OWNER', aRetention(), [hold], { erase: 'p-dave', name: 'Dave' });
-    q('erase-review')!.click();
-    await settle();
-    // Known from the holds loaded before the dry run answers, and named by it.
-    expect(words(q('erasure-held'))).toContain('A legal hold covers Dave’s content');
-    await dryRun(anErasurePreview({ holds: [hold] }));
-    expect(words(q('erasure-held'))).toContain(
-      'A legal hold covers Dave’s content “Audit 2026” Dave · Set by Olga Owner · since',
-    );
-    expect(words(q('erasure-ask'))).toBe(
-      'Nothing of it can be erased while the hold stands. Ask Olga Owner, who set it, whether it can be lifted.',
-    );
-    expect(words(q('erasure-goes'))).toContain('Would go, once the hold is lifted 2 Conversations');
-    // No way on to the erasure while the hold stands.
-    expect(q('erase-next')).toBeNull();
-    expect(detail('erase')).toBe('Held · Dave');
-
-    q('erase-to-holds')!.click();
-    await idle();
-    expect(panel('holds').hidden).toBe(false);
-    expect(document.activeElement).toBe(tab('holds'));
-  });
-
-  it('names the holds that refuse an erasure, found only as it is made', async () => {
-    const hold = aHold({
-      id: 'hold-conv',
-      principalId: null,
-      principalName: null,
-      conversationId: CONVERSATION,
-      conversationKey: 'SHOP-4-1',
-      reason: 'Audit 2026',
-    });
-    await open('OWNER', aRetention(), [hold], { erase: 'p-dave', name: 'Dave' });
-    await toConfirm();
-    await erase(async (url) => {
-      http
-        .expectOne(url)
-        .flush(
-          { ...problem(409, 'ON_HOLD'), holdIds: ['hold-conv'] },
-          { status: 409, statusText: 'Conflict' },
-        );
-      await settle();
-      // The holds are read again: one may have been set meanwhile; the dry run then names it.
-      http.expectOne((r) => r.url === `${BASE}/holds`).flush({ items: [hold] });
-      http.expectOne(`${BASE}/retention`).flush(aRetention());
-      await settle();
-      await dryRun(anErasurePreview({ holds: [hold] }));
-    });
-    expect(words(q('erasure-refused'))).toContain(
-      'Dave: nothing was erased A legal hold covers some of it. Lift the hold first:',
-    );
-    expect(words(q('erasure-holds'))).toBe('SHOP-4-1: “Audit 2026”');
-    expect(q('confirm-erase')!.hasAttribute('disabled')).toBe(true);
-  });
-
-  it('stops at the review when the dry run finds a hold on a conversation it reaches', async () => {
-    const hold = aHold({
+    /** On a conversation that the erasure reaches. */
+    const onConversation = aHold({
       id: 'hold-conv',
       principalId: null,
       principalName: null,
@@ -1059,113 +747,150 @@ describe('RetentionPage', () => {
       reason: 'Audit 2026',
       setByUserId: IDS.ownerUser,
     });
-    await open('OWNER', aRetention(), [], { erase: 'p-dave', name: 'Dave' });
-    // The Owner who set it is the one reviewing.
-    TestBed.inject(Session).setUser(currentUser({ id: IDS.ownerUser }));
-    q('erase-review')!.click();
-    await settle();
-    expect(q('erasure-held')).toBeNull();
-    await dryRun(anErasurePreview({ holds: [hold] }));
-    expect(words(q('erasure-held'))).toContain(
-      'A legal hold covers some of it “Audit 2026” SHOP-4-1 · Set by Olga Owner · since',
-    );
-    expect(words(q('erasure-ask'))).toBe(
-      'Nothing of it can be erased while the hold stands. You set it: lift it under Legal holds, then erase.',
-    );
-    expect(q('erase-next')).toBeNull();
-    expect(detail('erase')).toBe('Held · Dave');
-  });
-
-  it('reviews in words when the dry run fails, lets the erasure go on, and counts again', async () => {
-    await open('OWNER', aRetention(), [], { erase: 'p-dave', name: 'Dave' });
-    q('erase-review')!.click();
-    await settle();
-    await dryRun(problem(500), { status: 500, statusText: 'Server Error' });
-    expect(words(q('erasure-preview-failed'))).toContain(
-      'Couldn’t count what goes: Something went wrong on the server. Try again in a moment. The erasure still refuses if a legal hold covers any of it',
-    );
-    expect(words(q('erasure-goes'))).toContain('Goes now Their personal conversations');
-    expect(words(q('erasure-stays'))).toContain('Stays What each conversation was');
-    expect(q('erase-next')!.hasAttribute('disabled')).toBe(false);
-
-    q('erasure-preview-retry')!.click();
-    await settle();
     const nothing = {
       conversations: 0,
       messages: 0,
       decisions: 0,
+      outputs: 0,
       files: 0,
       runs: 0,
       runEvents: 0,
     };
-    await dryRun(anErasurePreview({ erases: { ...anErasurePreview().erases, ...nothing } }));
-    expect(q('erasure-preview-failed')).toBeNull();
-    expect(words(q('erasure-nothing'))).toBe('Nothing of theirs is left to erase.');
-  });
+    const review = (answer: Answer) => page.click(page.find('erase-review'), { [PREVIEW]: answer });
+    const confirm = async (typed: string, routes: Record<string, Answer>) => {
+      typeInto(page.el.querySelector('#erase-typed'), typed);
+      await page.answer();
+      submitForm(page.el.querySelector('#erase-form'));
+      return page.answer(routes);
+    };
 
-  it('explains ERASURE_NOT_ALLOWED', async () => {
-    await open('OWNER', aRetention(), [], { erase: 'p-dave', name: 'Dave' });
-    await toConfirm();
-    await erase((url) =>
-      http
-        .expectOne(url)
-        .flush(problem(409, 'ERASURE_NOT_ALLOWED'), { status: 409, statusText: 'Conflict' }),
-    );
-    expect(words(q('erasure-refused'))).toContain('One of their conversations is still open');
-  });
+    it('of a person who left takes three steps, and says what remains', async () => {
+      await open('OWNER', { query: DAVE });
+      expect(shown()).toEqual(['erasure']);
+      expect(page.el.querySelector<HTMLSelectElement>('#erase-person')!.value).toBe('p-dave');
+      expect(text('erasure')).toContain('They left: everything of theirs goes.');
 
-  it('erases an outside identity by its id at the system', async () => {
-    await open('OWNER');
-    tab('erase').click();
-    await idle();
-    el.querySelector<HTMLInputElement>('#erase-who-outside')!.click();
-    await idle();
-    expect(q('erase-review')!.hasAttribute('disabled')).toBe(true);
-    typeInto(el.querySelector('#erase-external'), ' jdoe ');
-    await idle();
-    q('erase-review')!.click();
-    await settle();
-    expect(words(q('erasure-target'))).toContain('jdoe on Jira');
-    const dry = http.expectOne({
-      method: 'POST',
-      url: `${BASE}/systems/${IDS.jira}/identities/jdoe/erase/preview`,
+      const counted = await review(anErasurePreview());
+      expect(sent(counted, 'POST').map((r) => r.body)).toEqual([{}]);
+      expect(text('erasure-target')).toContain('Step 2 of 3 What goes of Dave');
+      expect(text('erasure-goes')).toContain('Goes now Conversations');
+      expect(text('erasure-goes')).toContain('14');
+      expect(text('erasure-stays')).toContain('What each conversation was');
+      expect(text('erasure-elsewhere')).toContain('The agent’s own words · 2');
+      expect(text('erasure-counted')).toContain('nothing is erased yet');
+      expect(page.find('erasure-held')).toBeNull();
+
+      // The confirmation counts what goes; the dry run is not asked again.
+      expect(await page.click(page.find('erase-next'))).toEqual([]);
+      expect(text('erase-lead')).toBe(
+        'Dave’s content goes now: 2 conversations, 14 messages, 1 decision, 1 file, the texts of 3 turns and the transcripts of 3 turns. It can’t be undone.',
+      );
+      expect(page.find<HTMLButtonElement>('confirm-erase')!.disabled).toBe(true);
+      await confirm(' dave ', { [ERASE]: anErasure() });
+      expect(text('erasure-result')).toContain('Dave: erased Erased 2 conversations, 14 messages');
+      expect(text('erasure-result')).toContain('In the audit log as principal.erased.');
+      expect(text('erasure-remains')).toContain('The source system The issue’s comments on Jira.');
+
+      await page.click(page.find('erase-again'));
+      expect(page.find('erase-review')).not.toBeNull();
     });
-    dry.flush(
-      anErasurePreview({
-        erases: {
-          conversations: 0,
-          messages: 0,
-          decisions: 0,
-          outputs: 0,
-          files: 0,
-          runs: 0,
-          runEvents: 2,
-          other: { messages: 3, decisions: 1 },
-        },
-        remains: anErasurePreview().remains.filter((r) => r.what !== 'USER_ACCOUNT'),
-      }),
-    );
-    await idle();
-    expect(words(q('erasure-counts'))).toBe(
-      '3 Their messages Replaced by the removal marker, open conversations included. 1 Their answers The questions they answered lose their texts and their name. 2 Transcripts that quoted them The turns whose prompts quoted their words.',
-    );
-    expect(words(q('erasure-elsewhere'))).toContain(
-      'Their messages stay in Jira: remove them there.',
-    );
-    q('erase-next')!.click();
-    await idle();
-    expect(words(q('erase-lead'))).toBe(
-      'The words of jdoe on Jira go now: the transcripts of 2 turns, 3 messages and 1 decision.',
-    );
-    typeInto(el.querySelector('#erase-typed'), 'JDOE');
-    await idle();
-    submitForm(q('confirm-erase')!.closest('form'));
-    await settle();
-    http
-      .expectOne({ method: 'POST', url: `${BASE}/systems/${IDS.jira}/identities/jdoe/erase` })
-      .flush(anErasure({ remains: [] }));
-    await idle();
-    expect(words(q('erasure-result'))).toContain('jdoe on Jira: erased');
-    expect(words(q('erasure-result'))).toContain('identity.erased');
+
+    it('stops at the review when a hold covers the person, naming it and whom to ask', async () => {
+      await open('OWNER', { holds: [onDave], query: DAVE });
+      await review(anErasurePreview({ holds: [onDave] }));
+      expect(text('erasure-held')).toContain(
+        'A legal hold covers Dave’s content “Audit 2026” Dave · Set by Olga Owner · since',
+      );
+      expect(text('erasure-ask')).toBe(
+        'Nothing goes until then. Ask Olga Owner, who set it, whether it can be lifted.',
+      );
+      expect(text('erasure-goes')).toContain('Would go, once nothing holds it');
+      // No way on to the erasure while the hold stands.
+      expect(page.find('erase-next')).toBeNull();
+      expect(page.find('erase-count-again')).not.toBeNull();
+
+      await page.click(page.find('erase-to-holds'));
+      expect(shown()).toEqual(['holds']);
+    });
+
+    it('stops there too when the dry run finds a hold on a conversation it reaches', async () => {
+      await open('OWNER', { query: DAVE });
+      // The owner who set it is the one reviewing.
+      TestBed.inject(Session).setUser(currentUser({ id: IDS.ownerUser }));
+      await review(anErasurePreview({ holds: [onConversation] }));
+      expect(text('erasure-held')).toContain(
+        'A legal hold covers some of it “Audit 2026” SHOP-4-1 · Set by Olga Owner · since',
+      );
+      expect(text('erasure-ask')).toContain('You set it: lift it under Legal holds, then erase.');
+      expect(page.find('erase-next')).toBeNull();
+    });
+
+    it('names the holds that refuse it, found only as it is made', async () => {
+      await open('OWNER', { holds: [onConversation], query: DAVE });
+      await review(anErasurePreview());
+      await page.click(page.find('erase-next'));
+      // The holds are read again: one may have been set meanwhile; the dry run then names it.
+      await confirm('Dave', {
+        [ERASE]: new Refuse(409, 'ON_HOLD', { holdIds: ['hold-conv'] } as object),
+        [`GET ${BASE}/holds`]: { items: [onConversation] },
+        [`GET ${BASE}/retention`]: aRetention(),
+        [PREVIEW]: anErasurePreview({ holds: [onConversation] }),
+      });
+      expect(text('erasure-refused')).toContain(
+        'Dave: nothing was erased A legal hold covers some of it. Lift the hold first:',
+      );
+      expect(text('erasure-holds')).toBe('SHOP-4-1: “Audit 2026”');
+      expect(page.find<HTMLButtonElement>('confirm-erase')!.disabled).toBe(true);
+    });
+
+    it('is reviewed in words when the dry run fails, goes on, and counts again', async () => {
+      await open('OWNER', { query: DAVE });
+      await review(new Refuse(500, 'INTERNAL'));
+      expect(text('erasure-preview-failed')).toContain('The erasure still refuses if a hold');
+      expect(text('erasure-goes')).toContain('Goes now Their personal conversations');
+      expect(page.find<HTMLButtonElement>('erase-next')!.disabled).toBe(false);
+
+      await page.click(page.find('erasure-preview-retry'), {
+        [PREVIEW]: anErasurePreview({ erases: { ...anErasurePreview().erases, ...nothing } }),
+      });
+      expect(page.find('erasure-preview-failed')).toBeNull();
+      expect(text('erasure-nothing')).toBe('Nothing of theirs is left to erase.');
+    });
+
+    it('says why a member’s open conversation stops it', async () => {
+      await open('OWNER', { query: DAVE });
+      await review(anErasurePreview());
+      await page.click(page.find('erase-next'));
+      await confirm('Dave', { [ERASE]: new Refuse(409, 'ERASURE_NOT_ALLOWED') });
+      expect(text('erasure-refused')).toContain('One of their conversations is still open');
+    });
+
+    it('of someone outside goes by their id at the system', async () => {
+      const identity = `POST ${BASE}/systems/${IDS.jira}/identities/jdoe/erase`;
+      await open('OWNER');
+      await page.click(tab('erase'));
+      await page.click(page.el.querySelector('#erase-who-outside'));
+      expect(page.find<HTMLButtonElement>('erase-review')!.disabled).toBe(true);
+      typeInto(page.el.querySelector('#erase-external'), ' jdoe ');
+      await page.answer();
+      await page.click(page.find('erase-review'), {
+        [`${identity}/preview`]: anErasurePreview({
+          erases: { ...nothing, runEvents: 2, other: { messages: 3, decisions: 1 } },
+          remains: anErasurePreview().remains.filter((r) => r.what !== 'USER_ACCOUNT'),
+        }),
+      });
+      expect(text('erasure-target')).toContain('What goes of jdoe on Jira');
+      expect(text('erasure-goes')).toContain('Their messages Replaced by the removal marker');
+      expect(text('erasure-elsewhere')).toContain(
+        'Their messages stay in Jira: remove them there.',
+      );
+      await page.click(page.find('erase-next'));
+      expect(text('erase-lead')).toContain(
+        'The words of jdoe on Jira go now: the transcripts of 2 turns, 3 messages and 1 decision.',
+      );
+      await confirm('JDOE', { [identity]: anErasure({ remains: [] }) });
+      expect(text('erasure-result')).toContain('jdoe on Jira: erased');
+      expect(text('erasure-result')).toContain('identity.erased');
+    });
   });
 });

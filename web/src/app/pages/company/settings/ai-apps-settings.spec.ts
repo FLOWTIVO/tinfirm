@@ -1,21 +1,12 @@
-import { HttpTestingController } from '@angular/common/http/testing';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { AiApp, AiAppPolicy } from '../../../api/generated/models';
-import {
-  fakeCurrentCompany,
-  fakeNotify,
-  problem,
-  provideTestHttp,
-  settle,
-  submitForm,
-  typeInto,
-} from '../../../testing/test-helpers';
+import { closePage, type OpenPage, overlay } from '../../../testing/open-page';
+import { Refuse } from '../../../testing/serve';
+import { openSection } from '../../../testing/settings-section';
+import { submitForm, typeInto } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { AiAppsSettingsSection, aiAppsDetail, parseAppAddress, TOKENS } from './ai-apps-settings';
-import { SettingsData } from './settings-data';
+import { AiAppsSettingsSection, parseAppAddress, TOKENS } from './ai-apps-settings';
 
-const BASE = '/api/companies/c1';
-const POLICY = `${BASE}/ai-apps/policy`;
+const POLICY = '/api/companies/c1/ai-apps/policy';
 const CLAUDE = 'https://claude.ai/oauth/client.json';
 
 const claude = (chosen = false): AiApp => ({
@@ -49,146 +40,108 @@ function policy(overrides: Partial<AiAppPolicy> = {}): AiAppPolicy {
 }
 
 describe('AiAppsSettingsSection', () => {
-  let fixture: ComponentFixture<AiAppsSettingsSection>;
-  let http: HttpTestingController;
-  let el: HTMLElement;
-  let notify: ReturnType<typeof fakeNotify>['notify'];
+  let page: OpenPage<AiAppsSettingsSection>;
 
-  async function open(saved: AiAppPolicy) {
-    const notifier = fakeNotify();
-    notify = notifier.notify;
-    TestBed.configureTestingModule({
-      providers: [
-        ...provideTestHttp(),
-        fakeCurrentCompany('ADMIN').provider,
-        notifier.provider,
-        SettingsData,
-      ],
-    });
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(AiAppsSettingsSection);
-    el = fixture.nativeElement;
-    await settle();
-    // The other sections' states, which the settings' index reads.
-    for (const req of http.match((r) => r.url !== POLICY)) {
-      req.flush(req.request.url.endsWith('/secrets') ? { items: [] } : null);
-    }
-    http.expectOne(POLICY).flush(saved);
-    await stable();
-  }
-
-  async function stable() {
-    await settle();
-    await fixture.whenStable();
-  }
-
-  const choice = (value: string) =>
-    el.querySelector<HTMLInputElement>(`input[data-choice="${value}"]`)!;
-  const app = (clientId: string) =>
-    el.querySelector<HTMLInputElement>(`input[data-app="${clientId}"]`)!;
-  const save = () => el.querySelector<HTMLButtonElement>('[data-testid=ai-apps-save]');
-  const click = async (target: HTMLElement) => {
-    target.click();
-    await stable();
+  const open = async (saved: AiAppPolicy) => {
+    page = await openSection(AiAppsSettingsSection, 'ai-apps', { [`GET ${POLICY}`]: saved });
+  };
+  const input = (selector: string) => page.el.querySelector<HTMLInputElement>(`input${selector}`);
+  const choice = (value: string) => input(`[data-choice="${value}"]`)!;
+  const app = (clientId: string) => input(`[data-app="${clientId}"]`)!;
+  const save = () => page.find<HTMLButtonElement>('ai-apps-save');
+  const submit = (routes: Parameters<typeof page.answer>[0]) => {
+    submitForm(page.el.querySelector('#ai-apps-form'));
+    return page.answer(routes);
   };
 
-  afterEach(() => http.verify());
+  afterEach(() => closePage(page));
 
   it('shows them to no app until an admin says so, and then only to the chosen ones', async () => {
     await open(policy());
     expect(choice('NONE').checked).toBe(true);
-    expect(el.querySelectorAll('input[data-app]')).toHaveLength(0);
+    expect(page.el.querySelectorAll('input[data-app]')).toHaveLength(0);
     expect(save()).toBeNull();
 
-    await click(choice('CHOSEN'));
-    expect(words(el)).toContain('Apps that see them');
-    expect(words(el)).toContain('claude.ai · 3 members');
-    expect(words(el)).toContain('mcp-inspector · 1 member');
-    expect(words(el)).toContain('Any client that signs in with a token');
+    await page.click(choice('CHOSEN'));
+    expect(page.el.textContent).toContain('Apps that see them');
+    expect(words(app(CLAUDE).closest('label'))).toBe('Claude 3 members · claude.ai');
+    expect(words(app('mcp-inspector').closest('label'))).toContain('1 member · mcp-inspector');
+    expect(words(app(TOKENS).closest('label'))).toContain('Any client that signs in with a token');
     // Nothing chosen yet: nothing to save.
     expect(save()!.disabled).toBe(true);
-    expect(words(el.querySelector('[data-testid=unsaved-names]'))).toBe(
-      'Choose at least one app first.',
-    );
+    expect(words(page.find('unsaved-changes'))).toBe('Choose at least one app first');
 
-    await click(app(CLAUDE));
-    submitForm(el.querySelector('#ai-apps-form'));
-    await settle();
-    const req = http.expectOne({ method: 'PUT', url: POLICY });
+    await page.click(app(CLAUDE));
+    const [req] = await submit({
+      [`PUT ${POLICY}`]: policy({
+        shown: 'CHOSEN',
+        apps: [claude(true), inspector(), tokens()],
+        version: 1,
+      }),
+    });
     expect(req.request.body).toEqual({
       shown: 'CHOSEN',
       restrictedToo: false,
       clientIds: [CLAUDE],
       version: 0,
     });
-    req.flush(policy({ shown: 'CHOSEN', apps: [claude(true), inspector(), tokens()], version: 1 }));
-    await stable();
     expect(save()).toBeNull();
     expect(app(CLAUDE).checked).toBe(true);
-    expect(notify.success).toHaveBeenCalledWith('AI apps saved', 'Confidential: 1 app');
+    expect(page.notify.success).toHaveBeenCalledWith(
+      'AI apps saved',
+      'Claude sees confidential ones',
+    );
   });
 
   it('never carries what is ticked over to the opposite choice', async () => {
     await open(
       policy({ shown: 'CHOSEN', apps: [claude(true), inspector(), tokens()], version: 1 }),
     );
-    await click(choice('ALL_BUT_CHOSEN'));
-    expect(words(el)).toContain('Apps that don’t');
+    await page.click(choice('ALL_BUT_CHOSEN'));
+    expect(page.el.textContent).toContain('Apps that don’t');
     expect(app(CLAUDE).checked).toBe(false);
-    await click(app(TOKENS));
-    await click(el.querySelector<HTMLElement>('#ai-apps-levels-both')!);
-    submitForm(el.querySelector('#ai-apps-form'));
-    await settle();
-    const req = http.expectOne({ method: 'PUT', url: POLICY });
+
+    await page.click(app(TOKENS));
+    await page.click(page.el.querySelector('#ai-apps-restricted'));
+    expect(words(page.find('unsaved-changes'))).toBe(
+      'Not saved yet: who sees them, the apps, restricted ones',
+    );
+    // Another admin was first: the page reads the policy again and says so.
+    const [req] = await submit({
+      [`PUT ${POLICY}`]: new Refuse(409, 'SETTINGS_CHANGED'),
+      [`GET ${POLICY}`]: policy({ version: 2 }),
+    });
     expect(req.request.body).toEqual({
       shown: 'ALL_BUT_CHOSEN',
       restrictedToo: true,
       clientIds: [TOKENS],
       version: 1,
     });
-    req.flush(problem(409, 'SETTINGS_CHANGED', 'changed'), { status: 409, statusText: 'Conflict' });
-    await settle();
-    // Another admin was first: the page reads the policy again and says so.
-    http.expectOne({ method: 'GET', url: POLICY }).flush(policy({ version: 2 }));
-    await stable();
     expect(choice('NONE').checked).toBe(true);
-    expect(words(el.querySelector('[data-testid=ai-apps-error]'))).toContain(
-      'Someone changed this meanwhile',
-    );
+    expect(words(page.find('ai-apps-error'))).toContain('Someone changed this meanwhile');
   });
 
   it('adds an app by its address, and forgets it when the change is discarded', async () => {
+    const address = 'https://chatgpt.com/oauth/client.json';
+    const add = async (text: string) => {
+      typeInto(overlay()!.querySelector('#ai-app-address'), text);
+      await page.answer();
+      submitForm(overlay()!.querySelector('#ai-app-form'));
+      await page.answer();
+    };
     await open(policy({ shown: 'ALL_BUT_CHOSEN', version: 1 }));
-    typeInto(el.querySelector('#ai-app-address'), 'chatgpt.com');
-    await stable();
-    await click(el.querySelector<HTMLElement>('[data-testid=ai-app-add]')!);
-    expect(words(el.querySelector('[data-testid=ai-app-invalid]'))).toContain('An https address');
+    await page.click(page.find('ai-app-new'));
+    await add('chatgpt.com');
+    expect(words(page.find('ai-app-panel'))).toContain('An https address with a path');
 
-    typeInto(el.querySelector('#ai-app-address'), ' https://chatgpt.com/oauth/client.json ');
-    await stable();
-    await click(el.querySelector<HTMLElement>('[data-testid=ai-app-add]')!);
-    const added = app('https://chatgpt.com/oauth/client.json');
-    expect(added.checked).toBe(true);
-    expect(words(added.closest('label'))).toContain('chatgpt.com · nobody connected it');
-    expect(el.querySelector<HTMLInputElement>('#ai-app-address')!.value).toBe('');
+    await add(` ${address} `);
+    expect(page.find('ai-app-panel')).toBeNull();
+    expect(app(address).checked).toBe(true);
+    expect(words(app(address).closest('label'))).toContain('Nobody connected it · chatgpt.com');
 
-    const discard = Array.from(el.querySelectorAll('button')).find((b) => words(b) === 'Discard')!;
-    await click(discard);
-    expect(app('https://chatgpt.com/oauth/client.json')).toBeNull();
+    await page.click(page.find('discard-changes'));
+    expect(app(address)).toBeNull();
     expect(save()).toBeNull();
-  });
-});
-
-describe('aiAppsDetail', () => {
-  it('says who sees them, in a few words', () => {
-    expect(aiAppsDetail(null)).toBe('');
-    expect(aiAppsDetail(policy())).toBe('Confidential: shown to no app');
-    expect(aiAppsDetail(policy({ shown: 'CHOSEN', apps: [claude(true), tokens(true)] }))).toBe(
-      'Confidential: 2 apps',
-    );
-    expect(aiAppsDetail(policy({ shown: 'ALL_BUT_CHOSEN', restrictedToo: true }))).toBe(
-      'Confidential and Restricted: every app',
-    );
   });
 });
 

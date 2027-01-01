@@ -4,22 +4,18 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   output,
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideEyeOff,
-  lucideLock,
-  lucideLockOpen,
-  lucideMessageSquare,
-  lucideUser,
-} from '@ng-icons/lucide';
+import { lucideArrowUpRight, lucideMessagesSquare } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
+import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { Api } from '../../../api/generated/api';
 import { createHold, findHoldConversation, liftHold } from '../../../api/generated/functions';
 import type { LegalHold } from '../../../api/generated/models';
@@ -27,9 +23,12 @@ import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { conversationIdOf } from '../../../shared/governance-labels';
-import { EditionBadge } from '../../../shared/edition-badge';
-import { ReasonDialog } from '../../../shared/reason-dialog';
+import { Field } from '../../../shared/place/field';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { formatDay } from '../../../shared/time';
 import type { PersonChoice } from './person-choice';
@@ -40,11 +39,11 @@ export function holdTarget(hold: LegalHold): string {
   return hold.conversationKey ?? 'A conversation';
 }
 
-/** What a hold keeps, by its kind (open point 22). */
+/** What a hold keeps, by its kind (open point 22), for its line. */
 export function holdCovers(hold: Pick<LegalHold, 'principalId'>): string {
   return hold.principalId
-    ? 'Holds their personal conversations, and what they said, added and decided in triggers’ conversations.'
-    : 'Holds all of it, its transcripts included.';
+    ? 'Their own conversations, and what they said in others'
+    : 'All of it, its transcripts included';
 }
 
 /** "Set by Olga Owner · since Oct 2, 2026", the setter left out when not a member now. */
@@ -54,269 +53,209 @@ export function holdSetPhrase(hold: LegalHold, names: ReadonlyMap<string, string
   return by ? `Set by ${by} · ${since}` : `Set ${since}`;
 }
 
-/** "AB" for "Alice Bauer", the tile of a person's hold. */
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
-    .join('');
-}
-
 /**
- * Legal holds (the package 6 contract, §5.9, open point 22): the Owner holds a person (their personal
- * conversations and what they said, added and decided in triggers' conversations) or a conversation
- * (all of it, its transcripts included) against retention and erasure, with a reason that stays on
- * the hold, and lifts it again. Each hold says who set it and since when. Nobody is told, and the
- * page says so where a hold is set.
+ * Legal holds (the package 6 contract, §5.9, open point 22): the Owner holds a person (their
+ * personal conversations and what they said, added and decided in triggers' conversations) or a
+ * conversation (all of it, its transcripts included) against retention and erasure, with a reason
+ * that stays on the hold, and lifts it again. Each hold says who set it and since when. Nobody is
+ * told, and the page says so. The page's foot opens the panel that sets one (`openSet`).
  */
 @Component({
   selector: 'app-holds-panel',
   imports: [
     ConfirmDialog,
-    NgIcon,
-    RouterLink,
+    ErrorAlert,
+    Field,
     HlmButton,
-    HlmFieldImports,
     HlmInput,
     HlmNativeSelectImports,
-    EditionBadge,
-    ReasonDialog,
+    HlmSpinner,
+    HlmTextarea,
+    NgIcon,
+    Notice,
+    PANEL,
+    ROWS,
+    RouterLink,
     Segmented,
   ],
-  providers: [
-    provideIcons({
-      lucideEyeOff,
-      lucideLock,
-      lucideLockOpen,
-      lucideMessageSquare,
-      lucideUser,
-    }),
-  ],
+  providers: [provideIcons({ lucideArrowUpRight, lucideMessagesSquare })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
   template: `
-    <section class="bg-card rounded-xl border" aria-labelledby="holds-title" data-testid="holds">
-      <div class="flex flex-col gap-3 px-4 pt-4 pb-3.5 sm:flex-row sm:items-start sm:gap-4 sm:px-5">
-        <div class="min-w-0 flex-1">
-          <h2 class="text-base font-bold" id="holds-title">Legal holds</h2>
-          <p class="text-muted-foreground mt-0.5 text-sm text-pretty">
-            What a hold covers is neither removed by retention nor erased until it is lifted. The
-            person is not told.
-          </p>
-        </div>
-        @if (canSet()) {
-          <button
-            hlmBtn
-            variant="outline"
-            size="sm"
-            type="button"
-            class="self-start max-sm:h-11"
-            data-testid="set-hold"
-            (click)="openSet()"
-          >
-            <ng-icon name="lucideLock" aria-hidden="true" />
-            Set a hold
-          </button>
-        } @else {
-          <app-edition-badge class="self-start" feature="LEGAL_HOLDS" />
-        }
-      </div>
+    <div class="flex max-w-2xl flex-col md:gap-4 md:p-5" data-testid="holds">
       @if (!canSet()) {
-        <p
-          class="text-muted-foreground m-0 border-t px-4 py-3 text-[0.8125rem] text-pretty sm:px-5"
-          data-testid="holds-edition"
-        >
-          Setting a hold needs an Enterprise licence. The holds already set stay in force, and can
-          be lifted.
-        </p>
+        <div class="max-md:p-4">
+          <app-notice data-testid="holds-edition">
+            Setting a hold needs Enterprise. Those already set stay in force, and can be lifted.
+          </app-notice>
+        </div>
       }
-
-      @if (rows().length === 0) {
-        <p
-          class="text-muted-foreground m-0 border-t px-4 py-4 text-sm sm:px-5"
-          data-testid="no-holds"
-        >
-          No hold is set. Retention and erasure apply to everything.
-        </p>
-      } @else {
-        <ul class="m-0 flex list-none flex-col p-0" aria-label="Open holds">
-          @for (row of rows(); track row.hold.id) {
-            <li
-              class="flex items-start gap-3 border-t px-4 py-4 sm:px-5"
-              [attr.data-hold]="row.target"
-            >
-              <span
-                class="bg-secondary text-foreground flex size-8 shrink-0 items-center justify-center rounded-[10px] text-xs font-bold"
-                aria-hidden="true"
-              >
-                @if (row.person) {
-                  {{ row.initials }}
-                } @else {
-                  <ng-icon name="lucideMessageSquare" size="16" />
-                }
-              </span>
-              <div class="min-w-0 flex-1 text-sm">
-                <p class="m-0">
+      @if (rows().length > 0) {
+        <app-sheet class="max-md:not-first:border-t">
+          <ul class="divide-y" aria-label="Open holds">
+            @for (row of rows(); track row.hold.id) {
+              <li [attr.data-hold]="row.target">
+                <div
+                  app-setting
+                  wrap
+                  [name]="row.target"
+                  [mono]="!row.person"
+                  [value]="row.covers"
+                  [opens]="false"
+                >
+                  @if (row.person) {
+                    <app-tile settingLead [person]="row.target" />
+                  }
+                  @if (!row.person) {
+                    <app-tile settingLead icon="lucideMessagesSquare" />
+                  }
                   @if (row.hold.conversationId) {
                     <a
-                      class="font-mono font-semibold underline-offset-4 hover:underline"
+                      settingEnd
+                      hlmBtn
+                      variant="ghost"
+                      size="icon"
+                      title="Open the conversation"
+                      [attr.aria-label]="'Open ' + row.target"
                       [routerLink]="['/c', companyId(), 'conversations', row.hold.conversationId]"
-                      >{{ row.target }}</a
                     >
-                  } @else {
-                    <span class="font-semibold">{{ row.target }}</span>
+                      <ng-icon name="lucideArrowUpRight" aria-hidden="true" />
+                    </a>
                   }
-                  <span class="text-muted-foreground">
-                    · {{ row.person ? 'Person' : 'Conversation' }}</span
+                  <button
+                    settingEnd
+                    hlmBtn
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    class="max-md:h-10"
+                    [attr.aria-label]="'Lift the hold on ' + row.target"
+                    (click)="lifting.ask(row.hold)"
                   >
-                </p>
-                <p class="m-0 mt-0.5 text-pretty break-words">“{{ row.hold.reason }}”</p>
+                    Lift
+                  </button>
+                </div>
                 <p
-                  class="text-muted-foreground m-0 mt-1 text-xs text-pretty"
-                  data-testid="hold-set"
+                  class="text-muted-foreground ps-16 pe-4 pb-3 text-[0.8125rem] leading-[1.1875rem] text-pretty break-words @2xl:ps-[4.625rem]"
                 >
-                  {{ row.set }} · {{ row.covers }}
+                  “{{ row.hold.reason }}”
+                  <span class="block" data-testid="hold-set">{{ row.set }}</span>
                 </p>
-              </div>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                type="button"
-                class="shrink-0 max-sm:h-11"
-                [attr.aria-label]="'Lift the hold on ' + row.target"
-                (click)="lifting.ask(row.hold)"
-              >
-                <ng-icon name="lucideLockOpen" aria-hidden="true" />
-                Lift
-              </button>
-            </li>
-          }
-        </ul>
+              </li>
+            }
+          </ul>
+        </app-sheet>
+      } @else {
+        <p class="text-sm max-md:p-4" data-testid="no-holds">
+          None is set: retention and erasure apply to everything.
+        </p>
       }
-
-      <div class="grid gap-3 border-t px-4 py-4 sm:grid-cols-2 sm:px-5">
-        <p
-          class="text-muted-foreground m-0 flex items-start gap-2.5 text-[0.8125rem] leading-normal text-pretty"
-        >
-          <ng-icon name="lucideUser" size="16" class="mt-0.5 shrink-0" aria-hidden="true" />
-          <span
-            ><span class="text-foreground font-semibold">A person’s hold</span> keeps their personal
-            conversations, and what they said, added and decided in triggers’ conversations.</span
-          >
-        </p>
-        <p
-          class="text-muted-foreground m-0 flex items-start gap-2.5 text-[0.8125rem] leading-normal text-pretty"
-        >
-          <ng-icon
-            name="lucideMessageSquare"
-            size="16"
-            class="mt-0.5 shrink-0"
-            aria-hidden="true"
-          />
-          <span
-            ><span class="text-foreground font-semibold">A conversation’s hold</span> keeps all of
-            it, its transcripts included, whoever spoke in it.</span
-          >
-        </p>
-      </div>
-      <div
-        class="bg-muted/50 flex items-start gap-2.5 rounded-b-xl border-t px-4 py-3 sm:px-5"
+      <p
+        class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty max-md:border-t max-md:px-4 max-md:py-3"
         data-testid="holds-untold"
       >
-        <ng-icon
-          name="lucideEyeOff"
-          size="16"
-          class="text-muted-foreground mt-0.5 shrink-0"
-          aria-hidden="true"
-        />
-        <p class="text-muted-foreground m-0 text-[0.8125rem] leading-normal text-pretty">
-          Nobody is told about a hold: their conversations go on as before. A hold brings back
-          nothing already removed. An empty period, “Keep”, holds a kind for the whole company.
-        </p>
-      </div>
-    </section>
+        Retention skips what a hold covers, and nobody can erase it. The person is not told. It
+        brings back nothing already removed.
+      </p>
+    </div>
 
-    <app-reason-dialog
-      testId="hold-dialog"
+    <app-panel
       heading="Set a legal hold"
-      description="Retention skips what it covers and erasure is refused, until the hold is lifted. A hold brings back nothing already removed."
-      confirmLabel="Set the hold"
-      note="Kept on the hold, never in the audit log."
-      [destructive]="false"
+      testId="hold-panel"
       [open]="setOpen()"
-      [busy]="setBusy()"
-      [error]="setError()"
-      (confirm)="set($event)"
       (closed)="setOpen.set(false)"
     >
-      <div class="flex flex-col gap-1.5">
-        <span class="text-sm font-semibold" id="hold-kind-label">What to hold</span>
-        <app-segmented
-          inputId="hold-kind"
-          labelledBy="hold-kind-label"
-          [options]="kinds"
-          [value]="kind()"
-          (valueChange)="kind.set($event === 'conversation' ? 'conversation' : 'person')"
-        />
-      </div>
-      @if (kind() === 'conversation') {
-        <div hlmField>
-          <label hlmFieldLabel for="hold-conversation">The conversation’s key</label>
-          <input
-            hlmInput
-            id="hold-conversation"
-            class="font-mono"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="SHOP-123-1"
-            aria-describedby="hold-conversation-help"
-            [value]="conversationText()"
-            (input)="conversationText.set($any($event.target).value)"
+      <form id="hold-form" class="flex flex-col gap-4" novalidate (submit)="set($event)">
+        <app-error-alert testId="hold-error" [message]="setError()" />
+        <app-field group for="hold-kind" label="What to hold">
+          <app-segmented
+            inputId="hold-kind"
+            labelledBy="hold-kind-label"
+            [options]="kinds"
+            [(value)]="kind"
           />
-          <p hlmFieldDescription id="hold-conversation-help">
-            As its page shows it; its link works too.
-          </p>
-        </div>
-      } @else {
-        <div hlmField>
-          <label hlmFieldLabel for="hold-person">Person</label>
-          <hlm-native-select
-            class="w-full"
-            selectId="hold-person"
-            [value]="person()"
-            (valueChange)="person.set($event ?? '')"
+        </app-field>
+        @if (kind() === 'conversation') {
+          <app-field
+            for="hold-conversation"
+            label="Its key"
+            hint="As its page shows it, or its link. All of it is held, its transcripts included."
           >
-            @for (p of people(); track p.value) {
-              <option [value]="p.value">{{ p.label }}</option>
-            }
-          </hlm-native-select>
-        </div>
-      }
-      <p
-        class="bg-muted text-muted-foreground m-0 rounded-lg px-3 py-2.5 text-[0.8125rem] leading-normal"
-      >
-        {{ setCovers() }}
-      </p>
-      <p
-        class="m-0 flex items-start gap-2 text-[0.8125rem] leading-normal"
-        data-testid="hold-untold"
-      >
-        <ng-icon
-          name="lucideEyeOff"
-          size="16"
-          class="text-muted-foreground mt-0.5 shrink-0"
-          aria-hidden="true"
-        />
-        <span>{{ setUntold() }}</span>
-      </p>
-    </app-reason-dialog>
+            <input
+              hlmInput
+              id="hold-conversation"
+              class="font-mono"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="SHOP-123-1"
+              [value]="conversationText()"
+              (input)="conversationText.set($any($event.target).value)"
+            />
+          </app-field>
+        } @else {
+          <app-field
+            for="hold-person"
+            label="Person"
+            hint="Their own conversations, and what they said, added and decided in others."
+          >
+            <hlm-native-select
+              selectId="hold-person"
+              [value]="person()"
+              (valueChange)="person.set($event ?? '')"
+            >
+              @for (p of people(); track p.value) {
+                <option [value]="p.value">{{ p.label }}</option>
+              }
+            </hlm-native-select>
+          </app-field>
+        }
+        <app-field
+          for="hold-reason"
+          label="Reason"
+          hint="Kept on the hold, not in the audit log. Nobody is told."
+        >
+          <textarea
+            hlmTextarea
+            id="hold-reason"
+            rows="2"
+            maxlength="500"
+            [value]="reason()"
+            (input)="reason.set($any($event.target).value)"
+          ></textarea>
+        </app-field>
+      </form>
+      <div panelFoot class="contents">
+        <button
+          hlmBtn
+          variant="ghost"
+          type="button"
+          class="max-md:hidden"
+          [disabled]="setBusy()"
+          (click)="setOpen.set(false)"
+        >
+          Cancel
+        </button>
+        <button
+          hlmBtn
+          type="submit"
+          form="hold-form"
+          class="max-md:flex-1"
+          data-testid="confirm-hold"
+          [disabled]="setBusy() || !reason().trim()"
+        >
+          @if (setBusy()) {
+            <hlm-spinner aria-hidden="true" />
+          }
+          Set the hold
+        </button>
+      </div>
+    </app-panel>
 
     <app-confirm-dialog
       [open]="lifting.open()"
       heading="Lift the hold on {{ lifting.subject() ? target(lifting.subject()!) : '' }}?"
       confirmLabel="Lift the hold"
+      [destructive]="false"
       [busy]="lifting.busy()"
       [error]="lifting.error()"
       testId="lift-hold-dialog"
@@ -324,7 +263,7 @@ function initialsOf(name: string): string {
       (confirm)="lift()"
       (closed)="lifting.close()"
     >
-      What it held is removed by retention and may be erased again, as anything else. Nobody is
+      Retention removes what it held when its time comes, and it may be erased again. Nobody is
       told.
     </app-confirm-dialog>
   `,
@@ -338,16 +277,16 @@ export class HoldsPanel {
   readonly people = input.required<readonly PersonChoice[]>();
   /** Members' names by their user id: who set each hold. */
   readonly names = input<ReadonlyMap<string, string>>(new Map());
-  /** A hold was set or lifted: the page reads the holds again. */
   /** Whether a new hold may be set: Enterprise (ADR-0077); open holds are lifted in any edition. */
   readonly canSet = input(true);
+  /** A hold was set or lifted: the page reads the holds again. */
   readonly changed = output<void>();
 
   protected readonly companyId = this.current.id;
   protected readonly target = holdTarget;
   protected readonly kinds: readonly SegmentedOption[] = [
     { value: 'person', label: 'A person' },
-    { value: 'conversation', label: 'A conversation' },
+    { value: 'conversation', label: 'One conversation' },
   ];
 
   protected readonly rows = computed(() =>
@@ -357,7 +296,6 @@ export class HoldsPanel {
         hold,
         target,
         person: !!hold.principalId,
-        initials: initialsOf(target),
         set: holdSetPhrase(hold, this.names()),
         covers: holdCovers(hold),
       };
@@ -367,36 +305,26 @@ export class HoldsPanel {
   protected readonly setOpen = signal(false);
   protected readonly setBusy = signal(false);
   protected readonly setError = signal<string | null>(null);
-  protected readonly kind = signal<'conversation' | 'person'>('person');
+  protected readonly kind = signal('person');
   protected readonly conversationText = signal('');
   protected readonly person = signal('');
+  /** Empty again each time the panel opens. */
+  protected readonly reason = linkedSignal({ source: this.setOpen, computation: () => '' });
   private readonly conversationId = computed(() => conversationIdOf(this.conversationText()));
-  private readonly personName = computed(
-    () => this.people().find((p) => p.value === this.person())?.name ?? 'The person',
-  );
-  protected readonly setCovers = computed(() =>
-    this.kind() === 'person'
-      ? `Covers ${this.personName()}’s personal conversations, and what they said, added and decided in triggers’ conversations.`
-      : 'Covers all of the conversation, its transcripts included.',
-  );
-  protected readonly setUntold = computed(() =>
-    this.kind() === 'person'
-      ? `${this.personName()} is not told. Their conversations go on as before.`
-      : 'Nobody in the conversation is told. It goes on as before.',
-  );
 
-  /** Opens the dialog; a person given (the erasure's choice, a checklist's) is preselected. */
-  openSet(person?: string): void {
+  openSet(): void {
     this.setError.set(null);
     this.conversationText.set('');
     this.kind.set('person');
-    this.person.set(person ?? this.people()[0]?.value ?? '');
+    this.person.set(this.people()[0]?.value ?? '');
     this.setOpen.set(true);
   }
 
-  protected async set(reason: string): Promise<void> {
+  protected async set(event: Event): Promise<void> {
+    event.preventDefault();
     const companyId = this.current.id();
-    if (!companyId || this.setBusy()) return;
+    const reason = this.reason().trim();
+    if (!companyId || !reason || this.setBusy()) return;
     this.setError.set(null);
     let body: { reason: string; conversationId?: string; principalId?: string };
     this.setBusy.set(true);

@@ -158,7 +158,7 @@ export const PLACES: readonly Place[] = [
     icon: 'lucideSettings',
     note: 'The company, its agents and its data',
     group: 'company',
-    pages: [setup('settings', 'Settings'), setup('retention', 'Retention')],
+    pages: [setup('settings', 'Settings')],
   },
   {
     id: 'you',

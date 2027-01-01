@@ -7,10 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSwitchImports } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
 import { putAssistant } from '../../../api/generated/functions';
 import type { AssistantSettings } from '../../../api/generated/models';
@@ -20,21 +17,15 @@ import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { SettingRow } from './setting-row';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { Field } from '../../../shared/place/field';
+import { NumberRow } from '../../../shared/place/number-row';
+import { Setting, Sheet } from '../../../shared/place/rows';
+import { SaveFoot } from '../../../shared/place/save-foot';
+import { SwitchRow } from '../../../shared/place/switch-row';
+import { THING } from '../../../shared/place/thing-page';
 import { SettingsData } from './settings-data';
-import { UnsavedChangesBar } from './unsaved-changes-bar';
-
-/** The settings' own words for the assistant's state, as the index and the section say it. */
-export function assistantDetail(settings: AssistantSettings | null | undefined): string {
-  if (!settings) return '';
-  if (!settings.enabled) return 'Off';
-  if (settings.dailyCapUsd === 0) return 'Cap of 0: offered to nobody';
-  return `On · ${formatUsd(settings.dailyCapUsd)} a day per member`;
-}
-
-export function formatUsd(value: number): string {
-  return `${value.toFixed(2)} USD`;
-}
+import { assistantStanding, dollars } from './settings-view';
 
 /** A cap as typed: a number of 0 to 1000 with at most two decimals, else null. */
 export function parseCap(text: string): number | null {
@@ -44,153 +35,147 @@ export function parseCap(text: string): number | null {
   return value >= 0 && value <= 1000 ? value : null;
 }
 
+/** The saved cap as its field shows it: "5", "2.50". */
+function capOf(saved: AssistantSettings | undefined): string {
+  return dollars(saved?.dailyCapUsd ?? 2).slice(1);
+}
+
 /**
- * The settings' Setup assistant section (ADR-0127): whether the company offers the built-in Setup
- * assistant to its members, the model every member's turns with it use (among those the company
- * key allows; none: each member's own settings choose), and what each member may spend on it a day
- * (UTC). Each member pays for their own turns with it. A change waits in the unsaved-changes bar.
+ * Settings › Setup assistant (ADR-0127): whether the company offers the built-in Setup assistant to
+ * its members, what each may spend on it a day (UTC), and the model its turns use, among those the
+ * company key allows; without one each member's own settings choose. Each member pays for their own
+ * turns. The switch saves at once; the cap and the model wait in the foot.
  */
 @Component({
   selector: 'app-assistant-settings',
   imports: [
-    RouterLink,
-    HlmInput,
-    HlmNativeSelectImports,
-    HlmSkeleton,
-    HlmSwitchImports,
     ErrorAlert,
     ErrorState,
-    SettingRow,
-    UnsavedChangesBar,
+    Field,
+    HlmNativeSelectImports,
+    ListSkeleton,
+    NumberRow,
+    RouterLink,
+    SaveFoot,
+    Setting,
+    Sheet,
+    SwitchRow,
+    THING,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-5" data-testid="assistant-settings">
-      <p class="text-muted-foreground max-w-3xl px-1 text-sm text-pretty">
-        Every member can ask the Setup assistant to help them set Tinfirm up: make an agent, write a
-        trigger, connect an account. It sees only what the member sees, and it changes nothing
-        itself: it drafts each change, and the member applies it as themselves.
-      </p>
-      @if (loading()) {
-        <hlm-skeleton class="h-56 w-full rounded-xl" aria-busy="true" />
-      } @else if (data.assistant.error()) {
-        <app-error-state
-          [error]="data.assistant.error()"
-          heading="Couldn’t load the Setup assistant’s settings"
-          (retry)="data.assistant.reload()"
-        />
-      } @else {
-        <section class="bg-card rounded-xl border" aria-labelledby="assistant-title">
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <h2 id="assistant-title" class="text-base font-bold">Setup assistant</h2>
-            <p class="text-muted-foreground mt-0.5 text-sm">
-              Each member pays for their own turns with it, from their own budget or subscription,
-              as with any agent.
-              @if (agentId(); as id) {
-                <a
-                  class="text-primary font-semibold underline underline-offset-4"
-                  data-testid="assistant-agent"
-                  [routerLink]="['/c', companyId(), 'agents', id]"
-                  >Its agent page</a
-                >
-                shows what it is told.
-              }
-            </p>
-          </div>
+    <app-thing-page
+      heading="Setup assistant"
+      backLabel="settings"
+      leaves="none"
+      [back]="data.home()"
+      [beside]="data.at.beside()"
+    >
+      <span thingState class="truncate">Drafts agents and triggers for members</span>
+      <div class="flex max-w-2xl flex-col md:gap-4 md:p-5">
+        @if (loading()) {
+          <app-list-skeleton [rows]="3" />
+        } @else if (data.assistant.error()) {
+          <app-error-state
+            class="block max-md:p-4"
+            heading="Couldn’t load the Setup assistant’s settings"
+            [error]="data.assistant.error()"
+            (retry)="data.assistant.reload()"
+          />
+        } @else {
+          @if (error(); as message) {
+            <div class="max-md:p-4">
+              <app-error-alert testId="assistant-error" [message]="message" />
+            </div>
+          }
           <form id="assistant-settings-form" novalidate (submit)="save($event)">
-            <app-setting-row rowId="assistant-enabled" kind="switch" label="Offer it to members">
-              <span help
-                >Off: nobody can talk to it, and it is hidden. Its conversations stay
-                readable.</span
-              >
-              <span
-                class="text-muted-foreground text-[0.8125rem] font-semibold"
-                aria-hidden="true"
-                data-testid="assistant-enabled-state"
-                >{{ enabled() ? 'On' : 'Off' }}</span
-              >
-              <hlm-switch
-                inputId="assistant-enabled"
-                aria-label="Offer the Setup assistant to members"
-                aria-describedby="assistant-enabled-help"
-                [checked]="enabled()"
-                [disabled]="saving()"
-                (checkedChange)="toggle($event)"
-              />
-            </app-setting-row>
-            <app-setting-row rowId="assistant-cap" label="Daily cap per member" for="assistant-cap">
-              <span help
-                >What each member’s conversations with it may cost a day, counted from midnight UTC.
-                A turn under way is never cut. 0 offers it to nobody.</span
-              >
-              <div class="flex items-center gap-2">
-                <input
-                  hlmInput
-                  id="assistant-cap"
-                  inputmode="decimal"
-                  class="w-28 text-right font-mono tabular-nums"
-                  data-testid="assistant-cap"
-                  [value]="capText()"
+            <app-sheet>
+              <div class="divide-y">
+                <app-switch-row
+                  inputId="assistant-enabled"
+                  name="Offer it to members"
+                  label="Offer the Setup assistant to members"
+                  note="It sees what the member sees, and only drafts. Its conversations stay readable when it is off"
+                  [on]="enabled()"
                   [disabled]="saving()"
-                  [attr.aria-invalid]="capInvalid()"
-                  aria-describedby="assistant-cap-help"
-                  (input)="capText.set($any($event.target).value)"
+                  (turned)="toggle($event)"
                 />
-                <span class="text-muted-foreground text-sm">USD</span>
-              </div>
-              @if (capInvalid()) {
-                <p class="text-destructive text-xs" data-testid="assistant-cap-invalid">
-                  A number from 0 to 1000, with at most two decimals.
-                </p>
-              }
-            </app-setting-row>
-            <app-setting-row rowId="assistant-model" label="Model" for="assistant-model">
-              <span help
-                >Among the models the company key allows. None: each member’s own settings of the
-                assistant choose, as for any agent, so a member who pays with their budget picks one
-                before their first message.</span
-              >
-              <hlm-native-select
-                class="w-full sm:max-w-sm"
-                selectId="assistant-model"
-                [value]="model()"
-                [disabled]="saving()"
-                (valueChange)="model.set($event ?? '')"
-              >
-                <option hlmNativeSelectOption value="" [selected]="model() === ''">
-                  None: each member’s choice
-                </option>
-                @for (m of models.choices(); track m.value) {
-                  <option hlmNativeSelectOption [value]="m.value" [selected]="m.value === model()">
-                    {{ m.label }}
-                  </option>
+                <app-number-row
+                  decimal
+                  inputId="assistant-cap"
+                  name="At most, each member a day"
+                  note="From their own budget, from midnight UTC. 0 offers it to nobody"
+                  before="$"
+                  [was]="capWas()"
+                  [error]="
+                    capInvalid() ? 'A number from 0 to 1000, with at most two decimals.' : null
+                  "
+                  [(value)]="capText"
+                />
+                <app-field
+                  class="px-4 py-3 @2xl:px-4.5"
+                  for="assistant-model"
+                  label="Model"
+                  [hint]="
+                    models.note() ??
+                    'Among those the company key allows. “Each member’s choice” leaves it to their own settings, as for any agent.'
+                  "
+                >
+                  <hlm-native-select
+                    selectId="assistant-model"
+                    [value]="model()"
+                    [disabled]="saving()"
+                    (valueChange)="model.set($event ?? '')"
+                  >
+                    <option hlmNativeSelectOption value="" [selected]="model() === ''">
+                      Each member’s choice
+                    </option>
+                    @for (m of models.choices(); track m.value) {
+                      <option
+                        hlmNativeSelectOption
+                        [value]="m.value"
+                        [selected]="m.value === model()"
+                      >
+                        {{ m.label }}
+                      </option>
+                    }
+                  </hlm-native-select>
+                </app-field>
+                @if (agentId(); as id) {
+                  <a
+                    app-setting
+                    name="What it is told"
+                    value="Its page among the agents"
+                    data-testid="assistant-agent"
+                    [routerLink]="['/c', companyId(), 'agents', id]"
+                  ></a>
                 }
-              </hlm-native-select>
-              @if (models.note(); as note) {
-                <p class="text-muted-foreground text-xs" data-testid="assistant-served-note">
-                  {{ note }}
-                </p>
-              }
-            </app-setting-row>
+              </div>
+            </app-sheet>
           </form>
           @if (state() === 'NO_AGENT') {
-            <p class="text-muted-foreground border-t px-4 py-3 text-xs sm:px-5" role="status">
+            <p
+              class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] max-md:border-t max-md:px-4 max-md:py-3"
+              role="status"
+            >
               Tinfirm is still making the assistant for this company. It is ready within minutes.
             </p>
           }
-        </section>
-        <app-error-alert [message]="error()" testId="assistant-error" />
-        @if (dirty()) {
-          <app-unsaved-changes-bar
-            form="assistant-settings-form"
-            saveTestId="assistant-save"
-            [changes]="changes()"
-            [saving]="saving()"
-            (discard)="discard()"
-          />
         }
+      </div>
+      @if (dirty()) {
+        <app-save-foot
+          thingFoot
+          form="assistant-settings-form"
+          saveTestId="assistant-save"
+          [changes]="changes()"
+          [saving]="saving()"
+          [blocked]="capInvalid() ? 'Correct the marked amount first' : null"
+          (discard)="discard()"
+        />
       }
-    </div>
+    </app-thing-page>
   `,
 })
 export class AssistantSettingsSection {
@@ -213,21 +198,26 @@ export class AssistantSettingsSection {
   protected readonly models = companyKeyModels(
     () => this.current.id(),
     () => this.model(),
-    'Set up the model gateway under Model access to choose a model.',
+    'Set up the model gateway under Models to choose a model.',
   );
-  protected readonly capText = linkedSignal(() => (this.saved()?.dailyCapUsd ?? 2).toFixed(2));
+  protected readonly capText = linkedSignal(() => capOf(this.saved()));
   protected readonly agentId = computed(() => this.saved()?.agentId ?? null);
   protected readonly state = computed(() => this.saved()?.state ?? null);
 
   private readonly cap = computed(() => parseCap(this.capText()));
   protected readonly capInvalid = computed(() => this.cap() === null);
+  /** The saved cap, while another one is typed. */
+  protected readonly capWas = computed(() => {
+    const saved = this.saved();
+    return saved && this.cap() !== saved.dailyCapUsd ? `$${capOf(saved)}` : null;
+  });
 
   protected readonly changes = computed(() => {
     const saved = this.saved();
     if (!saved) return [];
     const changed: string[] = [];
-    if (this.cap() !== saved.dailyCapUsd) changed.push('Daily cap');
-    if (this.model() !== (saved.model ?? '')) changed.push('Model');
+    if (this.cap() !== saved.dailyCapUsd) changed.push('the daily cap');
+    if (this.model() !== (saved.model ?? '')) changed.push('the model');
     return changed;
   });
   protected readonly dirty = computed(() => this.changes().length > 0);
@@ -250,7 +240,7 @@ export class AssistantSettingsSection {
       this.keepDrafts(() => this.data.assistant.set(next));
       this.notify.success(
         value ? 'Setup assistant on' : 'Setup assistant off',
-        assistantDetail(next),
+        assistantStanding(next).text,
       );
     } catch (error) {
       this.enabled.set(saved.enabled);
@@ -274,7 +264,7 @@ export class AssistantSettingsSection {
   protected discard(): void {
     const saved = this.saved();
     this.model.set(saved?.model ?? '');
-    this.capText.set((saved?.dailyCapUsd ?? 2).toFixed(2));
+    this.capText.set(capOf(saved));
     this.error.set(null);
   }
 
@@ -295,7 +285,7 @@ export class AssistantSettingsSection {
         },
       });
       this.data.assistant.set(saved);
-      this.notify.success('Saved', assistantDetail(saved));
+      this.notify.success('Saved', assistantStanding(saved).text);
     } catch (error) {
       this.error.set(validationMessage(error, { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED }));
     } finally {

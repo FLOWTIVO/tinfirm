@@ -28,52 +28,39 @@ interface PeriodRule {
   readonly what: string;
   readonly min: number;
   readonly max: number;
-  /** Empty keeps it for good. */
-  readonly keepable: boolean;
-  readonly from: string;
 }
 
+/** Every period may be empty, which keeps it for good (ADR-0077: Community keeps everything). */
 export const PERIOD_RULES: Record<PeriodField, PeriodRule> = {
-  runEventsDays: {
-    label: 'Transcripts',
-    what: 'What the agent did in each turn: its steps, tool calls and their results.',
-    min: 7,
-    max: 3650,
-    keepable: true,
-    from: 'after the turn ended',
-  },
-  chatContentDays: {
-    label: 'Chats’ and webhooks’ words',
-    what: 'Messages and answers of conversations in a chat, or from a webhook or a feed.',
-    min: 1,
-    max: 3650,
-    // Kept for good only while conversations' content is (ADR-0077: Community keeps everything).
-    keepable: true,
-    from: 'after the conversation ended',
-  },
   contentDays: {
-    label: 'Conversations’ content',
-    what: 'Messages, titles, questions and answers, results and outputs’ titles.',
+    label: 'Conversations',
+    what: 'Titles, messages, answers and results',
     min: 30,
     max: 3650,
-    keepable: true,
-    from: 'after the conversation ended',
   },
   filesDays: {
     label: 'Files',
-    what: 'Files people added and documents the agents made.',
+    what: 'Uploads, and what agents made',
     min: 7,
     max: 3650,
-    keepable: true,
-    from: 'after the conversation ended',
+  },
+  chatContentDays: {
+    label: 'Chats and webhooks',
+    what: 'The words of conversations from a chat, a webhook or a feed',
+    min: 1,
+    max: 3650,
+  },
+  runEventsDays: {
+    label: 'Transcripts',
+    what: 'Each step of a turn, its tool calls and their results',
+    min: 7,
+    max: 3650,
   },
   memoryDays: {
-    label: 'Agents’ memory notes',
-    what: 'Notes an agent keeps for a person or a trigger. Being shown to an agent counts as a use; tidying them up does not.',
+    label: 'Agents’ memory',
+    what: 'Notes that no agent was shown since',
     min: 30,
     max: 3650,
-    keepable: true,
-    from: 'after their last use',
   },
 };
 
@@ -115,15 +102,10 @@ export function periodErrors(form: PeriodsForm): Partial<Record<PeriodField, str
   for (const field of PERIOD_FIELDS) {
     const rule = PERIOD_RULES[field];
     const text = form[field].trim();
-    if (!text) {
-      if (!rule.keepable) errors[field] = `Enter a number of days from ${rule.min} to ${rule.max}.`;
-      continue;
-    }
+    if (!text) continue;
     const n = /^\d{1,4}$/.test(text) ? Number(text) : NaN;
     if (!(n >= rule.min && n <= rule.max)) {
-      errors[field] = rule.keepable
-        ? `Enter ${rule.min} to ${rule.max} days, or leave it empty to keep it for good.`
-        : `Enter a number of days from ${rule.min} to ${rule.max}.`;
+      errors[field] = `${rule.min} to ${rule.max} days, or empty to keep it for good.`;
     }
   }
   const chat = form.chatContentDays.trim() ? Number(form.chatContentDays.trim()) : null;
@@ -134,7 +116,7 @@ export function periodErrors(form: PeriodsForm): Partial<Record<PeriodField, str
     content !== null &&
     (chat === null || chat > content)
   ) {
-    errors.chatContentDays = 'Chats’ words cannot be kept longer than conversations’ content.';
+    errors.chatContentDays = 'Not longer than conversations.';
   }
   return errors;
 }
@@ -151,12 +133,6 @@ export function periodsRequest(form: PeriodsForm): RetentionPeriods {
   };
 }
 
-/** The saved periods in the rail's order, "365 · 365 · 30 · 90", "keep" for one kept for good. */
-export function periodsSummary(settings: RetentionPeriods): string {
-  const form = periodsForm(settings);
-  return PERIOD_FIELDS.map((field) => form[field] || 'keep').join(' · ');
-}
-
 /** The periods whose value differs from the saved one, in the form's order. */
 export function changedPeriods(form: PeriodsForm, saved: PeriodsForm): PeriodField[] {
   return PERIOD_FIELDS.filter((field) => form[field].trim() !== saved[field]);
@@ -171,14 +147,32 @@ export function shortenedPeriods(form: PeriodsForm, saved: PeriodsForm): PeriodF
   return PERIOD_FIELDS.filter((field) => days(form[field]) < days(saved[field]));
 }
 
-/** "Conversations’ content: 180 days, was 365", "Files: 30 days, was kept for good". */
-export function shorteningPhrase(
-  field: PeriodField,
+/** "365 days", or "for good" for an empty period. */
+export function daysWords(days: string): string {
+  const text = days.trim();
+  if (!text) return 'for good';
+  return text === '1' ? '1 day' : `${text} days`;
+}
+
+/** "Conversations: 180 days, was 365", "Files: for good, was 30 days". */
+export function changePhrase(field: PeriodField, form: PeriodsForm, saved: PeriodsForm): string {
+  const was = form[field].trim() && saved[field] ? saved[field] : daysWords(saved[field]);
+  return `${PERIOD_RULES[field].label}: ${daysWords(form[field])}, was ${was}`;
+}
+
+/** What is asked before shorter periods are saved: of one by its name, of several together. */
+export function shorterQuestion(
+  fields: readonly PeriodField[],
   form: PeriodsForm,
-  saved: PeriodsForm,
-): string {
-  const was = saved[field] || 'kept for good';
-  return `${PERIOD_RULES[field].label}: ${form[field].trim()} days, was ${was}`;
+): { heading: string; confirm: string } {
+  const [field] = fields;
+  if (fields.length !== 1 || !field) {
+    return { heading: 'Keep less from now on?', confirm: 'Save the periods' };
+  }
+  const { label } = PERIOD_RULES[field];
+  const name = `${label.charAt(0).toLowerCase()}${label.slice(1)}`;
+  const days = daysWords(form[field]);
+  return { heading: `Keep ${name} only ${days}?`, confirm: `Keep ${days}` };
 }
 
 /**
@@ -190,9 +184,14 @@ export function duePhrase(settings: Pick<RetentionSettings, 'nextSweep'>): strin
   return words ? `The next daily sweep removes ${words}.` : 'The next daily sweep removes nothing.';
 }
 
-/** Whether the next sweep under the saved periods removes anything. */
-export function sweepsSome(settings: Pick<RetentionSettings, 'nextSweep'>): boolean {
-  return sweepWords(settings.nextSweep) !== null;
+/**
+ * The most of what a sweep removes, for one line: "the content of 31 conversations", or its first
+ * kind where no conversation goes; "nothing".
+ */
+export function sweepHeadline(c: RetentionSweepCounts): string {
+  return c.conversations
+    ? `the content of ${countOf(c.conversations, 'conversation')}`
+    : (sweepParts(c)[0] ?? 'nothing');
 }
 
 /** The same periods, as a request: the preview asks again only when they differ. */
@@ -210,10 +209,18 @@ export function samePeriods(a: RetentionPeriods | null, b: RetentionPeriods | nu
 
 /**
  * What a sweep deletes, in words: "1,204 messages, 12 files and the content of 31 conversations";
- * null when nothing. Outputs' titles and turns' summaries go with a conversation's content, and
- * are named only when nothing else is.
+ * null when nothing.
  */
 export function sweepWords(c: RetentionSweepCounts): string | null {
+  const parts = sweepParts(c);
+  return parts.length ? joinWords(parts) : null;
+}
+
+/**
+ * Each kind of what a sweep deletes, counted. Outputs' titles and turns' summaries go with a
+ * conversation's content, and are named only when nothing else is.
+ */
+function sweepParts(c: RetentionSweepCounts): string[] {
   const parts = [
     c.messages && countOf(c.messages, 'message'),
     c.decisions && countOf(c.decisions, 'question or approval', 'questions and approvals'),
@@ -222,23 +229,23 @@ export function sweepWords(c: RetentionSweepCounts): string | null {
     c.runEvents && `the transcripts of ${countOf(c.runEvents, 'turn')}`,
     c.memoryNotes && countOf(c.memoryNotes, 'memory note'),
   ].filter((p): p is string => !!p);
-  if (!parts.length) {
-    if (c.outputs) parts.push(countOf(c.outputs, 'output’s title', 'outputs’ titles'));
-    if (c.runs) parts.push(countOf(c.runs, 'turn’s summary', 'turns’ summaries'));
-  }
-  return parts.length ? joinWords(parts) : null;
+  if (parts.length) return parts;
+  return [
+    c.outputs && countOf(c.outputs, 'output’s title', 'outputs’ titles'),
+    c.runs && countOf(c.runs, 'turn’s summary', 'turns’ summaries'),
+  ].filter((p): p is string => !!p);
 }
 
-/** The preview of changed periods, in the sentences of the line under them and of the dialog. */
+/** The preview of changed periods, in the sentences of the line under them and of the question. */
 export interface Forecast {
+  /** The most of what the next sweep deletes under the periods as typed, for one line. */
+  readonly headline: string;
   /** What the next sweep deletes under the periods as typed. */
   readonly proposed: string;
   /** The same under the saved periods. */
   readonly current: string;
   /** What the open legal holds keep from it; null when they keep nothing. */
   readonly held: string | null;
-  /** Whether the periods as typed delete anything. */
-  readonly some: boolean;
 }
 
 export function forecastOf(preview: RetentionPreview): Forecast {
@@ -246,11 +253,11 @@ export function forecastOf(preview: RetentionPreview): Forecast {
   const current = sweepWords(preview.current);
   const held = sweepWords(preview.held);
   return {
+    headline: sweepHeadline(preview.proposed),
     proposed: proposed
       ? `With these periods, the next sweep deletes ${proposed}.`
       : 'With these periods, the next sweep deletes nothing.',
     current: current ? `With the saved ones, ${current}.` : 'With the saved ones, nothing.',
     held: held ? `Legal holds keep ${held} from it.` : null,
-    some: !!proposed,
   };
 }
