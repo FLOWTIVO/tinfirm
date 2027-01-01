@@ -162,8 +162,8 @@ describe('Login', () => {
     await settle();
     await fixture.whenStable();
 
-    expect(el.querySelector('[data-slot=alert]')?.textContent).toContain(
-      'Wrong email or password.',
+    expect(el.querySelector('[data-testid=login-error]')?.textContent).toContain(
+      'The email or the password is wrong.',
     );
     expect(TestBed.inject(Session).user()).toBeNull();
   });
@@ -270,9 +270,9 @@ describe('Login', () => {
       },
     );
 
-    const hrefs = Array.from(el.querySelectorAll<HTMLAnchorElement>('a[href^="/oauth2/"], a[href^="/saml2/"]')).map((a) =>
-      a.getAttribute('href'),
-    );
+    const hrefs = Array.from(
+      el.querySelectorAll<HTMLAnchorElement>('a[href^="/oauth2/"], a[href^="/saml2/"]'),
+    ).map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([
       '/oauth2/authorization/keycloak?returnTo=%2Fme%3Ftab%3Dtokens',
       '/saml2/authenticate/corp?returnTo=%2Fme%3Ftab%3Dtokens',

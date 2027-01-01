@@ -10,10 +10,8 @@ import {
 import { email, form, FormField, maxLength, required, submit } from '@angular/forms/signals';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideKeyRound, lucideMoon, lucideSun } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideKeyRound } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
@@ -28,13 +26,14 @@ import { Session } from '../../core/session';
 import { ThemeService } from '../../core/theme';
 import { ErrorState } from '../../shared/error-state';
 import { firstError } from '../../shared/forms';
-import { Logo } from '../../shared/logo';
+import { Notice } from '../../shared/place/notice';
+import { EntryPage } from '../entry-page';
 
 /** An identity provider's registration id, as the deployment names it (CONVENTIONS §4). */
 const REGISTRATION_ID = /^[a-z0-9]+$/;
 
 const LOGIN_MESSAGES: Record<string, string> = {
-  'status:401': 'Wrong email or password.',
+  'status:401': 'The email or the password is wrong.',
   RATE_LIMITED: 'Too many sign-in attempts. Wait a minute, then try again.',
   'status:429': 'Too many sign-in attempts. Wait a minute, then try again.',
   'status:403': 'The sign-in form expired. Try again.',
@@ -43,19 +42,18 @@ const LOGIN_MESSAGES: Record<string, string> = {
 @Component({
   selector: 'app-login',
   imports: [
+    EntryPage,
     FormField,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
-    HlmCardImports,
     HlmFieldImports,
     HlmInput,
     HlmSkeleton,
     HlmSpinner,
     ErrorState,
-    Logo,
+    Notice,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideKeyRound, lucideMoon, lucideSun })],
+  providers: [provideIcons({ lucideKeyRound })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './login.html',
 })

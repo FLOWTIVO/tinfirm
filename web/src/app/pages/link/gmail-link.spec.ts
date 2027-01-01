@@ -56,12 +56,11 @@ describe('the Gmail link’s words', () => {
 
   it('names the Google account by the email Google asserted, and when the link was asked for', () => {
     const q = gmailLinkQuestion(aRequest(), 'alice@acme.test', new Date('2026-10-20T08:16:00Z'));
-    expect(q.who).toBe(
-      'The Google account alice@gmail.test, in Gmail, to your Tinfirm account alice@acme.test.',
-    );
-    expect(q.when).toMatch(/^Asked for this link at .+, 3 minutes ago\.$/);
+    expect(q.who).toBe('alice@gmail.test');
+    expect(q.as).toContain('the accounts and the budget of alice@acme.test');
+    expect(q.when).toMatch(/^The link was asked for at .+, 3 minutes ago\.$/);
     expect(gmailLinkQuestion(aRequest({ googleEmail: null }), 'a@b.c').who).toBe(
-      'This Google account, in Gmail, to your Tinfirm account a@b.c.',
+      'This Google account',
     );
   });
 });
@@ -137,11 +136,11 @@ describe('GmailLinkPage', () => {
     stashGmailLinkToken('c1', TOKEN);
     await open('/gmail/link/c1');
     await read(aRequest());
-    expect(text(by('link-title'))).toBe('Link your Google account to Tinfirm?');
+    expect(text(by('link-title'))).toBe('Is this you on Gmail?');
     expect(text(by('link-who'))).toContain('alice@gmail.test');
-    expect(text(by('link-who'))).toContain('to your Tinfirm account alice@acme.test');
+    expect(text(by('link-as'))).toContain('the budget of alice@acme.test');
     expect(text(by('link-warning'))).toContain(
-      'Confirm only if you just chose Sign in to Tinfirm in Gmail',
+      'Go on only if you chose Sign in to Tinfirm in Gmail yourself a moment ago.',
     );
     expect(text(by('link-owner-notice'))).toContain('The Owners of Acme can read them');
   });
@@ -157,7 +156,7 @@ describe('GmailLinkPage', () => {
     req.flush(aLink());
     await settle();
     harness.detectChanges();
-    expect(text(by('link-title'))).toBe('Your Google account is linked');
+    expect(text(by('link-title'))).toBe('Gmail is linked');
     expect(text(by('link-done'))).toContain('Close this window to go back to Gmail.');
     expect(gmailLinkToken('c1')).toBeNull();
     expect(close).toHaveBeenCalled();
@@ -177,7 +176,7 @@ describe('GmailLinkPage', () => {
       http.expectOne(CONFIRM).flush(problem(status, code), { status, statusText: 'Error' });
       await settle();
       harness.detectChanges();
-      expect(text(by('link-refused'))).toContain(heading);
+      expect(text(by('link-title'))).toBe(heading);
       expect(by('link-refused')?.getAttribute('data-code')).toBe(code);
       expect(gmailLinkToken('c1')).toBeNull();
     },
@@ -186,7 +185,8 @@ describe('GmailLinkPage', () => {
   it('says a link it cannot read, and offers nothing to confirm', async () => {
     await open();
     await read(problem(409, 'GMAIL_LINK_USED'), 409);
-    expect(text(by('link-refused'))).toContain('This link was already used');
+    expect(text(by('link-title'))).toBe('This link was already used');
+    expect(by('link-refused')).not.toBeNull();
     expect(by('link-confirm')).toBeNull();
     expect(gmailLinkToken('c1')).toBeNull();
   });
@@ -208,7 +208,8 @@ describe('GmailLinkPage', () => {
     await read(aRequest());
     by('link-decline')!.click();
     harness.detectChanges();
-    expect(text(by('link-declined'))).toContain('Nothing was linked.');
+    expect(text(by('link-title'))).toBe('Nothing was linked');
+    expect(by('link-declined')).not.toBeNull();
     expect(gmailLinkToken('c1')).toBeNull();
     http.expectNone(CONFIRM);
   });

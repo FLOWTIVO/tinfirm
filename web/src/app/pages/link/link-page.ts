@@ -1,136 +1,121 @@
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideCircleCheck, lucideLink2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideCheck } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { ErrorAlert } from '../../shared/error-alert';
-import { Logo } from '../../shared/logo';
+import { Notice } from '../../shared/place/notice';
+import { EntryPage } from '../entry-page';
 import type { LinkConfirmation } from './link-confirmation';
 
 /**
- * The page of a sign-in link: checking it, its question with "Link to my account" and "It wasn't
- * me", and what came of it. What it asks is the `[question]` content; what it says once linked is
- * the `[linked]` content, and what follows that the `[next]` content.
+ * The page of a sign-in link: checking it, its question with "Yes, link it" and "It wasn't me",
+ * and what came of it. What it asks is the `[question]` content; what it says once linked is the
+ * `[linked]` content.
  */
 @Component({
   selector: 'app-link-page',
-  imports: [
-    RouterLink,
-    NgIcon,
-    HlmAlertImports,
-    HlmButton,
-    HlmCardImports,
-    HlmSkeleton,
-    HlmSpinner,
-    ErrorAlert,
-    Logo,
-  ],
-  providers: [provideIcons({ lucideCircleAlert, lucideCircleCheck, lucideLink2 })],
+  imports: [RouterLink, NgIcon, HlmButton, HlmSkeleton, HlmSpinner, EntryPage, Notice],
+  providers: [provideIcons({ lucideCheck })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <main class="bg-background flex min-h-svh flex-col items-center justify-center px-4 py-10">
-      <div class="w-full max-w-md">
-        <div class="mb-6 flex flex-col items-center gap-3 text-center">
-          <app-logo class="h-12" />
-          <h1 class="text-2xl font-bold tracking-tight text-balance" data-testid="link-title">
-            {{ heading() }}
-          </h1>
-        </div>
-
-        <section
-          hlmCard
-          class="rounded-xl shadow-[0_12px_32px_-12px_rgb(0_0_0/0.15)] [--card-spacing:--spacing(6)]"
-          [attr.aria-label]="label()"
+    <app-entry-page testId="link-title" [heading]="title()" [label]="label()">
+      @if (link().linked()) {
+        <div
+          class="flex flex-col items-center gap-2.5 py-2 text-center"
+          role="status"
+          data-testid="link-done"
         >
-          <div hlmCardContent class="flex flex-col gap-5">
-            @if (link().linked()) {
-              <div class="flex items-start gap-3 text-sm" role="status" data-testid="link-done">
-                <ng-icon
-                  name="lucideCircleCheck"
-                  class="text-success mt-px shrink-0"
-                  size="18"
-                  aria-hidden="true"
-                />
-                <ng-content select="[linked]" />
-              </div>
-              <ng-content select="[next]" />
-            } @else if (link().declined()) {
-              <div class="flex flex-col gap-2 text-sm" role="status" data-testid="link-declined">
-                <p class="font-semibold">Nothing was linked.</p>
-                <p class="text-muted-foreground text-pretty">
-                  The link expires on its own. If someone else sent it to you, nobody can use it to
-                  act as you.
-                </p>
-              </div>
-              <a hlmBtn variant="outline" class="w-fit" [routerLink]="['/c', companyId(), 'inbox']"
-                >Go to Tinfirm</a
-              >
-            } @else if (refusal(); as r) {
-              <div hlmAlert data-testid="link-refused" [attr.data-code]="link().refusalCode()">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <h2 hlmAlertTitle>{{ r.heading }}</h2>
-                <p hlmAlertDescription>{{ r.text }}</p>
-              </div>
-              <a hlmBtn variant="outline" class="w-fit" [routerLink]="['/c', companyId(), 'inbox']"
-                >Go to Tinfirm</a
-              >
-            } @else if (!link().token()) {
-              <div hlmAlert data-testid="link-no-token">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <h2 hlmAlertTitle>This link is incomplete</h2>
-                <p hlmAlertDescription>{{ incomplete() }}</p>
-              </div>
-            } @else if (link().asked.isLoading()) {
-              <div class="flex flex-col gap-3" aria-busy="true">
-                <span class="sr-only" role="status">Checking the link…</span>
-                <hlm-skeleton class="h-4 w-2/3" />
-                <hlm-skeleton class="h-4 w-1/2" />
-                <hlm-skeleton class="h-16 w-full" />
-              </div>
-            } @else if (link().asked.hasValue()) {
-              <ng-content select="[question]" />
-              <app-error-alert [message]="link().error()" testId="link-error" />
-              <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  data-testid="link-decline"
-                  [disabled]="link().confirming()"
-                  (click)="link().decline()"
-                >
-                  It wasn't me
-                </button>
-                <button
-                  hlmBtn
-                  type="button"
-                  data-testid="link-confirm"
-                  [disabled]="link().confirming()"
-                  (click)="confirm.emit()"
-                >
-                  @if (link().confirming()) {
-                    <hlm-spinner aria-hidden="true" />
-                  } @else {
-                    <ng-icon name="lucideLink2" aria-hidden="true" />
-                  }
-                  Link to my account
-                </button>
-              </div>
-            }
+          <span
+            class="bg-success/10 text-success inline-flex size-13 items-center justify-center rounded-full text-[1.625rem]"
+          >
+            <ng-icon name="lucideCheck" aria-hidden="true" />
+          </span>
+          <ng-content select="[linked]" />
+        </div>
+        <a hlmBtn variant="outline" class="w-full" [routerLink]="inbox()">Open Tinfirm</a>
+      } @else if (link().declined()) {
+        <p
+          class="text-[0.9375rem] leading-[1.375rem] text-pretty"
+          role="status"
+          data-testid="link-declined"
+        >
+          Someone else may have sent you this link. Nobody got access to your account, and the link
+          expires on its own.
+        </p>
+        <a hlmBtn variant="outline" class="w-full" [routerLink]="inbox()">Open Tinfirm</a>
+      } @else if (refusal(); as r) {
+        <p
+          class="text-[0.9375rem] leading-[1.375rem] text-pretty"
+          role="alert"
+          data-testid="link-refused"
+          [attr.data-code]="link().refusalCode()"
+        >
+          {{ r.text }}
+        </p>
+        <a hlmBtn variant="outline" class="w-full" [routerLink]="inbox()">Open Tinfirm</a>
+      } @else if (!link().token()) {
+        <p
+          class="text-[0.9375rem] leading-[1.375rem] text-pretty"
+          role="alert"
+          data-testid="link-no-token"
+        >
+          {{ incomplete() }}
+        </p>
+      } @else if (link().asked.isLoading()) {
+        <div class="flex flex-col gap-4" aria-busy="true">
+          <span class="sr-only" role="status">Checking the link…</span>
+          <div class="flex items-center gap-3">
+            <hlm-skeleton class="size-11 rounded-[10px]" />
+            <div class="flex flex-1 flex-col gap-2">
+              <hlm-skeleton class="h-4 w-1/2" />
+              <hlm-skeleton class="h-3 w-2/3" />
+            </div>
           </div>
-        </section>
-      </div>
-    </main>
+          <hlm-skeleton class="h-16 w-full" />
+          <hlm-skeleton class="h-[46px] w-full rounded-full" />
+        </div>
+      } @else if (link().asked.hasValue()) {
+        <ng-content select="[question]" />
+        @if (link().error(); as message) {
+          <app-notice tone="fail" role="alert" data-testid="link-error">{{ message }}</app-notice>
+        }
+        <div class="flex gap-2.5">
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="flex-1"
+            data-testid="link-decline"
+            [disabled]="link().confirming()"
+            (click)="link().decline()"
+          >
+            It wasn’t me
+          </button>
+          <button
+            hlmBtn
+            type="button"
+            class="flex-1"
+            data-testid="link-confirm"
+            [disabled]="link().confirming()"
+            (click)="confirm.emit()"
+          >
+            @if (link().confirming()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Yes, link it
+          </button>
+        </div>
+      }
+    </app-entry-page>
   `,
 })
 export class LinkPage {
   readonly companyId = input.required<string>();
   readonly link = input.required<LinkConfirmation<unknown, unknown>>();
-  readonly heading = input.required<string>();
+  /** What the link connects, as people call it: "Slack", "Gmail"; "your chat" while unknown. */
+  readonly app = input.required<string>();
   /** The card's name for assistive technology. */
   readonly label = input.required<string>();
   /** Why the link cannot be confirmed, when it cannot. */
@@ -138,4 +123,15 @@ export class LinkPage {
   /** What to do about a link that came without its token. */
   readonly incomplete = input.required<string>();
   readonly confirm = output<void>();
+
+  protected readonly inbox = computed(() => ['/c', this.companyId(), 'inbox']);
+  protected readonly title = computed(() => {
+    const link = this.link();
+    if (link.linked()) return `${this.app()} is linked`;
+    if (link.declined()) return 'Nothing was linked';
+    const refusal = this.refusal();
+    if (refusal) return refusal.heading;
+    if (!link.token()) return 'This link is incomplete';
+    return link.asked.hasValue() ? `Is this you on ${this.app()}?` : 'Checking the link…';
+  });
 }

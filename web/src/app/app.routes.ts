@@ -393,16 +393,16 @@ export const routes: Routes = [
   },
   {
     path: '',
+    pathMatch: 'full',
+    title: 'Home',
+    canActivate: [authGuard, homeRedirectGuard],
+    loadComponent: () => import('./pages/home/no-company').then((m) => m.NoCompany),
+  },
+  {
+    path: '',
     canActivate: [authGuard],
     loadComponent: () => import('./shell/shell').then((m) => m.Shell),
     children: [
-      {
-        path: '',
-        pathMatch: 'full',
-        title: 'Home',
-        canActivate: [homeRedirectGuard],
-        loadComponent: () => import('./pages/home/no-company').then((m) => m.NoCompany),
-      },
       {
         path: 'c/:companyId',
         loadComponent: () => import('./pages/company/company-layout').then((m) => m.CompanyLayout),
@@ -448,11 +448,12 @@ export const routes: Routes = [
           },
         ],
       },
-      {
-        path: '**',
-        title: 'Not found',
-        loadComponent: () => import('./pages/not-found').then((m) => m.NotFound),
-      },
     ],
+  },
+  {
+    path: '**',
+    title: 'Not found',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/not-found').then((m) => m.NotFoundPage),
   },
 ];

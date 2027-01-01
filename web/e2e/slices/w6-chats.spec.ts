@@ -221,15 +221,14 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
 
       const page = await pageAs('alice');
       await page.goto(link);
-      await expect(page.getByTestId('link-title')).toHaveText(
-        `Link the Slack user ${user} to your account?`,
-      );
+      await expect(page.getByTestId('link-title')).toHaveText('Is this you on Slack?');
       // The token left the address.
       // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
       await expect(page).toHaveURL(new RegExp(`/link/${seed.companyId}$`));
       await expect(page.getByTestId('link-who')).toContainText(
-        `of the workspace ${workspace.teamName} (${workspace.teamId}), on Slack ${tag}, to your account alice@acme.test`,
+        `Slack user ${user}, workspace ${workspace.teamName} (${workspace.teamId}), on Slack ${tag}`,
       );
+      await expect(page.getByTestId('link-as')).toContainText('the budget of alice@acme.test');
       await expect(page.getByTestId('link-warning')).toContainText(
         'Its display name, Alice Novak, is one anyone can set.',
       );
@@ -237,7 +236,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await check(page, testInfo, 'link-confirm');
 
       await page.getByTestId('link-confirm').click();
-      await expect(page.getByTestId('link-title')).toHaveText('Your chat account is linked');
+      await expect(page.getByTestId('link-title')).toHaveText('Slack is linked');
       await check(page, testInfo, 'link-done');
 
       // Both sides are told: the bot in the direct message.
@@ -254,7 +253,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await check(page, testInfo, 'link-used');
 
       // Alice's Accounts lists the link, with Unlink.
-      await page.getByRole('link', { name: 'Go to Tinfirm' }).click();
+      await page.getByRole('link', { name: 'Open Tinfirm' }).click();
       await page.goto(appPath('/accounts?tab=systems'));
       const row = page.locator(`#chat-${system.id}`);
       await expect(row).toHaveAttribute('data-linked', 'true');
