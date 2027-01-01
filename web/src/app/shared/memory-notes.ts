@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTrash2 } from '@ng-icons/lucide';
+import { lucideCheck, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../api/generated/api';
@@ -29,7 +29,9 @@ import { problemMessage } from '../api/problem';
 import { ConfirmDialog } from './confirm-dialog';
 import { ErrorAlert } from './error-alert';
 import { ListSkeleton } from './list-skeleton';
+import { Fold } from './place/fold';
 import { Time } from './time';
+import { plural } from './words';
 
 /** Whose memory: the reader's own of an agent, or a trigger's (ADR-0063). */
 export type MemoryOwner =
@@ -118,110 +120,81 @@ const numbers = new Intl.NumberFormat('en');
     HlmButton,
     HlmSpinner,
     ErrorAlert,
+    Fold,
     ListSkeleton,
     Time,
   ],
-  providers: [provideIcons({ lucideTrash2 })],
+  providers: [provideIcons({ lucideCheck, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
     <section
-      class="bg-card flex scroll-mt-20 flex-col gap-4 rounded-xl border p-4 outline-none sm:p-5"
+      class="scroll-mt-20 divide-y outline-none"
       id="memory"
       tabindex="-1"
       aria-labelledby="memory-title"
       data-testid="memory-notes"
     >
-      <div class="flex min-w-0 flex-col gap-1">
-        <div class="flex min-h-8 items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="text-sm font-semibold" id="memory-title">Memory</h2>
-            @if (memory(); as m) {
-              <span
-                class="inline-flex h-6 items-center rounded-full border px-2.5 text-xs font-semibold"
-                [class]="m.inEffect ? 'bg-primary/10 text-primary border-transparent' : 'bg-card'"
-                data-testid="memory-state"
-                >{{ m.inEffect ? 'On' : 'Off' }}</span
-              >
-            }
-          </div>
-          @if ((memory()?.notes?.length ?? 0) > 0) {
-            <button
-              hlmBtn
-              variant="ghost"
-              size="sm"
-              type="button"
-              class="text-destructive -me-2 shrink-0"
-              data-testid="clear-memory"
-              [disabled]="busy()"
-              (click)="confirm.set({ kind: 'clear' })"
-            >
-              <ng-icon name="lucideTrash2" aria-hidden="true" />
-              Delete all
-            </button>
-          }
-        </div>
-        <p class="text-muted-foreground text-xs text-pretty">{{ intro() }}</p>
-      </div>
-
-      <app-error-alert [message]="error()" testId="memory-error" />
+      <h2 class="sr-only" id="memory-title">What it remembers</h2>
+      <app-error-alert class="block empty:hidden" [message]="error()" testId="memory-error" />
 
       @if (memory(); as m) {
-        @if (offNote(); as note) {
-          <p
-            class="bg-muted text-muted-foreground rounded-lg px-3 py-2 text-xs text-pretty"
-            data-testid="memory-off"
-          >
-            {{ note }}
-          </p>
-        }
-
         @if (proposals().length > 0) {
-          <div class="border-human flex flex-col rounded-lg border" data-testid="memory-proposals">
-            <h3 class="text-human px-3 pt-2.5 pb-1 text-xs font-semibold">
-              {{ proposals().length }} waiting for review
+          <div data-testid="memory-proposals">
+            <h3
+              class="text-human flex min-h-10 items-center border-b px-4 text-[0.8125rem] font-semibold @2xl:px-4.5"
+            >
+              {{ proposals().length }} {{ proposals().length === 1 ? 'note waits' : 'notes wait' }}
+              for review
             </h3>
-            <ul class="flex flex-col divide-y">
+            <ul class="divide-y">
               @for (n of proposals(); track n.number) {
-                <li class="flex min-w-0 flex-col gap-2 px-3 py-2.5" [attr.data-note]="n.number">
-                  <p class="text-sm break-words">{{ n.text }}</p>
-                  <p class="text-muted-foreground text-xs break-words">
-                    <span class="font-mono">{{ n.id }}</span> · about {{ about(n) }} · proposed
-                    <app-time [value]="n.updatedAt" />
+                <li
+                  class="flex min-w-0 flex-col gap-1.5 px-4 py-3 @2xl:px-4.5"
+                  [attr.data-note]="n.number"
+                >
+                  <p class="text-[0.9375rem] leading-6 wrap-anywhere">{{ n.text }}</p>
+                  <p class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">
+                    About {{ about(n) }}, <app-time [value]="n.updatedAt" />
                     @if (n.conversationId) {
                       ·
                       <a
-                        class="underline-offset-2 hover:underline"
+                        class="underline underline-offset-2"
                         [routerLink]="['/c', companyId(), 'conversations', n.conversationId]"
                         >its conversation</a
                       >
                     }
                   </p>
                   @if (n.replaces; as replaced) {
-                    <p class="text-muted-foreground text-xs break-words" data-testid="replaces">
-                      Replaces <span class="font-mono">m{{ replaced }}</span
-                      >{{ replacedText(replaced) }}
+                    <p
+                      class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] wrap-anywhere"
+                      data-testid="replaces"
+                    >
+                      In place of {{ replacedText(replaced) }}
                     </p>
                   }
-                  <div class="flex flex-wrap gap-2">
+                  <div class="flex gap-2 pt-1">
                     <button
                       hlmBtn
-                      size="sm"
+                      variant="outline"
                       type="button"
+                      class="max-md:flex-1"
                       data-testid="accept-note"
                       [disabled]="busy()"
                       (click)="accept(n)"
                     >
                       @if (pending() === n.number) {
                         <hlm-spinner aria-hidden="true" />
+                      } @else {
+                        <ng-icon name="lucideCheck" aria-hidden="true" />
                       }
-                      Accept
+                      Keep it
                     </button>
                     <button
                       hlmBtn
-                      variant="outline"
-                      size="sm"
+                      variant="ghost"
                       type="button"
+                      class="max-md:flex-1"
                       data-testid="reject-note"
                       [disabled]="busy()"
                       (click)="remove(n.number)"
@@ -235,26 +208,54 @@ const numbers = new Intl.NumberFormat('en');
           </div>
         }
 
+        @if (offNote(); as note) {
+          <p
+            class="text-muted-foreground px-4 py-3 text-[0.8125rem] leading-[1.125rem] text-pretty @2xl:px-4.5"
+            data-testid="memory-off"
+          >
+            {{ note }}
+          </p>
+        }
+
+        @if (m.inEffect || m.notes.length > 0) {
+          <div
+            class="text-muted-foreground flex min-h-10 flex-wrap items-center justify-between gap-x-3 px-4 py-2 text-[0.8125rem] leading-[1.125rem] @2xl:px-4.5"
+            data-testid="memory-usage"
+          >
+            <span class="font-semibold">It remembers</span>
+            <span
+              ><span class="tabular-nums">{{ format(m.characters) }}</span> of
+              <span class="tabular-nums">{{ format(m.maxCharacters) }}</span> characters
+              @if (m.compactedAt) {
+                · tidied up <app-time [value]="m.compactedAt" />
+              }
+            </span>
+          </div>
+        }
+
         @for (g of groups(); track g.key) {
-          <div class="flex min-w-0 flex-col gap-1.5" [attr.data-group]="g.key">
-            <h3 class="text-muted-foreground text-xs font-semibold">{{ g.title }}</h3>
-            <ul class="flex flex-col divide-y rounded-lg border">
+          <app-fold
+            [name]="g.title"
+            [value]="countOf(g)"
+            [open]="owner().kind === 'person'"
+            [attr.data-group]="g.key"
+          >
+            <ul class="divide-y">
               @for (n of g.notes; track n.number) {
                 <li
-                  class="flex min-w-0 items-start justify-between gap-2 px-3 py-2"
+                  class="flex min-w-0 items-center justify-between gap-2 py-2"
                   [attr.data-note]="n.number"
                 >
-                  <div class="flex min-w-0 flex-col gap-0.5">
-                    <p class="text-sm break-words">{{ n.text }}</p>
-                    <p class="text-muted-foreground text-xs">
-                      <span class="font-mono">{{ n.id }}</span> · used
-                      <app-time [value]="n.usedAt" />
+                  <div class="flex min-w-0 flex-col">
+                    <p class="text-sm leading-5 wrap-anywhere">{{ n.text }}</p>
+                    <p class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">
+                      Used <app-time [value]="n.usedAt" />
                       @if (n.conversationId) {
                         ·
                         <a
-                          class="underline-offset-2 hover:underline"
+                          class="underline underline-offset-2"
                           [routerLink]="['/c', companyId(), 'conversations', n.conversationId]"
-                          >where it was learned</a
+                          >where it learned it</a
                         >
                       }
                     </p>
@@ -262,11 +263,11 @@ const numbers = new Intl.NumberFormat('en');
                   <button
                     hlmBtn
                     variant="ghost"
-                    size="icon-sm"
+                    size="icon"
                     type="button"
-                    class="text-muted-foreground hover:text-destructive shrink-0"
+                    class="text-muted-foreground hover:text-destructive -me-2 shrink-0"
                     data-testid="delete-note"
-                    [attr.aria-label]="'Delete ' + n.id"
+                    [attr.aria-label]="'Delete: ' + n.text"
                     [disabled]="busy()"
                     (click)="confirm.set({ kind: 'note', note: n })"
                   >
@@ -275,11 +276,11 @@ const numbers = new Intl.NumberFormat('en');
                 </li>
               }
             </ul>
-          </div>
+          </app-fold>
         } @empty {
           @if (proposals().length === 0 && m.inEffect) {
             <p
-              class="text-muted-foreground rounded-lg border border-dashed px-3 py-4 text-center text-xs"
+              class="text-muted-foreground px-4 py-5 text-sm text-pretty @2xl:px-4.5"
               data-testid="memory-empty"
             >
               {{ emptyText() }}
@@ -287,31 +288,45 @@ const numbers = new Intl.NumberFormat('en');
           }
         }
 
-        @if (m.inEffect || m.notes.length > 0) {
-          <p class="text-muted-foreground text-xs" data-testid="memory-usage">
-            <span class="font-mono tabular-nums">{{ format(m.characters) }}</span> of
-            <span class="font-mono tabular-nums">{{ format(m.maxCharacters) }}</span> characters
-            @if (m.compactedAt) {
-              · tidied up <app-time [value]="m.compactedAt" />
-            }
-          </p>
+        <p
+          class="text-muted-foreground px-4 py-3 text-[0.8125rem] leading-[1.125rem] text-pretty @2xl:px-4.5"
+        >
+          {{ intro() }}
+        </p>
+
+        @if (m.notes.length > 0) {
+          <div class="px-2 py-2 @2xl:px-2.5">
+            <button
+              hlmBtn
+              variant="ghost"
+              type="button"
+              class="text-destructive hover:text-destructive"
+              data-testid="clear-memory"
+              [disabled]="busy()"
+              (click)="confirm.set({ kind: 'clear' })"
+            >
+              {{
+                m.notes.length === 1 ? 'Delete the note' : 'Delete all ' + m.notes.length + ' notes'
+              }}
+            </button>
+          </div>
         }
       } @else if (loadError()) {
-        <p class="text-destructive text-sm" role="alert" data-testid="memory-load-error">
+        <p class="text-destructive px-4 py-3 text-sm" role="alert" data-testid="memory-load-error">
           {{ loadError() }}
           <button hlmBtn variant="link" size="sm" type="button" (click)="res.reload()">
             Try again
           </button>
         </p>
       } @else {
-        <app-list-skeleton [rows]="2" />
+        <app-list-skeleton class="block p-4" [rows]="2" />
       }
     </section>
 
     @let clearing = confirm()?.kind === 'clear';
     <app-confirm-dialog
       [open]="!!confirm()"
-      heading="{{ clearing ? 'Delete every note' : 'Delete ' + confirmed()?.id }}?"
+      [heading]="clearing ? 'Delete every note?' : 'Delete this note?'"
       [confirmLabel]="clearing ? 'Delete all' : 'Delete note'"
       [busy]="busy()"
       confirmTestId="confirm-memory-delete"
@@ -372,8 +387,8 @@ export class MemoryNotesPanel {
 
   protected readonly intro = computed(() =>
     this.person()
-      ? `What ${this.agentName()} noted in your conversations, in its own words. A conversation gets only the notes it needs: a few at its start, a system’s when it uses that system, others when it searches. Only you see them.`
-      : `What ${this.agentName()} noted in the trigger’s conversations, in its own words. A note waits for the trigger’s team before later conversations read it; one not reviewed in 30 days goes.`,
+      ? `Written by ${this.agentName()} in your conversations, in its own words. A conversation gets only the notes it needs. Only you see them.`
+      : `Written by ${this.agentName()} in the trigger’s conversations, in its own words. A note waits for the trigger’s team before later conversations read it; one not reviewed in 30 days goes.`,
   );
   protected readonly offNote = computed(() => {
     const m = this.memory();
@@ -382,7 +397,7 @@ export class MemoryNotesPanel {
       return `${this.agentName()}’s editor does not allow memory: these notes are kept, but no conversation reads or writes them.`;
     }
     return this.person()
-      ? 'Memory is off: your conversations neither read nor write these notes. Turn it on in your settings above.'
+      ? 'Memory is off: your conversations neither read nor write notes.'
       : 'Memory is off for this trigger: its conversations neither read nor write notes. Its author turns it on in the trigger’s settings.';
   });
   protected readonly emptyText = computed(
@@ -401,12 +416,17 @@ export class MemoryNotesPanel {
     return aboutName(note, this.agent());
   }
 
-  /** What a proposal replaces, after its id: the accepted note's text, or that it is gone. */
+  /** "4 notes · Briefs are in English": how many there are, and the first. */
+  protected countOf(group: MemoryGroup): string {
+    return `${plural(group.notes.length, 'note')} · ${group.notes[0].text}`;
+  }
+
+  /** What a proposal replaces: the accepted note's text, or that it is gone. */
   protected replacedText(number: number): string {
     const text = this.memory()?.notes.find(
       (n) => n.number === number && n.state === 'ACTIVE',
     )?.text;
-    return text ? `: “${text}”` : ', which is gone';
+    return text ? `“${text}”` : 'a note that is gone';
   }
 
   protected format(n: number): string {
