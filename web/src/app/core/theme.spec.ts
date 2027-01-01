@@ -11,16 +11,23 @@ describe('ThemeService', () => {
 
   it('applies the stored theme and persists toggles', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'dark');
+    const bar = document.head.appendChild(document.createElement('meta'));
+    bar.name = 'theme-color';
     const theme = TestBed.inject(ThemeService);
     TestBed.tick();
     const html = TestBed.inject(DOCUMENT).documentElement;
     expect(theme.isDark()).toBe(true);
     expect(html.classList.contains('dark')).toBe(true);
+    const dark = bar.content;
+    expect(dark).toMatch(/^#/);
 
     theme.toggle();
     TestBed.tick();
     expect(html.classList.contains('dark')).toBe(false);
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
+    // The browser's bar, or the phone's above the installed app, goes with it.
+    expect(bar.content).not.toBe(dark);
+    bar.remove();
   });
 
   it('keeps working when storage throws', () => {

@@ -3,6 +3,8 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  DestroyRef,
+  effect,
   ElementRef,
   inject,
   Injector,
@@ -10,6 +12,7 @@ import {
   linkedSignal,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -31,6 +34,7 @@ import { hasProblemCode, toProblem } from '../api/problem';
 import { Notify } from '../core/notify';
 import { SubmissionKey } from '../core/submission-key';
 import { Markdown } from './markdown';
+import { OwnAnswer } from './own-answer';
 import { Segmented, type SegmentedOption } from './segmented';
 import { ShadowBadge } from './shadow-badge';
 import { Time } from './time';
@@ -270,6 +274,9 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
  * that draws them (the inbox's open row): the request in one sentence with its arguments folded,
  * visible labels, Cancel (`dismissed`), and Send that says what it lacks instead of waiting
  * disabled.
+ *
+ * In a conversation with a message box (`OwnAnswer`, ADR-0145) a question's card has no box of its
+ * own: "My own answer" hands the page's over, and what is written there is sent from here.
  */
 @Component({
   selector: 'app-decision-card',
@@ -680,7 +687,7 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
         class="bg-card focus-visible:ring-ring/50 flex flex-col gap-2.5 rounded-[14px] border px-3.5 py-3 outline-none focus-visible:ring-3"
         tabindex="-1"
         data-testid="decision"
-        [class.border-human]="open && d.mayDecide"
+        [class]="open && d.mayDecide ? 'border-human/45' : ''"
         [attr.data-decision-id]="d.id"
         [attr.data-kind]="d.kind"
         [attr.data-subject]="s?.type ?? null"
@@ -694,7 +701,13 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
           <span class="font-semibold" [class.text-human]="open && d.mayDecide">{{
             kindLabel()
           }}</span>
-          <span class="text-muted-foreground min-w-0 break-words">· {{ title() }}</span>
+          @if (asks()) {
+            <span class="text-muted-foreground text-[0.8125rem]"
+              >· asked <app-time [value]="d.createdAt"
+            /></span>
+          } @else {
+            <span class="text-muted-foreground min-w-0 break-words">· {{ title() }}</span>
+          }
           @if (!open) {
             <span
               class="bg-muted text-muted-foreground inline-flex h-5 items-center rounded-full px-2 text-xs font-semibold"
@@ -703,29 +716,31 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
             >
           }
         </h3>
-        <p
-          class="text-muted-foreground -mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
-        >
-          @if (showConversation()) {
-            <a
-              class="hover:text-foreground flex min-w-0 items-baseline gap-1.5 font-medium underline-offset-2 hover:underline"
-              data-testid="decision-conversation"
-              [routerLink]="['/c', companyId(), 'conversations', d.conversationId]"
-            >
-              <span class="shrink-0 font-mono">{{ d.conversationKey }}</span>
-              <span class="truncate">{{ d.conversationTitle }}</span>
-            </a>
-            @if (d.conversationShadow) {
-              <app-shadow-badge />
+        @if (!asks() || showConversation()) {
+          <p
+            class="text-muted-foreground -mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs"
+          >
+            @if (showConversation()) {
+              <a
+                class="hover:text-foreground flex min-w-0 items-baseline gap-1.5 font-medium underline-offset-2 hover:underline"
+                data-testid="decision-conversation"
+                [routerLink]="['/c', companyId(), 'conversations', d.conversationId]"
+              >
+                <span class="shrink-0 font-mono">{{ d.conversationKey }}</span>
+                <span class="truncate">{{ d.conversationTitle }}</span>
+              </a>
+              @if (d.conversationShadow) {
+                <app-shadow-badge />
+              }
             }
-            <span aria-hidden="true">·</span>
-          }
-          @if (open) {
-            <span>waiting since <app-time [value]="d.createdAt" /></span>
-          } @else {
-            <app-time [value]="d.createdAt" />
-          }
-        </p>
+            @if (showConversation() && !asks()) {
+              <span aria-hidden="true">·</span>
+            }
+            @if (!asks()) {
+              <span>{{ open ? 'waiting since ' : '' }}<app-time [value]="d.createdAt" /></span>
+            }
+          </p>
+        }
 
         @if (d.purgedAt) {
           <p class="text-muted-foreground text-xs" data-testid="decision-purged">
@@ -737,7 +752,11 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
         @if (d.question) {
           <div>
             <p class="sr-only">Question:</p>
-            <app-markdown class="text-[0.8125rem]" [text]="d.question" />
+            <app-markdown
+              class="text-[0.9375rem] leading-snug"
+              [class.font-semibold]="asks()"
+              [text]="d.question"
+            />
           </div>
         }
 
@@ -919,9 +938,9 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
             </p>
           }
         } @else if (d.mayDecide) {
-          @if (d.kind === 'QUESTION' && options().length > 0) {
+          @if (d.kind === 'QUESTION' && (options().length > 0 || handsOver())) {
             <div
-              class="flex flex-wrap gap-2"
+              class="flex flex-col gap-2"
               role="group"
               data-testid="decision-options"
               [attr.aria-label]="'Answers ' + (d.agentName ?? 'the agent') + ' offers: pick one'"
@@ -929,12 +948,27 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               @for (option of options(); track option) {
                 <button
                   type="button"
-                  class="hover:bg-accent focus-visible:ring-ring/50 aria-pressed:border-human aria-pressed:bg-human-soft aria-pressed:text-human inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-full border px-3.5 py-1 text-start text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 disabled:opacity-50"
+                  [class]="optionRow"
                   [attr.aria-pressed]="selected() === option"
                   [disabled]="busy()"
                   (click)="pick(option)"
                 >
-                  {{ option }}
+                  <span [class]="optionMark" aria-hidden="true"></span>
+                  <span class="min-w-0 break-words">{{ option }}</span>
+                </button>
+              }
+              @if (handsOver()) {
+                <!-- Written where every message is: the page has one box to write in. -->
+                <button
+                  type="button"
+                  data-testid="own-answer"
+                  [class]="optionRow"
+                  [attr.aria-pressed]="writing()"
+                  [disabled]="busy()"
+                  (click)="writeOwn()"
+                >
+                  <span [class]="optionMark" aria-hidden="true"></span>
+                  {{ options().length > 0 ? 'My own answer' : 'Write the answer' }}
                 </button>
               }
             </div>
@@ -954,65 +988,70 @@ const ACCESS_OPTIONS: readonly SegmentedOption[] = [
               />
             </div>
           }
-          <div class="flex flex-col gap-1.5">
-            <label class="text-muted-foreground text-xs font-semibold" [for]="textId()">
-              {{ textLabel() }}
-              @if (textOptional()) {
-                <span class="font-normal">(optional)</span>
-              }
-            </label>
-            <textarea
-              #textInput
-              hlmTextarea
-              rows="2"
-              class="max-h-60 min-h-16 [field-sizing:content]"
-              [id]="textId()"
-              [attr.maxlength]="maxText"
-              [value]="text()"
-              [disabled]="busy()"
-              (input)="text.set(textInput.value)"
-            ></textarea>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            @for (action of actions(); track action.id) {
-              <button
-                hlmBtn
-                size="sm"
-                type="button"
-                class="h-auto min-h-8 whitespace-normal"
-                [variant]="action.primary ? 'default' : 'outline'"
-                [attr.data-testid]="'decide-' + action.id"
-                [disabled]="
-                  busy() ||
-                  (action.outcome === 'ANSWERED' && !ready()) ||
-                  (!!action.needsText && !text().trim())
-                "
-                (click)="send(action)"
-              >
-                @if (busy() && sending() === action.id) {
-                  <hlm-spinner class="size-3.5" aria-hidden="true" />
+          @if (!handsOver() || selected() !== null) {
+            <div class="flex flex-col gap-1.5">
+              <label class="text-muted-foreground text-xs font-semibold" [for]="textId()">
+                {{ textLabel() }}
+                @if (textOptional()) {
+                  <span class="font-normal">(optional)</span>
                 }
-                {{ action.label }}
-              </button>
-            }
-            @if (d.kind === 'QUESTION' && options().length > 0 && !ready()) {
-              <span class="text-muted-foreground text-xs">Pick an option or write an answer.</span>
-            }
-            @if (actionNeedsText() && !text().trim()) {
-              <span class="text-muted-foreground text-xs" data-testid="decision-needs-note"
-                >Sending it back needs a note: what should change.</span
-              >
-            }
-            <p class="text-muted-foreground w-full text-xs" data-testid="decision-hint">
-              {{ hint() }}
-            </p>
-            @if (d.approverGroupName && !d.twoApprovers) {
-              <p class="text-muted-foreground w-full text-xs" data-testid="decision-team">
-                For the team {{ d.approverGroupName }}: whoever decides first decides for everyone.
-                A team’s approval is decided here in Tinfirm, never through an AI client.
+              </label>
+              <textarea
+                #textInput
+                hlmTextarea
+                rows="2"
+                class="max-h-60 min-h-16 [field-sizing:content]"
+                [id]="textId()"
+                [attr.maxlength]="maxText"
+                [value]="text()"
+                [disabled]="busy()"
+                (input)="text.set(textInput.value)"
+              ></textarea>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              @for (action of actions(); track action.id) {
+                <button
+                  hlmBtn
+                  size="sm"
+                  type="button"
+                  class="h-auto min-h-8 whitespace-normal max-md:min-h-11"
+                  [variant]="action.primary ? 'default' : 'outline'"
+                  [attr.data-testid]="'decide-' + action.id"
+                  [disabled]="
+                    busy() ||
+                    (action.outcome === 'ANSWERED' && !ready()) ||
+                    (!!action.needsText && !text().trim())
+                  "
+                  (click)="send(action)"
+                >
+                  @if (busy() && sending() === action.id) {
+                    <hlm-spinner class="size-3.5" aria-hidden="true" />
+                  }
+                  {{ action.label }}
+                </button>
+              }
+              @if (d.kind === 'QUESTION' && options().length > 0 && !ready()) {
+                <span class="text-muted-foreground text-xs"
+                  >Pick an option or write an answer.</span
+                >
+              }
+              @if (actionNeedsText() && !text().trim()) {
+                <span class="text-muted-foreground text-xs" data-testid="decision-needs-note"
+                  >Sending it back needs a note: what should change.</span
+                >
+              }
+              <p class="text-muted-foreground w-full text-xs" data-testid="decision-hint">
+                {{ hint() }}
               </p>
-            }
-          </div>
+              @if (d.approverGroupName && !d.twoApprovers) {
+                <p class="text-muted-foreground w-full text-xs" data-testid="decision-team">
+                  For the team {{ d.approverGroupName }}: whoever decides first decides for
+                  everyone. A team’s approval is decided here in Tinfirm, never through an AI
+                  client.
+                </p>
+              }
+            </div>
+          }
         } @else if (takesBack()) {
           <ng-container [ngTemplateOutlet]="ownApprovalBlock" />
         } @else {
@@ -1044,6 +1083,8 @@ export class DecisionCard {
   private readonly notify = inject(Notify);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  /** The conversation's message box, where the card stands in one; null elsewhere. */
+  private readonly box = inject(OwnAnswer, { optional: true });
 
   readonly decision = input.required<Decision>();
   readonly companyId = input.required<string>();
@@ -1066,6 +1107,10 @@ export class DecisionCard {
 
   protected readonly maxText = MAX_TEXT;
   protected readonly accessOptions = ACCESS_OPTIONS;
+  protected readonly optionRow =
+    'group/option hover:bg-accent focus-visible:ring-ring/50 aria-pressed:border-primary flex min-h-11 w-full min-w-0 items-center gap-3 rounded-xl border px-3.5 py-2 text-start text-[0.9375rem] leading-snug outline-none focus-visible:ring-3 disabled:opacity-50';
+  protected readonly optionMark =
+    'border-input group-aria-pressed/option:border-primary size-[18px] shrink-0 rounded-full border-[1.5px] group-aria-pressed/option:border-[6px]';
   protected readonly inlineCode =
     'bg-code rounded px-1 font-mono text-[0.8125rem] font-medium break-all';
   protected readonly inline = computed(() => this.appearance() === 'inline');
@@ -1118,6 +1163,16 @@ export class DecisionCard {
       : this.hint();
   });
   protected readonly options = computed<readonly string[]>(() => this.decision().options ?? []);
+  /** An open question: its card leads with the question, not with who asks. */
+  protected readonly asks = computed(
+    () => this.decision().kind === 'QUESTION' && this.decision().status === 'OPEN',
+  );
+  /** The reader's own words go in the page's message box, not in a box of the card's own. */
+  protected readonly handsOver = computed(
+    () => this.decision().kind === 'QUESTION' && !!this.box?.available(),
+  );
+  /** The message box takes the answer to this question now. */
+  protected readonly writing = computed(() => this.box?.to()?.decisionId === this.decision().id);
   protected readonly writes = computed<readonly string[]>(
     () => this.decision().subject?.writes ?? [],
   );
@@ -1191,6 +1246,15 @@ export class DecisionCard {
     }
   });
 
+  constructor() {
+    // Answered elsewhere, or gone: the message box takes messages again.
+    effect(() => {
+      const d = this.decision();
+      if (d.status !== 'OPEN') untracked(() => this.box?.release(d.id));
+    });
+    inject(DestroyRef).onDestroy(() => this.box?.release(untracked(this.decision).id));
+  }
+
   protected setAccess(value: string): void {
     if (value === 'READ' || value === 'WRITE') this.access.set(value);
   }
@@ -1198,6 +1262,32 @@ export class DecisionCard {
   protected pick(option: string): void {
     this.selected.set(this.selected() === option ? null : option);
     this.missing.set(null);
+    this.box?.release(this.decision().id);
+  }
+
+  /** "My own answer": the page's message box takes it, and sends it as this card does. */
+  protected writeOwn(): void {
+    const d = this.decision();
+    if (this.writing()) {
+      this.box?.release(d.id);
+      return;
+    }
+    this.selected.set(null);
+    this.box?.to.set({
+      decisionId: d.id,
+      question: d.question ?? '',
+      send: async (text) => {
+        // The message box takes longer messages than an answer may be: nothing is cut unseen.
+        if (text.length > MAX_TEXT) {
+          this.notify.warning('This answer is too long', 'An answer takes 20,000 characters.');
+          return false;
+        }
+        this.text.set(text);
+        const sent = await this.send(this.actions()[0]);
+        this.text.set('');
+        return sent;
+      },
+    });
   }
 
   protected setText(value: string): void {
@@ -1224,21 +1314,22 @@ export class DecisionCard {
     );
   }
 
-  protected async send(action: DecisionAction): Promise<void> {
+  /** Sends the decision; whether the server took it. */
+  protected async send(action: DecisionAction): Promise<boolean> {
     const d = this.decision();
     const text = this.text().trim().slice(0, MAX_TEXT);
     const option = this.selected();
-    if (this.busy()) return;
+    if (this.busy()) return false;
     // The card's buttons wait disabled; inline, they say what is missing.
     if (action.outcome === 'ANSWERED' && option === null && !text) {
       this.missing.set(
         this.options().length > 0 ? 'Pick an option or write an answer.' : 'Write an answer first.',
       );
-      return;
+      return false;
     }
     if (action.needsText && !text) {
       this.missing.set('Sending it back needs a note: what should change.');
-      return;
+      return false;
     }
     const body: DecideRequest = {};
     if (action.outcome === 'ANSWERED') {
@@ -1267,6 +1358,7 @@ export class DecisionCard {
       this.selected.set(null);
       this.takingBack.set(false);
       this.decided.emit(updated);
+      return true;
     } catch (error) {
       this.submission.settle(error);
       this.notify.error("Couldn't send the decision", error);
@@ -1283,6 +1375,7 @@ export class DecisionCard {
       ) {
         this.outdated.emit();
       }
+      return false;
     } finally {
       this.busy.set(false);
       this.sending.set(null);

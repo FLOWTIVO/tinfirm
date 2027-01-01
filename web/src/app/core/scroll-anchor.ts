@@ -1,163 +1,147 @@
+import { computed, DestroyRef, inject, signal } from '@angular/core';
+
 /**
- * Scrolling the page around a live run (DESIGN.md, The Thread): the page keeps
- * the end of the thread, its composer included, in view while the thread grows and the reader is
- * at that end, and keeps the answer where the reader sees it when the run's work folds above it.
- * It follows the thread's end, not the page's: what lies beside or below the thread (the work
- * item's side column on a narrow screen) never stops it, so it behaves alike at every width. The
- * page scrolls the document (the shell has no scrolling container). Adjustments that keep
- * something in place are instant jumps; a scroll that brings something into view is smooth unless
- * the reader prefers reduced motion.
+ * Scrolling a thread inside its own scroller (DESIGN.md, The Thread; ADR-0145). Nothing but the
+ * reader moves the thread while they read: it opens at its newest entry, follows its end only while
+ * the reader is there, and lets go the moment they scroll up or unfold something. Adjustments that
+ * keep something in place are instant jumps; a scroll that brings something into view is smooth
+ * unless the reader prefers reduced motion.
  */
 
-/** Distance from an end (px) that still counts as being at the end. */
-export const PAGE_END_THRESHOLD = 160;
+/** Distance from the end (px) that still counts as being at the end. */
+const AT_END = 24;
 
-/** How long (ms) a position is held while the page re-reads the turn that replaces a live run. */
-export const HOLD_MS = 4000;
+/** Distance from the end (px) from which the way back to it is offered. */
+const AWAY = 160;
 
 export function prefersReducedMotion(doc: Document): boolean {
   return doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true;
 }
 
 /**
- * The bottom of what the reader sees, in viewport coordinates: the visual viewport's, which an
- * on-screen keyboard or a pinch zoom makes shorter than the window, else the window's.
+ * What the thread keeps in place as it grows: the entry it opened at (`entry`), its end (`end`), or
+ * nothing, once the reader scrolled on their own (`reader`).
  */
-export function visibleBottom(view: Window): number {
-  const visual = view.visualViewport;
-  return visual ? visual.offsetTop + visual.height : view.innerHeight;
-}
+type Hold = 'entry' | 'end' | 'reader';
 
-/** The top of what the reader sees, in viewport coordinates (a pinch zoom moves it down). */
-export function visibleTop(view: Window): number {
-  return view.visualViewport?.offsetTop ?? 0;
-}
+/** The scrolling of one thread; made in a component's constructor, which gives it its elements. */
+export class ThreadScroll {
+  private hold: Hold = 'end';
+  private entry: Element | null = null;
+  /** How far under the top the entry stays, for what it follows to show too. */
+  private inset = 0;
+  /** Where this last scrolled to, to tell the reader's scrolling from its own. */
+  private own = -1;
+  private readonly below = signal(0);
 
-/**
- * Follows the end of an element (a thread with its composer) while it grows: once following, each
- * `follow` jumps the page (instantly: following must never animate) so the element's end sits at
- * the bottom of what the reader sees, and never scrolls up. The reader follows while they see the
- * end of `reached` (the thread's turns, above its composer) or it lies just below; not when it is
- * above them (they scrolled past a short thread, to a taller side column). `measure` on every
- * scroll notes it, `start` says they wrote at the end, `stop` that they turned to something else
- * or the element is another one now, and `recheck` after every render stops following once that
- * end is out of reach without a scroll (an earlier turn's work opened), so a later change does not
- * pull them away from it. While the reader is in a menu or a dialog, `follow` holds the page still.
- */
-export class EndFollower {
-  private following = false;
+  /** The reader is far enough from the end to be offered the way back. */
+  readonly away = computed(() => this.below() > AWAY);
+
+  private readonly onScroll = () => {
+    const box = this.scroller();
+    if (!box) return;
+    this.measure();
+    if (Math.abs(box.scrollTop - this.own) <= 1) return;
+    this.hold = this.below() <= AT_END ? 'end' : 'reader';
+  };
+  /** What the reader unfolds grows under their finger, not away from it. */
+  private readonly onClick = (event: Event) => {
+    if ((event.target as Element | null)?.closest?.('[aria-expanded], summary')) {
+      this.hold = 'reader';
+    }
+  };
+  private readonly observer =
+    typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => this.keep());
+  private watched: HTMLElement | undefined;
 
   constructor(
-    private readonly doc: Document,
-    /** The element whose end stays in view. */
-    private readonly end: () => Element | null | undefined,
-    /** The element whose end the reader sees while following; by default the same. */
-    private readonly reached: () => Element | null | undefined = end,
-  ) {}
-
-  get active(): boolean {
-    return this.following;
+    private readonly scroller: () => HTMLElement | undefined,
+    /** What grows in it. */
+    private readonly content: () => HTMLElement | undefined,
+  ) {
+    inject(DestroyRef).onDestroy(() => this.unwatch());
   }
 
-  /** Notes whether the reader is at the end of `reached`: in view, or less than the threshold below. */
-  measure(): void {
-    this.following = this.reachable();
+  /** Watches the elements as they are now; after each render, since they come with the content. */
+  watch(): void {
+    const box = this.scroller();
+    if (box === this.watched) return;
+    this.unwatch();
+    this.watched = box;
+    if (!box) return;
+    box.addEventListener('scroll', this.onScroll, { passive: true });
+    box.addEventListener('click', this.onClick);
+    this.observer?.observe(box);
+    const content = this.content();
+    if (content) this.observer?.observe(content);
   }
 
-  start(): void {
-    this.following = true;
+  /** Opens at an entry, its top `inset` px under the top; at the end when everything after fits. */
+  openAt(entry: Element | null | undefined, inset: number): void {
+    this.entry = entry ?? null;
+    this.inset = inset;
+    this.hold = entry ? 'entry' : 'end';
+    this.keep();
   }
 
-  /** Stops following when the end of `reached` lies out of reach; never starts it. */
-  recheck(): void {
-    if (this.following && !this.reachable()) this.following = false;
-  }
-
-  stop(): void {
-    this.following = false;
-  }
-
+  /** The reader wrote, or went on from a card: the end stays in view from now on. */
   follow(): void {
-    if (!this.following || this.inOverlay()) return;
-    const below = this.below(this.end());
-    if (below > 0 && Number.isFinite(below)) this.doc.defaultView?.scrollBy?.(0, below);
+    this.hold = 'end';
+    this.keep();
   }
 
-  /**
-   * Whether the reader is in a menu or a dialog they opened: the page holds still under it, so that
-   * a growing turn does not carry the menu away with its trigger.
-   */
-  private inOverlay(): boolean {
-    return !!this.doc.activeElement?.closest?.(
-      '[role="menu"], [role="dialog"], [role="alertdialog"]',
-    );
+  /** Follows the end on, when the reader is at it now: before something there changes. */
+  followIfAtEnd(): void {
+    this.measure();
+    if (this.below() <= AT_END) this.hold = 'end';
   }
 
-  private reachable(): boolean {
-    const element = this.reached();
-    const view = this.doc.defaultView;
-    if (!element || !view) return false;
-    const bottom = element.getBoundingClientRect().bottom;
-    return bottom > visibleTop(view) && bottom - visibleBottom(view) < PAGE_END_THRESHOLD;
+  /** Brings the end into view, where the thread is followed again. */
+  toEnd(): void {
+    const box = this.scroller();
+    box?.scrollTo?.({
+      top: box.scrollHeight,
+      behavior: prefersReducedMotion(box.ownerDocument) ? 'auto' : 'smooth',
+    });
   }
 
-  /** How far (px) the element's end lies below what the reader sees; infinite without one. */
-  private below(element: Element | null | undefined): number {
-    const view = this.doc.defaultView;
-    if (!element || !view) return Number.POSITIVE_INFINITY;
-    return element.getBoundingClientRect().bottom - visibleBottom(view);
-  }
-}
-
-/** Brings the element into view at the end of the viewport, smoothly unless motion is reduced. */
-export function revealAtEnd(doc: Document, element: Element | null | undefined): void {
-  element?.scrollIntoView?.({
-    behavior: prefersReducedMotion(doc) ? 'auto' : 'smooth',
-    block: 'end',
-  });
-}
-
-/**
- * Holds the bottom edge of an element at its place in the viewport while the content inside or
- * above it changes: `start` notes where the edge is (only when it is on screen), `keep` scrolls by
- * however far it moved since, until `HOLD_MS` passed or the reader scrolls on their own (`stop`).
- */
-export class PositionHold {
-  private edge: number | null = null;
-  private until = 0;
-
-  constructor(
-    private readonly doc: Document,
-    private readonly now: () => number = () => Date.now(),
-  ) {}
-
-  get active(): boolean {
-    return this.edge !== null && this.now() <= this.until;
+  /** Brings an element in it into view, and the focus to it or to what to act on in it. */
+  reveal(element: HTMLElement, focus = element): void {
+    element.scrollIntoView?.({
+      behavior: prefersReducedMotion(element.ownerDocument) ? 'auto' : 'smooth',
+      block: 'center',
+    });
+    focus.focus({ preventScroll: true });
   }
 
-  start(element: Element | null | undefined): void {
-    const view = this.doc.defaultView;
-    if (!element || !view) return;
-    const edge = element.getBoundingClientRect().bottom;
-    if (edge <= 0 || edge > view.innerHeight) {
-      this.stop();
-      return;
+  private keep(): void {
+    const box = this.scroller();
+    if (!box) return;
+    if (this.hold === 'entry' && !this.entry?.isConnected) this.hold = 'reader';
+    if (this.hold !== 'reader') {
+      const end = box.scrollHeight - box.clientHeight;
+      const top =
+        this.hold === 'entry'
+          ? this.entry!.getBoundingClientRect().top -
+            box.getBoundingClientRect().top +
+            box.scrollTop -
+            this.inset
+          : end;
+      box.scrollTop = Math.max(0, Math.min(end, top));
+      this.own = box.scrollTop;
     }
-    this.edge = edge;
-    this.until = this.now() + HOLD_MS;
+    this.measure();
   }
 
-  keep(element: Element | null | undefined): void {
-    if (!element || this.edge === null) return;
-    if (!this.active) {
-      this.stop();
-      return;
-    }
-    const delta = element.getBoundingClientRect().bottom - this.edge;
-    if (delta !== 0) this.doc.defaultView?.scrollBy?.(0, delta);
+  private measure(): void {
+    const box = this.scroller();
+    if (box) this.below.set(box.scrollHeight - box.clientHeight - box.scrollTop);
   }
 
-  stop(): void {
-    this.edge = null;
+  private unwatch(): void {
+    this.watched?.removeEventListener('scroll', this.onScroll);
+    this.watched?.removeEventListener('click', this.onClick);
+    this.observer?.disconnect();
+    this.watched = undefined;
   }
 }

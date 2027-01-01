@@ -17,7 +17,6 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['inbox', 'everyone'],
   ['conversations', 'everyone'],
   ['conversations/new', 'worker'],
-  ['conversations/:conversationId', 'everyone'],
   ['runs/:runId', 'everyone'],
   ['agents', 'everyone'],
   ['agents/new', 'worker'],
@@ -55,6 +54,17 @@ describe('the routes of the plan (§3 to §5)', () => {
     expect(guards.includes(companyAdminGuard)).toBe(who === 'admin');
     expect(guards.includes(companyMemberGuard)).toBe(who === 'member');
     expect(guards.includes(companyWorkerGuard)).toBe(who === 'worker');
+  });
+
+  it('opens a conversation inside the list, which stays while it is open (ADR-0145)', () => {
+    const list = route('conversations');
+    expect(list?.data?.['screen']).toBe('list');
+    expect(list?.children?.map((r) => r.path)).toEqual([':conversationId']);
+    expect(list?.children?.[0].data?.['screen']).toBe('page');
+    expect(list?.children?.[0].canActivate).toBeUndefined();
+    // "New conversation" is a page of its own, before the list takes what follows it.
+    const paths = companyRoutes.map((r) => r.path);
+    expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
   });
 
   it('builds the trigger pages (W5)', () => {

@@ -44,7 +44,7 @@ When the agent works with code, its repositories show as chips under your messag
 
 ## Write the first message
 
-Your message is Markdown, up to 100,000 characters. Its first line that is not blank becomes the conversation's title, without a heading's `#`: the page shows the title as you type. You can rename the conversation later with the pencil beside its title (**Rename** in the menu on a phone), up to 200 characters.
+Your message is Markdown, up to 100,000 characters. Its first line that is not blank becomes the conversation's title, without a heading's `#`: the page shows the title as you type. You can rename the conversation later with **Rename** in its menu, up to 200 characters.
 
 **Start** sends the message once. If the network fails, choose **Start** again: the conversation is still started only once.
 
@@ -57,10 +57,10 @@ The first message takes no files. Add them once the conversation is open ([below
 Each time the agent works, it runs a **turn** on a runner host, in a sandbox of its own. The turn running now sits at the end of the thread:
 
 - While it waits for a runner host, a line says why, with a link to what fixes it: **Your budget**, **Connect the account**, **Open the agent**, **Your runner hosts**.
-- While it works, the line reads **Working**, then how long, the phase and its latest step, such as *Read src/app.ts*. What the agent says so far shows under it.
+- While it works, the line reads **Working**, then how long and its latest step, such as *Read src/app.ts*. What the agent says so far shows under it.
 - **Show work** unfolds every step in place: tool calls, thoughts, the plan, git. **View run** opens the run's own page.
 
-A finished turn stays in the thread as the agent speaking: what it said, **Show work** (*Worked for 6m 12s · 14 tool calls · 2 messages*), and a status line with the outcome, how long it took, what it pushed (*Pushed 2 commits to* its branch, or *No changes*), the change requests it opened, its commit and its cost. A cost marked `~` is Tinfirm's estimate, the tokens its relay counted at the gateway's prices, until the gateway's record settles, a few minutes after the turn; *subscription* means it cost nothing. The runtime's own figure is never shown as a cost. The turn's name line says why it ran: *first message*, *a new message*, *after a decision*, *after an account was connected*, *run again*.
+A finished turn stays in the thread as the agent speaking: its work in one line (*Worked for 6m 12s, 14 steps*), its answer, and what it made, each to open from there. Choose the line of work to see every step, and under them the turn's status: the outcome, which turn it was and why it ran, what it pushed (*Pushed 2 commits to* its branch, or *No changes*), the change requests it opened, its commit and its cost. A turn that did not simply complete shows its status at once. A long answer of an earlier turn is cut; **Show all of this answer** unfolds it. A cost marked `~` is Tinfirm's estimate, the tokens its relay counted at the gateway's prices, until the gateway's record settles, a few minutes after the turn; *subscription* means it cost nothing. The runtime's own figure is never shown as a cost. The reasons a turn runs: *first message*, *a new message*, *after a decision*, *after an account was connected*, *run again*.
 
 | Outcome | Meaning |
 |---|---|
@@ -73,15 +73,21 @@ A finished turn stays in the thread as the agent speaking: what it said, **Show 
 
 ### The conversation's page
 
-Above the thread, the header shows the title, the state, the agent, the conversation's key and branch, the subject, and the badge **AI client** when you started it from an AI client. The state reads as in [the list](#the-conversations-list), or **New** before the first turn, **Idle** when nothing waits and you write next, **Cancelled**, **Agent paused** or **Ended**. One line says who acts and who pays; **Details** opens it in full. Beside the thread (behind **Details** on a smaller screen) the conversation lists:
+A conversation opens at what waits for you, or at the newest answer. Scroll up for what came before; the arrow at the lower right leads back to the end. The page follows the agent's answer while you are at the end, and stands still while you read elsewhere.
 
-- **Outputs** and **Files** (below);
-- **Workspace**: each repository, read-only and why, and *added on request* for one an approval added;
-- **Network hosts** the next turn may reach, and those granted in this conversation;
-- **Cost**: what the conversation cost so far, with its tokens;
-- **Turns**: each turn, its time and status, linking to its run.
+The header shows the title, the state and the agent. The state reads as in [the list](#the-conversations-list), with **Needs you** before what it asks, or **Cancelled**, **Agent paused** or **Ended**. When nothing waits and you write next, there is none.
 
-A conversation that lives in a chat, such as a direct message to the Tinfirm bot, takes its messages there: in Tinfirm, the composer says where to write, and its cards stay answerable. See [Talk to agents in Slack and Microsoft Teams](chats.md).
+The conversation's files and details stand beside the thread. On a phone they are the tabs **Files** and **Details**.
+
+- **Files**: what the agent made and what you added ([below](#add-files)).
+- **Details** starts with the agent, the conversation's key and branch, the subject, and the badge **AI client** when you started it from an AI client. Under it, choose a line to unfold it:
+    - **Who acts and who pays**, as before you started;
+    - **Who can read this** ([below](#who-can-read-your-conversation));
+    - **Repositories and network**: each repository, read-only and why, and *added on request* for one an approval added; the network hosts the next turn may reach, and those granted in this conversation;
+    - **Cost**: what the conversation cost so far, with its tokens;
+    - **Turns**: each turn, its time and status, linking to its run.
+
+A conversation that lives in a chat, such as a direct message to the Tinfirm bot, takes its messages there: in Tinfirm, a note says where to write, and its cards stay answerable. See [Talk to agents in Slack and Microsoft Teams](chats.md).
 
 ### The run page
 
@@ -91,7 +97,7 @@ A conversation that lives in a chat, such as a direct message to the Tinfirm bot
 
 ## Write while a turn runs
 
-You don't have to wait for a turn to end. A message you send while the agent works goes to the running turn: the agent takes it after its current step, before it calls the model again. The composer says so: *… is at work: it takes your message after its current step, or in the next turn.*
+You don't have to wait for a turn to end. A message you send while the agent works goes to the running turn: the agent takes it after its current step, before it calls the model again. The message box says so: *… is at work: it takes your message after its current step, or in the next turn.*
 
 In the thread, your message first reads **Sending to {agent}…**, then **{agent} took it while working**, under that turn. Steering works with the Claude Code, Codex and pi runtimes, on a runner host recent enough to take it. When the runtime or the host cannot take it (OpenCode cannot), or the turn ends first, the message reads **Waits for the next turn**, and the next turn takes it.
 
@@ -99,7 +105,7 @@ A message that answers the agent's open questions always waits for the next turn
 
 ## Add files
 
-Choose **Add a file** under **Files**, or the attach button in the composer. Every later turn reads the conversation's files, read-only, under `/attachments`. Only the conversation's person adds and deletes files, and only while it is open.
+Choose the paper clip beside the message box, or **Add a file** under **Files**. Every later turn reads the conversation's files, read-only, under `/attachments`. Only the conversation's person adds and deletes files, and only while it is open.
 
 | Limit | By default |
 |---|---|
@@ -121,10 +127,10 @@ Tinfirm scans every file for credentials before it stores it, and tells you what
 
 ## What a turn produces
 
-**Outputs** lists what the conversation produced, each linked to the turn that made it:
+**Made by the agent**, in **Files**, lists what the conversation produced, each linked to the turn that made it. What a turn made stands under its answer too.
 
 - **Change requests.** After a turn that pushed to a repository, Tinfirm opens a pull request or merge request: at once, or after your approval, as the agent's tools say. Each shows its state at the code host: **Open**, **Draft**, **Merged**, **Closed**.
-- **Documents.** Files the agent writes to its output folder, or saves with its `save_artifact` tool, become documents of the conversation. They are scanned like your files, and listed under **Files** too, *saved by* the agent. Preview or download them.
+- **Documents.** Files the agent writes to its output folder, or saves with its `save_artifact` tool, become documents of the conversation. They are scanned like your files. Preview or download them.
 - **Links.** A link the agent saves with `save_artifact`, such as a page it created in another system.
 
 A personal conversation publishes nothing by itself: about an issue, it writes there only through the agent's tools, each under its approval rules.
@@ -133,10 +139,10 @@ A personal conversation publishes nothing by itself: about an issue, it writes t
 
 When the agent needs you, it stops and asks, in the thread and in your [inbox](inbox.md):
 
-- A **question**, often with options. Pick one or write an answer, and **Send answer**. You can also answer by writing in the composer with **This answers the open question** ticked. The agent goes on once no question is open.
+- A **question**, often with options. Pick one and **Send answer**, or choose **My own answer** and write it in the message box. You can also write a message with **This answers the open question** ticked. The agent goes on once no question is open.
 - An **approval**: a tool call that asks first, a repository or a network host it wants, or a change request to open. **Approve** or **Deny**, with a note if you like.
 
-While such a card is out of view, it is pinned above the composer, so you can decide it from wherever you read. [Your inbox](inbox.md) describes each kind and what your decision does.
+While such a card is out of view, a line above the message box says what waits, and its button takes you to the card. [Your inbox](inbox.md) describes each kind and what your decision does.
 
 ## Accounts for the conversation's life
 
@@ -182,23 +188,25 @@ A conversation also ends by itself when its agent is deleted, when you leave the
 
 ## The Conversations list
 
-**Conversations** lists your conversations. What needs you comes first, under **Needs you**; then **Other conversations**, newest activity first. Each row shows the agent, the subject, the trigger that started it, the number of turns, the settled cost, the tokens and the conversation's key, with a badge of what it waits on:
+**Conversations** lists your conversations. What needs you comes first, under **Needs you**; then **Everything else**, newest activity first. Each row shows the agent, the subject, when something last happened and the title, then what it waits on and what was said last: the agent's open question, its newest answer, or your message. A small bolt marks a conversation that a trigger started. On a wide screen each row shows the settled cost too; the rest is in the conversation's **Details**.
 
-| Badge | Meaning |
+When you go back from a conversation, the list is where you left it. On a wide screen it stays beside the open conversation.
+
+| State | Meaning |
 |---|---|
-| **Needs you · Question**, **· Approval**, **· Review**, **· Account** | You must answer, decide or connect |
+| **Question**, **Approval**, **Review** or **Account**, in orange | It needs you: answer, decide or connect |
 | **Working** | The agent works now |
 | **Waiting · …** | A turn waits to run, and why: *Queued*, *Budget spent*, *Account needed*, *Agent paused*, *Host offline*, *Host busy*, *No runner host*, *Nobody can pay*, *Retrying soon* |
 | **Turn failed**, **Stopped · Time limit** | The last turn failed or stopped; open it to retry or continue |
-| **Ended: …** | Ended, and why |
+| **Ended** | It takes nothing more; the row says why when it did not end by your choice |
 
-Narrow the list with **Show** (**All**, **Open**, **Needs a person**, **Working**, **Waiting for a runner**, **Ended**), by **Agent**, and by **Trigger** when triggers' conversations are among them (**Any, or none** shows them all). The filters stay in the page's address, so you can bookmark a view.
+The pills above the list show **All**, those that need you, **Working**, **Open**, **Ended** or **Waiting for a runner**. **Filter** narrows them by **Agent**, and by **Trigger** when triggers' conversations are among them. Each filter you picked shows above the list; choose it to take it away. The filters stay in the page's address, so you can bookmark a view.
 
 The conversations of a trigger you wrote, or whose team you are in, are listed here too. On a trigger's page, the link *{n} open conversations* beside **Firings** opens this list filtered by that trigger. [Write a trigger](triggers.md) explains triggers' conversations.
 
 ## Conversations about an issue
 
-Switch the list to **By subject** to see every issue and change request your conversations are about, with how many there are and how many are open. **Show conversations** lists them. Conversations are independent: several can work on one issue at once, each with its own branch and workspace.
+Choose **Filter**, then **By issue**, to see every issue and change request your conversations are about, with how many there are and how many are open. **Show conversations** lists them. Conversations are independent: several can work on one issue at once, each with its own branch and workspace.
 
 ## A shadow conversation
 
@@ -218,8 +226,8 @@ To make a test case of a conversation, choose **Save as a test case** in its men
 
 Your conversations are yours. Other members, Admins included, do not see them. The company's Owners can read any conversation in full, for support and audit. Each read is recorded in the audit log, and you are shown it.
 
-On your conversation, beside the line of who acts and who pays, an eye button says **The Owner can read this**, followed by *nobody has*, *read once*, *read 3 times* or *2 people read it*. It opens **Who else read it**: *The company's Owner can read this conversation in full. Each read is recorded in the audit log and listed here.* Then, for each Owner who read it, what they read and how often, such as *Olga Owner read the conversation, its transcripts and a file's content, 3 times*, with when they last and first read it. When the agent asked two people to approve a call, an Owner or Admin who opened that call is listed too, as having read *a call it asks two people to approve*: they see that call and nothing else of the conversation. *Nobody but you has read it* until someone does. Reading the list yourself is not a read. On a phone the list is under **Details**.
+In your conversation's **Details**, the line **Who can read this** says *The Owner can; nobody has*, or how often it was read. Unfold it for the list: *The company's Owner can read this conversation in full. Each read is recorded in the audit log and listed here.* Then, for each Owner who read it, what they read and how often, such as *Olga Owner read the conversation, its transcripts and a file's content, 3 times*, with when they last and first read it. When the agent asked two people to approve a call, an Owner or Admin who opened that call is listed too, as having read *a call it asks two people to approve*: they see that call and nothing else of the conversation. *Nobody but you has read it* until someone does. Reading the list yourself is not a read.
 
-An Owner who opens your conversation sees *{you}'s conversation. Only {you} writes, decides and connects accounts here. Your read is recorded.* An Owner may cancel, retry or end it, but never writes in it, answers or approves for you. On **Conversations**, an Owner can switch to **Everyone's**, under a banner that says each conversation opened is recorded. [The audit log](../admin-guide/audit-log.md#when-an-owner-reads-a-personal-conversation) describes the Owner's side.
+An Owner who opens your conversation sees *{you}'s conversation. Only {you} writes, decides and connects accounts here. Your read is recorded.* An Owner may cancel, retry or end it, but never writes in it, answers or approves for you. On **Conversations**, an Owner can choose **Everyone's** under **Filter**. A banner says that each conversation opened is recorded, and the rows do not show what was said. [The audit log](../admin-guide/audit-log.md#when-an-owner-reads-a-personal-conversation) describes the Owner's side.
 
 A conversation you start from an AI client, a chat direct message or an add-in is personal in the same way.

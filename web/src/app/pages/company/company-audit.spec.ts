@@ -145,7 +145,7 @@ describe('CompanyAudit', () => {
     expect(el.querySelector('app-audit-export')).not.toBeNull();
   });
 
-  it.each<[string, Record<string, string>, Record<string, string>, string[]]>([
+  it.each<[string, Record<string, string>, Record<string, string>, unknown[]]>([
     ['no filter', {}, {}, []],
     ['an action prefix', { action: 'tool.' }, { action: 'tool.' }, ['Action tool.']],
     [
@@ -157,7 +157,7 @@ describe('CompanyAudit', () => {
         from: new Date(2026, 9, 1).toISOString(),
         to: new Date(2026, 9, 3).toISOString(),
       },
-      ['By Alice Analyst', '1 Oct to 2 Oct'],
+      ['By Alice Analyst', expect.stringMatching(/^1 Oct( 2026)? to 2 Oct( 2026)?$/)],
     ],
     [
       'a conversation and whom they are about',

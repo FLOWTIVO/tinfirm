@@ -1,259 +1,181 @@
-import {
-  EndFollower,
-  HOLD_MS,
-  PositionHold,
-  prefersReducedMotion,
-  revealAtEnd,
-  visibleBottom,
-} from './scroll-anchor';
+import { TestBed } from '@angular/core/testing';
+import { prefersReducedMotion, ThreadScroll } from './scroll-anchor';
+
+/** What a ResizeObserver would report: the thread grew. */
+const grown: (() => void)[] = [];
 
 /**
- * A document whose page is `scrollHeight` tall, scrolled to `scrollTop`, in a window 800 px high;
- * `visual` is its visual viewport, when the test gives one (an on-screen keyboard).
+ * A scroller 600 px high with a thread `height` px tall, whose entry `at` px down it is what the
+ * page opens at. The elements are real; only what a browser would lay out is set by hand.
  */
-function fakeDocument(options: {
-  scrollHeight: number;
-  scrollTop: number;
-  reduce?: boolean;
-  visual?: { offsetTop: number; height: number };
-}) {
-  const scrollBy = vi.fn();
-  const view = {
-    innerHeight: 800,
-    visualViewport: options.visual ?? null,
-    scrollBy,
-    matchMedia: (query: string) => ({
-      matches: query.includes('reduce') ? (options.reduce ?? false) : false,
-    }),
-  };
-  const doc = {
-    defaultView: view,
-    documentElement: { scrollHeight: options.scrollHeight, scrollTop: options.scrollTop },
-  } as unknown as Document;
-  return { doc, scrollBy };
-}
-
-/** An element whose bottom edge sits at `bottom` px from the viewport's top. */
-function element(bottom: number) {
-  const rect = { bottom };
+function aThread(height: number, at = 0) {
+  const box = document.createElement('div');
+  const content = box.appendChild(document.createElement('div'));
+  const entry = content.appendChild(document.createElement('article'));
+  document.body.append(box);
+  const size = { height, at };
+  let top = 0;
+  Object.defineProperties(box, {
+    clientHeight: { value: 600 },
+    scrollHeight: { get: () => size.height },
+    scrollTop: { get: () => top, set: (value: number) => (top = value) },
+  });
+  entry.getBoundingClientRect = () => ({ top: size.at - top }) as DOMRect;
+  box.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+  box.scrollTo = vi.fn() as unknown as typeof box.scrollTo;
+  const scroll = TestBed.runInInjectionContext(
+    () =>
+      new ThreadScroll(
+        () => box,
+        () => content,
+      ),
+  );
+  scroll.watch();
   return {
-    rect,
-    el: { getBoundingClientRect: () => rect, scrollIntoView: vi.fn() } as unknown as Element & {
-      scrollIntoView: ReturnType<typeof vi.fn>;
+    box,
+    content,
+    entry,
+    scroll,
+    grow(to: number) {
+      size.height = to;
+      grown.forEach((report) => report());
+    },
+    /** The reader scrolls by hand. */
+    read(to: number) {
+      top = to;
+      box.dispatchEvent(new Event('scroll'));
     },
   };
 }
 
-describe('scroll anchoring around a live run', () => {
-  it('sees to the bottom of the visual viewport when there is one, else of the window', () => {
-    const plain = fakeDocument({ scrollHeight: 3000, scrollTop: 0 }).doc.defaultView!;
-    expect(visibleBottom(plain)).toBe(800);
-    const keyboard = fakeDocument({
-      scrollHeight: 3000,
-      scrollTop: 0,
-      visual: { offsetTop: 40, height: 420 },
-    }).doc.defaultView!;
-    expect(visibleBottom(keyboard)).toBe(460);
-  });
-
-  it("follows an element's end while the reader sees the end it measures, never upward", () => {
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 1000 });
-    const thread = element(900);
-    const turns = element(760);
-    const follower = new EndFollower(
-      doc,
-      () => thread.el,
-      () => turns.el,
+describe('ThreadScroll', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly report: () => void) {}
+        observe() {
+          this.disconnect();
+          grown.push(this.report);
+        }
+        disconnect() {
+          const at = grown.indexOf(this.report);
+          if (at >= 0) grown.splice(at, 1);
+        }
+      },
     );
-    expect(follower.active).toBe(false);
-    follower.follow();
-    expect(scrollBy).not.toHaveBeenCalled();
-
-    // The reader sees the last turn; the composer under it is below the fold.
-    follower.measure();
-    expect(follower.active).toBe(true);
-    follower.follow();
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 100);
-    // The thread grows by 250 px: the page keeps its end at the bottom of the viewport.
-    thread.rect.bottom = 1050;
-    follower.follow();
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 250);
-    // Its end is in view: nothing scrolls, and never up.
-    thread.rect.bottom = 640;
-    follower.follow();
-    expect(scrollBy).toHaveBeenCalledTimes(2);
-
-    // The reader scrolled up, the last turn far below: no more following until they come back.
-    turns.rect.bottom = 1400;
-    follower.measure();
-    expect(follower.active).toBe(false);
-    thread.rect.bottom = 1600;
-    follower.follow();
-    expect(scrollBy).toHaveBeenCalledTimes(2);
-    // They wrote at the end: following again, whatever the last scroll said.
-    follower.start();
-    follower.follow();
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 800);
-    follower.stop();
-    follower.follow();
-    expect(scrollBy).toHaveBeenCalledTimes(3);
   });
 
-  it('holds the page still while the reader is in a menu or a dialog', () => {
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 1000 });
-    const thread = element(900);
-    const follower = new EndFollower(doc, () => thread.el);
-    follower.start();
-    const inside = (selector: string | null) =>
-      ({
-        closest: (query: string) => (selector && query.includes(selector) ? {} : null),
-      }) as Element;
-    const focus = (active: Element | null) =>
-      Object.defineProperty(doc, 'activeElement', { value: active, configurable: true });
-
-    focus(inside('menu'));
-    follower.follow();
-    expect(scrollBy).not.toHaveBeenCalled();
-    focus(inside('alertdialog'));
-    follower.follow();
-    expect(scrollBy).not.toHaveBeenCalled();
-    // Back on the page, the end is followed again.
-    focus(inside(null));
-    follower.follow();
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 100);
+  afterEach(() => {
+    TestBed.resetTestingModule();
+    document.body.replaceChildren();
+    vi.unstubAllGlobals();
   });
 
-  it('stops following once the end is out of reach without a scroll, and never starts so', () => {
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 1000 });
-    const thread = element(900);
-    const turns = element(760);
-    const follower = new EndFollower(
-      doc,
-      () => thread.el,
-      () => turns.el,
-    );
-    // Out of reach while not following: a recheck does not start it.
-    turns.rect.bottom = 1200;
-    follower.recheck();
-    expect(follower.active).toBe(false);
-
-    turns.rect.bottom = 760;
-    follower.measure();
-    // Within reach: it keeps following.
-    turns.rect.bottom = 900;
-    follower.recheck();
-    expect(follower.active).toBe(true);
-    // The reader opened an earlier turn's work: the end of the turns went 600 px further down.
-    turns.rect.bottom = 1500;
-    thread.rect.bottom = 1640;
-    follower.recheck();
-    expect(follower.active).toBe(false);
-    follower.follow();
-    expect(scrollBy).not.toHaveBeenCalled();
+  it('opens at the newest entry, and keeps it there while what is above it loads', () => {
+    const thread = aThread(3000, 1800);
+    thread.scroll.openAt(thread.entry, 16);
+    expect(thread.box.scrollTop).toBe(1784);
+    expect(thread.scroll.away()).toBe(true);
+    thread.grow(3400);
+    expect(thread.box.scrollTop).toBe(1784);
   });
 
-  it('does not follow an end the reader scrolled past, above what they see', () => {
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 1000 });
-    const thread = element(-40);
-    const turns = element(-180);
-    const follower = new EndFollower(
-      doc,
-      () => thread.el,
-      () => turns.el,
-    );
-    // A short thread beside a taller side column: the reader reads below the thread's end.
-    follower.measure();
-    expect(follower.active).toBe(false);
-    thread.rect.bottom = 1100;
-    follower.follow();
-    expect(scrollBy).not.toHaveBeenCalled();
-
-    // Following, then the end goes above the screen: a recheck stops it.
-    turns.rect.bottom = 700;
-    follower.measure();
-    expect(follower.active).toBe(true);
-    turns.rect.bottom = -10;
-    follower.recheck();
-    expect(follower.active).toBe(false);
+  it('opens at the end when everything after the entry fits', () => {
+    const thread = aThread(2000, 1800);
+    thread.scroll.openAt(thread.entry, 16);
+    expect(thread.box.scrollTop).toBe(1400);
+    expect(thread.scroll.away()).toBe(false);
   });
 
-  it('keeps the end above an on-screen keyboard, and follows nothing without an element', () => {
-    const { doc, scrollBy } = fakeDocument({
-      scrollHeight: 3000,
-      scrollTop: 1000,
-      visual: { offsetTop: 0, height: 420 },
-    });
-    const thread = element(500);
-    const follower = new EndFollower(doc, () => thread.el);
-    follower.measure();
-    follower.follow();
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 80);
-
-    const none = new EndFollower(doc, () => null);
-    none.measure();
-    expect(none.active).toBe(false);
-    none.start();
-    none.follow();
-    expect(scrollBy).toHaveBeenCalledTimes(1);
+  it('keeps the start of an entry that fitted in view, however much comes after it', () => {
+    const thread = aThread(2000, 1800);
+    thread.scroll.openAt(thread.entry, 16);
+    // At the end while the entry's start stays in view ...
+    thread.grow(2200);
+    expect(thread.box.scrollTop).toBe(1600);
+    // ... and no further: what the reader began to read is not pushed out.
+    thread.grow(3400);
+    expect(thread.box.scrollTop).toBe(1784);
+    expect(thread.scroll.away()).toBe(true);
   });
 
-  it('brings an element into view smoothly, at once when motion is reduced', () => {
-    const smooth = element(900);
-    revealAtEnd(fakeDocument({ scrollHeight: 0, scrollTop: 0 }).doc, smooth.el);
-    expect(smooth.el.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'end' });
+  it('follows the end as the thread grows, until the reader scrolls up', () => {
+    const thread = aThread(1000);
+    thread.scroll.openAt(null, 0);
+    thread.grow(1500);
+    expect(thread.box.scrollTop).toBe(900);
 
-    const reduced = fakeDocument({ scrollHeight: 0, scrollTop: 0, reduce: true }).doc;
-    expect(prefersReducedMotion(reduced)).toBe(true);
-    const instant = element(900);
-    revealAtEnd(reduced, instant.el);
-    expect(instant.el.scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'end' });
+    // A little above the end is enough: nothing pulls the reader back down.
+    thread.read(800);
+    thread.grow(2000);
+    expect(thread.box.scrollTop).toBe(800);
+    expect(thread.scroll.away()).toBe(true);
+
+    // Back at the end, it follows again.
+    thread.read(1400);
+    expect(thread.scroll.away()).toBe(false);
+    thread.grow(2300);
+    expect(thread.box.scrollTop).toBe(1700);
   });
 
-  it('holds an edge where the reader saw it while the content above it changes', () => {
-    let now = 1000;
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 1000 });
-    const hold = new PositionHold(doc, () => now);
-    const { el, rect } = element(600);
-
-    hold.start(el);
-    expect(hold.active).toBe(true);
-    // The live work folds into one row: the end moved up by 420 px; the page scrolls up as much.
-    rect.bottom = 180;
-    hold.keep(el);
-    expect(scrollBy).toHaveBeenLastCalledWith(0, -420);
-    // The answer arrives a moment later and the end moves down again.
-    rect.bottom = 760;
-    hold.keep(el);
-    expect(scrollBy).toHaveBeenLastCalledWith(0, 160);
-    rect.bottom = 600;
-    hold.keep(el);
-    expect(scrollBy).toHaveBeenCalledTimes(2);
-
-    // After a few seconds, or once the reader scrolls, nothing is held any more.
-    now += HOLD_MS + 1;
-    rect.bottom = 100;
-    hold.keep(el);
-    expect(hold.active).toBe(false);
-    expect(scrollBy).toHaveBeenCalledTimes(2);
-    now = 0;
-    hold.start(el);
-    hold.stop();
-    rect.bottom = 700;
-    hold.keep(el);
-    expect(scrollBy).toHaveBeenCalledTimes(2);
+  it('lets go when the reader unfolds something, so it grows under their finger', () => {
+    const thread = aThread(1000);
+    thread.scroll.openAt(null, 0);
+    const fold = document.createElement('button');
+    fold.setAttribute('aria-expanded', 'false');
+    thread.content.append(fold);
+    fold.click();
+    thread.grow(1900);
+    expect(thread.box.scrollTop).toBe(400);
+    // They write: their message, and the work after it, come into view.
+    thread.scroll.follow();
+    expect(thread.box.scrollTop).toBe(1300);
   });
 
-  it('holds nothing that is off screen', () => {
-    const { doc, scrollBy } = fakeDocument({ scrollHeight: 3000, scrollTop: 0 });
-    const hold = new PositionHold(doc);
-    const below = element(1200);
-    hold.start(below.el);
-    expect(hold.active).toBe(false);
-    below.rect.bottom = 900;
-    hold.keep(below.el);
-    const above = element(-20);
-    hold.start(above.el);
-    expect(hold.active).toBe(false);
-    expect(scrollBy).not.toHaveBeenCalled();
+  it('follows on after a change at the end only for a reader who is there', () => {
+    const thread = aThread(1600);
+    thread.scroll.openAt(null, 0);
+    thread.read(300);
+    thread.scroll.followIfAtEnd();
+    thread.grow(1800);
+    expect(thread.box.scrollTop).toBe(300);
+
+    const fold = thread.content.appendChild(document.createElement('summary'));
+    thread.read(1200);
+    fold.click();
+    thread.scroll.followIfAtEnd();
+    thread.grow(2000);
+    expect(thread.box.scrollTop).toBe(1400);
+  });
+
+  it('goes back to the end smoothly, at once when motion is reduced', () => {
+    const thread = aThread(3000);
+    vi.stubGlobal('matchMedia', () => ({ matches: false }));
+    thread.scroll.toEnd();
+    expect(thread.box.scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'smooth' });
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    expect(prefersReducedMotion(document)).toBe(true);
+    thread.scroll.toEnd();
+    expect(thread.box.scrollTo).toHaveBeenLastCalledWith({ top: 3000, behavior: 'auto' });
+  });
+
+  it('brings a card into view and the focus to what to act on in it', () => {
+    const thread = aThread(3000);
+    const card = thread.content.appendChild(document.createElement('div'));
+    const button = card.appendChild(document.createElement('button'));
+    card.scrollIntoView = vi.fn();
+    thread.scroll.reveal(card, button);
+    expect(card.scrollIntoView).toHaveBeenCalledWith(expect.objectContaining({ block: 'center' }));
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('stops watching with its component', () => {
+    const thread = aThread(1000);
+    expect(grown).toHaveLength(1);
+    TestBed.resetTestingModule();
+    expect(grown).toHaveLength(0);
+    thread.scroll.openAt(null, 0);
+    expect(thread.box.scrollTop).toBe(400);
   });
 });

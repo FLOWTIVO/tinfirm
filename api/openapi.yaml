@@ -15403,6 +15403,13 @@ components:
           description: "The latest turn's failure, as `Conversation.failureClass`: a list tells a turn stopped at its time limit (`TIME_LIMIT`) from one that failed"
         turnCount: { type: integer, format: int32 }
         lastTurnAt: { type: string, format: date-time, nullable: true }
+        lastLine:
+          allOf: [{ $ref: '#/components/schemas/ConversationLastLine' }]
+          nullable: true
+          description: >-
+            What was said last, for a list's row (ADR-0145); null before anything was said after the first message,
+            once it was removed, and for a person's conversation read by anyone else: OWNER opens it to read it,
+            which is on record
         costUsd:
           type: number
           nullable: true
@@ -15415,6 +15422,19 @@ components:
         erasedAt: { type: string, format: date-time, nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+    ConversationLastLine:
+      type: object
+      description: The last question, approval, message or answer of a conversation, in one line of plain text (ADR-0145)
+      required: [kind, text]
+      properties:
+        kind: { $ref: '#/components/schemas/ConversationLastLineKind' }
+        text: { type: string, maxLength: 160, description: 'Without its Markdown, cut with an ellipsis' }
+    ConversationLastLineKind:
+      type: string
+      description: |
+        `QUESTION` or `APPROVAL`: the oldest decision that is open, by its question or by what it would allow. Else
+        the newest message: `ANSWER` of the agent, `MESSAGE` of a person.
+      enum: [QUESTION, APPROVAL, ANSWER, MESSAGE]
     ConversationTrigger:
       type: object
       description: "A trigger's conversation's trigger and author (the package 4 contract, §3.4, §5.7)"

@@ -1,6 +1,4 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleX, lucideClock } from '@ng-icons/lucide';
 import type { ConversationSummary, ConversationWaitingOn } from '../api/generated/models';
 import { stoppedAtTimeLimit } from './run-status';
 import { formatAbsolute } from './time';
@@ -90,66 +88,56 @@ export function waitingBadge(
 }
 
 const TONES: Record<WaitingTone, string> = {
-  human: 'bg-human-soft text-human',
-  agent: 'bg-primary/10 text-primary',
-  destructive: 'bg-destructive/10 text-destructive',
-  muted: 'bg-muted text-muted-foreground',
+  human: 'text-human',
+  agent: 'text-primary',
+  destructive: 'text-destructive',
+  muted: 'text-muted-foreground',
 };
 
 /**
- * Who a conversation waits on, as the server says (`waitingOn`); nothing when nothing waits. A
- * failed turn leads with a crossed circle, the agent at work with a pulsing dot, a person to act
- * with a dot, a runner to wait for with a clock.
+ * Who a conversation waits on, as the server says (`waitingOn`), as a dot and a word or two at the
+ * start of a row's last line; nothing when nothing waits. To the reader who must act it says only
+ * what is asked ("Question"): its colour and its place in the list say that it waits on them.
  */
 @Component({
-  selector: 'app-waiting-on-badge',
-  imports: [NgIcon],
-  providers: [provideIcons({ lucideCircleX, lucideClock })],
+  selector: 'app-waiting-on',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
   template: `
     @if (badge(); as b) {
       <span
-        class="inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 font-sans text-xs font-semibold whitespace-nowrap"
+        class="inline-flex max-w-full shrink-0 items-center gap-1.5 font-semibold whitespace-nowrap"
         data-testid="waiting-on"
         [class]="tones[b.tone]"
         [attr.data-waiting-on]="item().waitingOn"
         [attr.data-reason]="item().waitingReason ?? null"
         [title]="title()"
       >
-        @switch (b.tone) {
-          @case ('destructive') {
-            <ng-icon name="lucideCircleX" size="12" class="shrink-0" aria-hidden="true" />
-          }
-          @case ('agent') {
-            <span
-              class="size-1.5 shrink-0 rounded-full bg-current motion-safe:animate-pulse"
-              aria-hidden="true"
-            ></span>
-          }
-          @case ('human') {
-            <span class="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true"></span>
-          }
-          @default {
-            @if (item().waitingOn === 'RUNNER') {
-              <ng-icon name="lucideClock" size="12" class="shrink-0" aria-hidden="true" />
-            }
-          }
+        <span
+          class="size-[7px] shrink-0 rounded-full bg-current"
+          aria-hidden="true"
+          [class.motion-safe:animate-pulse]="b.tone === 'agent'"
+        ></span>
+        @if (b.short) {
+          <span class="sr-only">Needs you: </span>
         }
-        {{ b.label }}
+        <span class="truncate">{{ b.short ?? b.label }}</span>
       </span>
     }
   `,
 })
-export class WaitingOnBadge {
+export class WaitingOn {
   readonly item = input.required<Waiting>();
   /** Whether the reader is the conversation's person. */
   readonly mine = input(true);
   readonly personName = input<string | null>();
 
   protected readonly tones = TONES;
-  protected readonly badge = computed(() =>
-    waitingBadge(this.item(), this.mine(), this.personName()),
-  );
+  protected readonly badge = computed(() => {
+    const badge = waitingBadge(this.item(), this.mine(), this.personName());
+    const short = PERSON_REASONS[this.item().waitingReason ?? ''];
+    return badge && { ...badge, short: badge.tone === 'human' ? short : undefined };
+  });
   protected readonly title = computed(() => {
     const since = this.item().waitingSince;
     return since ? `Since ${formatAbsolute(since)}` : '';

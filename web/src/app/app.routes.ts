@@ -39,12 +39,6 @@ export const companyRoutes: Routes = [
     loadComponent: () => import('./pages/company/drafts/drafts-page').then((m) => m.DraftsPage),
   },
   {
-    path: 'conversations',
-    title: 'Conversations',
-    loadComponent: () =>
-      import('./pages/company/conversations/conversations').then((m) => m.Conversations),
-  },
-  {
     path: 'assistant',
     title: 'Setup assistant',
     canActivate: [companyWorkerGuard],
@@ -58,12 +52,22 @@ export const companyRoutes: Routes = [
     loadComponent: () =>
       import('./pages/company/conversations/new-conversation').then((m) => m.NewConversation),
   },
+  // The list stays while a conversation of it is open, beside it or under it (ADR-0145).
   {
-    path: 'conversations/:conversationId',
-    title: 'Conversation',
-    data: { wide: true },
+    path: 'conversations',
+    title: 'Conversations',
+    data: { screen: 'list' },
     loadComponent: () =>
-      import('./pages/company/conversations/conversation-page').then((m) => m.ConversationPage),
+      import('./pages/company/conversations/conversations').then((m) => m.Conversations),
+    children: [
+      {
+        path: ':conversationId',
+        title: 'Conversation',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/conversations/conversation-page').then((m) => m.ConversationPage),
+      },
+    ],
   },
   {
     path: 'runs/:runId',

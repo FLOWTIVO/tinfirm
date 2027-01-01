@@ -1,13 +1,17 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   input,
+  linkedSignal,
   resource,
+  signal,
+  untracked,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideEye,
@@ -15,14 +19,13 @@ import {
   lucideMessagesSquare,
   lucidePlus,
   lucideSearchX,
+  lucideSlidersHorizontal,
   lucideTag,
   lucideX,
-  lucideZap,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { filter, map } from 'rxjs';
 import { Api } from '../../../api/generated/api';
 import {
   listAgents,
@@ -34,45 +37,35 @@ import {
 import type { ConversationSummary, Subject } from '../../../api/generated/models';
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
-import { pagedResource } from '../../../core/paged-resource';
+import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
+import { pagedResource, sameParams } from '../../../core/paged-resource';
 import { isViewer, mayWork } from '../../../core/permissions';
+import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
 import { LoadMore } from '../../../shared/load-more';
-import { ShadowBadge } from '../../../shared/shadow-badge';
 import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { PageHeader } from '../../../shared/page-header';
 import { ViewerNotice } from '../../../shared/viewer-notice';
-import { formatCost, formatTokens } from '../../../shared/run-status';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
-import { WaitingOnBadge } from '../../../shared/waiting-on';
 import { plural } from '../../../shared/words';
+import { ConversationFilter, type FilterField } from './conversation-filter';
 import {
   type ConversationFilters,
-  conversationTitle,
-  endedLabel,
   filterCount,
   filtersOf,
   SHOW_FILTERS,
   showOf,
 } from './conversation-labels';
-import { tokenBreakdown, tokenTotal } from './conversation-view';
+import { ConversationRow } from './conversation-row';
 
 const PAGE_SIZE = 50;
 
-const WHOSE: readonly SegmentedOption[] = [
-  { value: 'mine', label: 'Mine' },
-  { value: 'everyone', label: 'Everyone’s' },
-];
+/** How often the list is read again while it shows. */
+const POLL_MS = 30_000;
 
-const VIEWS: readonly SegmentedOption[] = [
-  { value: 'list', label: 'List' },
-  { value: 'subjects', label: 'By subject' },
-];
-
-/** The query parameters this page keeps its state in. */
-const FILTER_PARAMS = [
+/** The query parameters this page keeps its state in; a conversation opened from the list keeps them too. */
+const LIST_PARAMS = [
   'agentId',
   'state',
   'waitingOn',
@@ -80,40 +73,52 @@ const FILTER_PARAMS = [
   'subjectKey',
   'triggerId',
   'personId',
+  'who',
+  'view',
 ] as const;
 
 interface ListParams extends ConversationFilters {
   readonly companyId: string;
 }
 
+/** A filter that narrows the list, as a chip that takes it away. */
+interface FilterChip {
+  readonly label: string;
+  /** What a screen reader and a test know it by. */
+  readonly name: string;
+  readonly mono?: boolean;
+  readonly clear: Record<string, null>;
+}
+
 /**
- * The conversations (plan §5): the reader's own, what waits on them first, then the newest
- * activity; filtered by a row of pills (all, open, whom they wait on, ended) and by agent, subject
- * and trigger, all kept in the URL; or "By subject", the issues they are about with their counts
- * (`listSubjects`). The Owner sees their own by default and may switch to "Everyone's" (§10,
- * question 5), which says under a banner that each read is recorded, names each conversation's
- * person and filters by one. A trigger's audience sees its conversations here
- * too (package 4). With nothing yet, the page offers the agents the reader may talk to.
+ * The conversations (plan §5, ADR-0145): the reader's own, what waits on them first, then the
+ * newest activity; each row says whom it waits on and what was said last. A row of pills shows all,
+ * what needs the reader, what works, the open or the ended ones; a filter sheet narrows them by
+ * agent and trigger, groups them by the issue they are about (`listSubjects`), and for the Owner
+ * switches to "Everyone's" (§10, question 5), which says under a banner that each read is recorded,
+ * names each conversation's person and filters by one. All of it is kept in the URL.
+ *
+ * The page is the parent of the conversation page and stays while one is open: beside it from 90rem,
+ * else under it, so that the way back leads to the same place in the same list. The list is a screen
+ * of its own: its head stays and its rows scroll. It is read again when it comes back into view and
+ * every 30 s while it shows.
  */
 @Component({
   selector: 'app-conversations',
   imports: [
-    NgTemplateOutlet,
     RouterLink,
+    RouterOutlet,
     NgIcon,
     HlmButton,
     HlmEmptyImports,
-    HlmNativeSelectImports,
-    HlmSpinner,
+    ConversationFilter,
+    ConversationRow,
     ErrorState,
     LoadMore,
-    ShadowBadge,
     ListSkeleton,
-    PageHeader,
     ViewerNotice,
     Segmented,
     Time,
-    WaitingOnBadge,
   ],
   providers: [
     provideIcons({
@@ -122,268 +127,215 @@ interface ListParams extends ConversationFilters {
       lucideMessagesSquare,
       lucidePlus,
       lucideSearchX,
+      lucideSlidersHorizontal,
       lucideTag,
       lucideX,
-      lucideZap,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    class: 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+    '[class]':
+      "beside() && openId() ? 'grid-cols-[22.5rem_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'",
+  },
   template: `
-    @let companyId = current.id();
-    <div class="flex flex-col gap-5">
-      <app-page-header title="Conversations" [description]="description()">
-        @if (member()) {
-          <a
-            hlmBtn
-            data-testid="new-conversation"
-            [routerLink]="['/c', companyId, 'conversations', 'new']"
-          >
-            <ng-icon name="lucidePlus" aria-hidden="true" />
-            New conversation
-          </a>
-        }
-      </app-page-header>
-
-      @if (viewer()) {
-        <app-viewer-notice place="conversations" />
-      }
-
-      <div class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        @if (owner()) {
-          <app-segmented
-            inputId="conversations-whose"
-            label="Whose conversations"
-            data-testid="whose"
-            [options]="whoseOptions"
-            [value]="everyone() ? 'everyone' : 'mine'"
-            (valueChange)="setWhose($event)"
-          />
-        }
-        <app-segmented
-          inputId="conversations-view"
-          label="How to list them"
-          data-testid="view"
-          [options]="viewOptions"
-          [value]="bySubject() ? 'subjects' : 'list'"
-          (valueChange)="setView($event)"
-        />
-      </div>
-
-      @if (everyone()) {
+    @let companyId = current.id() ?? '';
+    @if (seen()) {
+      <section
+        class="@container flex min-h-0 min-w-0 flex-col [grid-area:1/1]"
+        aria-label="Conversations"
+        data-testid="conversations"
+        [class.invisible]="!shown()"
+        [class]="openId() ? 'px-3 py-3' : 'mx-auto w-full max-w-[1128px] md:px-6 md:pt-4 md:pb-6'"
+      >
         <div
-          class="bg-card text-muted-foreground flex items-start gap-2.5 rounded-xl border px-4 py-3 text-sm text-pretty"
-          role="note"
-          data-testid="everyone-banner"
+          class="grid shrink-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 px-4 pb-2.5 [grid-template-areas:'title_filter_new'_'pills_pills_pills'] md:gap-y-2.5 md:px-0 @2xl:[grid-template-areas:'title_title_new'_'pills_filter_filter']"
         >
-          <ng-icon name="lucideEye" class="mt-0.5 shrink-0" aria-hidden="true" />
-          <p>
-            <strong class="text-foreground font-semibold"
-              >You are reading everyone’s conversations.</strong
-            >
-            Only each conversation’s person writes, decides and connects accounts in it. Their
-            people are told that the company’s Owner can read them, and every conversation you open
-            is recorded in the audit log.
-          </p>
-        </div>
-      }
-
-      @if (bySubject()) {
-        @if (subjects.firstLoad()) {
-          <app-list-skeleton [rows]="3" />
-        } @else if (subjects.failed()) {
-          <app-error-state
-            [error]="subjects.error()"
-            heading="Couldn't load the subjects"
-            (retry)="subjects.retry()"
-          />
-        } @else if (subjects.empty()) {
-          <div hlmEmpty class="border border-dashed" data-testid="subjects-empty">
-            <div hlmEmptyHeader>
-              <div hlmEmptyMedia variant="icon">
-                <ng-icon name="lucideTag" aria-hidden="true" />
-              </div>
-              <div hlmEmptyTitle>No conversation has a subject yet</div>
-              <p hlmEmptyDescription>
-                A conversation started about an issue or a change request is grouped here by its
-                key, such as SHOP-241.
-              </p>
-            </div>
-          </div>
-        } @else {
-          <ul class="bg-card flex flex-col divide-y rounded-xl border" aria-label="Subjects">
-            @for (s of subjects.items(); track subjectKeyOf(s)) {
-              <li
-                class="flex min-w-0 flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
-                data-testid="subject"
-                [attr.data-key]="s.key"
-              >
-                <div class="flex min-w-0 flex-1 flex-col gap-1">
-                  <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    @if (s.url) {
-                      <a
-                        class="focus-visible:ring-ring/50 rounded-sm font-mono text-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        [href]="s.url"
-                        >{{ s.key }}<span class="sr-only"> (opens in a new tab)</span></a
-                      >
-                    } @else {
-                      <span class="font-mono text-sm font-semibold">{{ s.key }}</span>
-                    }
-                    @if (s.systemName) {
-                      <span class="text-muted-foreground text-xs">{{ s.systemName }}</span>
-                    }
-                  </div>
-                  @if (s.title) {
-                    <p class="text-sm text-pretty break-words">{{ s.title }}</p>
-                  }
-                  <p class="text-muted-foreground text-xs" data-testid="subject-counts">
-                    {{ subjectCounts(s) }}
-                    @if (s.lastActivityAt) {
-                      · <app-time [value]="s.lastActivityAt" />
-                    }
-                  </p>
-                </div>
-                @if (s.systemId) {
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    class="sm:shrink-0"
-                    data-testid="subject-conversations"
-                    [attr.aria-label]="'Show conversations about ' + s.key"
-                    (click)="showSubject(s)"
-                  >
-                    Show conversations
-                  </button>
-                }
-              </li>
-            }
-          </ul>
-          @if (subjects.hasMore()) {
-            <div class="flex justify-center">
-              <app-load-more [list]="subjects" />
-            </div>
-          }
-        }
-      } @else {
-        <div class="bg-card overflow-hidden rounded-xl border" data-testid="conversation-list">
-          <form
-            class="flex flex-col gap-2.5 border-b p-2.5 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between"
-            aria-label="Filters"
-            data-testid="conversation-filters"
-            (submit)="$event.preventDefault()"
+          <h1
+            class="py-2.5 text-2xl leading-9 font-bold tracking-tight [grid-area:title] md:py-0"
+            [class.md:text-lg]="!!openId()"
           >
+            Conversations
+          </h1>
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="size-11 p-0 [grid-area:filter] max-md:-me-2.5 max-md:border-0 max-md:bg-transparent md:size-9 justify-self-end @2xl:w-auto @2xl:px-4"
+            aria-haspopup="dialog"
+            data-testid="open-filter"
+            (click)="filtering.set(true)"
+          >
+            <ng-icon name="lucideSlidersHorizontal" class="max-md:text-xl" aria-hidden="true" />
+            <span class="@max-2xl:sr-only">Filter</span>
+          </button>
+          @if (member()) {
+            <!-- On a phone it is in the bottom bar. -->
+            <a
+              hlmBtn
+              class="size-9 p-0 [grid-area:new] max-md:hidden @2xl:w-auto @2xl:px-4"
+              data-testid="new-conversation"
+              [routerLink]="['/c', companyId, 'conversations', 'new']"
+            >
+              <ng-icon name="lucidePlus" aria-hidden="true" />
+              <span class="@max-2xl:sr-only">New conversation</span>
+            </a>
+          }
+          <div class="flex min-w-0 [grid-area:pills]">
             <app-segmented
               inputId="conversations-show"
               label="Show"
               data-testid="show"
               [scroll]="true"
-              [options]="showOptions"
-              [value]="show() ?? ''"
+              [options]="showOptions()"
+              [value]="bySubject() ? '' : (show() ?? '')"
               (valueChange)="setShow($event)"
             />
-            <div class="flex flex-wrap items-center gap-2">
-              @if (filters().subjectKey; as key) {
-                <span
-                  class="bg-primary/10 text-primary inline-flex h-8 items-center gap-1 rounded-full ps-3 pe-1 text-[0.8125rem] font-semibold"
-                  data-testid="subject-filter"
+          </div>
+        </div>
+        @if (chips().length > 0) {
+          <ul class="flex shrink-0 flex-wrap gap-2 px-4 pb-2.5 md:px-0" aria-label="Filters">
+            @for (chip of chips(); track chip.name) {
+              <li>
+                <button
+                  type="button"
+                  class="bg-primary/10 text-primary hover:bg-primary/15 focus-visible:ring-ring/50 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full ps-3.5 pe-3 text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 md:h-8"
+                  [attr.data-testid]="chip.name + '-filter'"
+                  [attr.aria-label]="'Stop filtering by ' + chip.label"
+                  (click)="navigate(chip.clear)"
                 >
-                  About <span class="font-mono font-medium">{{ key }}</span>
-                  <button
-                    type="button"
-                    class="hover:bg-primary/15 focus-visible:ring-ring/50 inline-flex size-6 items-center justify-center rounded-full outline-none focus-visible:ring-3"
-                    [attr.aria-label]="'Stop filtering by ' + key"
-                    (click)="clearSubject()"
+                  <span class="truncate" [class.font-mono]="chip.mono">{{ chip.label }}</span>
+                  <ng-icon name="lucideX" size="14" aria-hidden="true" />
+                </button>
+              </li>
+            }
+          </ul>
+        }
+
+        <div
+          class="bg-card flex min-h-0 flex-col border-t md:rounded-[14px] md:border"
+          [class]="openId() ? 'flex-1' : 'max-md:flex-1'"
+        >
+          <div
+            class="relative min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-[inherit]"
+            data-testid="conversation-list"
+          >
+            @if (viewer()) {
+              <app-viewer-notice class="block p-4" place="conversations" />
+            }
+            @if (everyone()) {
+              <div
+                class="text-muted-foreground flex items-start gap-2.5 border-b px-4 py-3 text-sm text-pretty @2xl:px-5"
+                role="note"
+                data-testid="everyone-banner"
+              >
+                <ng-icon name="lucideEye" class="mt-0.5 shrink-0" aria-hidden="true" />
+                <p>
+                  <strong class="text-foreground font-semibold"
+                    >You are reading everyone’s conversations.</strong
                   >
-                    <ng-icon name="lucideX" size="12" aria-hidden="true" />
-                  </button>
-                </span>
-              }
-              <div [class]="filterPill">
-                <label class="text-muted-foreground shrink-0 font-medium" for="filter-agent"
-                  >Agent</label
-                >
-                <hlm-native-select
-                  selectId="filter-agent"
-                  [selectClass]="filterSelect"
-                  [value]="filters().agentId ?? ''"
-                  (valueChange)="setFilter('agentId', $event)"
-                >
-                  <option value="">Any</option>
-                  @for (a of agentOptions(); track a.id) {
-                    <option [value]="a.id" [selected]="a.id === filters().agentId">
-                      {{ a.name }}
-                    </option>
-                  }
-                </hlm-native-select>
+                  Only each conversation’s person writes, decides and connects accounts in it. Their
+                  people are told that the company’s Owner can read them, and every conversation you
+                  open is recorded in the audit log.
+                </p>
               </div>
-              @if (triggerOptions().length > 0 || filters().triggerId) {
-                <div [class]="filterPill">
-                  <label class="text-muted-foreground shrink-0 font-medium" for="filter-trigger"
-                    >Trigger</label
-                  >
-                  <hlm-native-select
-                    selectId="filter-trigger"
-                    [selectClass]="filterSelect"
-                    [value]="filters().triggerId ?? ''"
-                    (valueChange)="setFilter('triggerId', $event)"
-                  >
-                    <option value="">Any, or none</option>
-                    @for (t of triggerOptions(); track t.id) {
-                      <option [value]="t.id" [selected]="t.id === filters().triggerId">
-                        {{ t.name }}
-                      </option>
-                    }
-                  </hlm-native-select>
+            }
+            @if (bySubject()) {
+              @if (subjects.firstLoad()) {
+                <app-list-skeleton [rows]="3" [class]="bare" />
+              } @else if (subjects.failed()) {
+                <app-error-state
+                  class="block p-4"
+                  [error]="subjects.error()"
+                  heading="Couldn't load the subjects"
+                  (retry)="subjects.retry()"
+                />
+              } @else if (subjects.empty()) {
+                <div hlmEmpty data-testid="subjects-empty">
+                  <div hlmEmptyHeader>
+                    <div hlmEmptyMedia variant="icon">
+                      <ng-icon name="lucideTag" aria-hidden="true" />
+                    </div>
+                    <div hlmEmptyTitle>No conversation has a subject yet</div>
+                    <p hlmEmptyDescription>
+                      A conversation started about an issue or a change request is grouped here by
+                      its key, such as SHOP-241.
+                    </p>
+                  </div>
                 </div>
+              } @else {
+                <ul class="flex flex-col divide-y" aria-label="Subjects">
+                  @for (s of subjects.items(); track subjectKeyOf(s)) {
+                    <li
+                      class="flex min-w-0 flex-col gap-2 px-4 py-3.5 sm:flex-row sm:items-center sm:gap-4"
+                      data-testid="subject"
+                      [attr.data-key]="s.key"
+                    >
+                      <div class="flex min-w-0 flex-1 flex-col gap-1">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          @if (s.url) {
+                            <a
+                              class="focus-visible:ring-ring/50 rounded-sm font-mono text-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              [href]="s.url"
+                              >{{ s.key }}<span class="sr-only"> (opens in a new tab)</span></a
+                            >
+                          } @else {
+                            <span class="font-mono text-sm font-semibold">{{ s.key }}</span>
+                          }
+                          @if (s.systemName) {
+                            <span class="text-muted-foreground text-xs">{{ s.systemName }}</span>
+                          }
+                        </div>
+                        @if (s.title) {
+                          <p class="text-sm text-pretty break-words">{{ s.title }}</p>
+                        }
+                        <p class="text-muted-foreground text-xs" data-testid="subject-counts">
+                          {{ subjectCounts(s) }}
+                          @if (s.lastActivityAt) {
+                            · <app-time [value]="s.lastActivityAt" />
+                          }
+                        </p>
+                      </div>
+                      @if (s.systemId) {
+                        <button
+                          hlmBtn
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          class="sm:shrink-0"
+                          data-testid="subject-conversations"
+                          [attr.aria-label]="'Show conversations about ' + s.key"
+                          (click)="showSubject(s)"
+                        >
+                          Show conversations
+                        </button>
+                      }
+                    </li>
+                  }
+                </ul>
+                @if (subjects.hasMore()) {
+                  <div class="flex justify-center border-t p-3">
+                    <app-load-more [list]="subjects" />
+                  </div>
+                }
               }
-              @if (everyone()) {
-                <div [class]="filterPill">
-                  <label class="text-muted-foreground shrink-0 font-medium" for="filter-person"
-                    >Person</label
-                  >
-                  <hlm-native-select
-                    selectId="filter-person"
-                    [selectClass]="filterSelect"
-                    [value]="filters().personId ?? ''"
-                    (valueChange)="setFilter('personId', $event)"
-                  >
-                    <option value="">Everyone</option>
-                    @for (m of memberOptions(); track m.principalId) {
-                      <option
-                        [value]="m.principalId"
-                        [selected]="m.principalId === filters().personId"
-                      >
-                        {{ m.displayName }}
-                      </option>
-                    }
-                  </hlm-native-select>
-                </div>
-              }
-            </div>
-          </form>
-          @if (listLoading()) {
-            <app-list-skeleton [rows]="4" class="block [&>div]:rounded-none [&>div]:border-0" />
-          } @else if (conversations.failed()) {
-            <app-error-state
-              class="block p-4"
-              [error]="conversations.error()"
-              heading="Couldn't load conversations"
-              [messages]="{
-                'status:404': 'This agent or trigger does not exist, or you do not see it.',
-              }"
-              (retry)="conversations.retry()"
-            />
-          } @else if (conversations.empty()) {
-            <div class="p-4">
+            } @else if (listLoading()) {
+              <app-list-skeleton [rows]="6" [class]="bare" />
+            } @else if (conversations.failed()) {
+              <app-error-state
+                class="block p-4"
+                [error]="conversations.error()"
+                heading="Couldn't load conversations"
+                [messages]="{
+                  'status:404': 'This agent or trigger does not exist, or you do not see it.',
+                }"
+                (retry)="conversations.retry()"
+              />
+            } @else if (conversations.empty()) {
               @if (filtered()) {
-                <div
-                  hlmEmpty
-                  class="border border-dashed"
-                  data-testid="conversations-filtered-empty"
-                >
+                <div hlmEmpty data-testid="conversations-filtered-empty">
                   <div hlmEmptyHeader>
                     <div hlmEmptyMedia variant="icon">
                       <ng-icon name="lucideSearchX" aria-hidden="true" />
@@ -406,7 +358,7 @@ interface ListParams extends ConversationFilters {
                   </div>
                 </div>
               } @else if (everyone()) {
-                <div hlmEmpty class="border border-dashed" data-testid="conversations-empty">
+                <div hlmEmpty data-testid="conversations-empty">
                   <div hlmEmptyHeader>
                     <div hlmEmptyMedia variant="icon">
                       <ng-icon name="lucideMessagesSquare" aria-hidden="true" />
@@ -418,7 +370,7 @@ interface ListParams extends ConversationFilters {
                   </div>
                 </div>
               } @else {
-                <div hlmEmpty class="border border-dashed" data-testid="conversations-empty">
+                <div hlmEmpty data-testid="conversations-empty">
                   <div hlmEmptyHeader>
                     <div hlmEmptyMedia variant="icon">
                       <ng-icon name="lucideMessagesSquare" aria-hidden="true" />
@@ -485,211 +437,78 @@ interface ListParams extends ConversationFilters {
                   }
                 </div>
               }
-            </div>
-          } @else {
-            <div class="flex flex-col divide-y">
-              @if (pinnedRows().length > 0) {
-                <h2 id="conversations-pinned" [class]="groupHeading" data-testid="pinned-heading">
-                  {{ everyone() ? 'Needs a person' : 'Needs you' }}
-                  <span [class]="groupCount"
-                    >{{ pinnedRows().length }}{{ needsPerson.hasMore() ? '+' : '' }}</span
+            } @else {
+              @for (group of groups(); track group.id) {
+                @if (group.heading) {
+                  <h2
+                    class="text-muted-foreground flex items-center gap-2 px-4 pt-3 pb-2 text-[0.8125rem] leading-[1.125rem] font-semibold @2xl:px-5"
+                    [id]="'conversations-' + group.id"
+                    [attr.data-testid]="group.id + '-heading'"
                   >
-                </h2>
+                    {{ group.heading }}
+                    @if (group.count) {
+                      <span class="font-mono text-xs font-medium">{{ group.count }}</span>
+                    }
+                  </h2>
+                }
                 <ul
-                  class="flex flex-col divide-y"
-                  aria-labelledby="conversations-pinned"
-                  data-testid="pinned"
+                  class="divide-y"
+                  [class.border-t]="group.heading"
+                  [attr.data-testid]="group.id"
+                  [attr.aria-labelledby]="group.heading ? 'conversations-' + group.id : null"
+                  [attr.aria-label]="group.heading ? null : 'Conversations'"
                 >
-                  @for (c of pinnedRows(); track c.id) {
-                    <ng-container
-                      [ngTemplateOutlet]="row"
-                      [ngTemplateOutletContext]="{ $implicit: c }"
-                    />
-                  }
-                  @if (needsPerson.hasMore()) {
-                    <li class="flex justify-center px-4 py-2.5">
-                      <button
-                        hlmBtn
-                        variant="ghost"
-                        size="sm"
-                        type="button"
-                        [disabled]="needsPerson.loadingMore()"
-                        (click)="
-                          needsPerson.moreFailed() ? needsPerson.retry() : needsPerson.loadMore()
-                        "
-                      >
-                        @if (needsPerson.loadingMore()) {
-                          <hlm-spinner aria-hidden="true" />
-                        }
-                        Load more
-                      </button>
+                  @for (c of group.rows; track c.id) {
+                    <li>
+                      <app-conversation-row
+                        [conversation]="c"
+                        [companyId]="companyId"
+                        [mine]="isMine(c)"
+                        [everyone]="everyone()"
+                        [selectable]="!!openId()"
+                        [selected]="c.id === openId()"
+                      />
                     </li>
                   }
                 </ul>
-                @if (restRows().length > 0) {
-                  <h2 id="conversations-rest" [class]="groupHeading" data-testid="rest-heading">
-                    Other conversations
-                    <span [class]="groupCount"
-                      >{{ restRows().length }}{{ conversations.hasMore() ? '+' : '' }}</span
-                    >
-                  </h2>
+                @if (group.list.moreFailed()) {
+                  <app-error-state
+                    class="block p-4"
+                    [error]="group.list.error()"
+                    heading="Couldn't load more"
+                    (retry)="group.list.retry()"
+                  />
+                } @else if (group.list.hasMore()) {
+                  <div class="flex justify-center border-t p-3">
+                    <app-load-more [list]="group.list" />
+                  </div>
                 }
               }
-              @if (restRows().length > 0) {
-                <ul
-                  class="flex flex-col divide-y"
-                  data-testid="rest"
-                  [attr.aria-labelledby]="pinnedRows().length > 0 ? 'conversations-rest' : null"
-                  [attr.aria-label]="pinnedRows().length > 0 ? null : 'Conversations'"
-                >
-                  @for (c of restRows(); track c.id) {
-                    <ng-container
-                      [ngTemplateOutlet]="row"
-                      [ngTemplateOutletContext]="{ $implicit: c }"
-                    />
-                  }
-                </ul>
-              }
-            </div>
-          }
-        </div>
-
-        @if (conversations.moreFailed()) {
-          <app-error-state
-            [error]="conversations.error()"
-            heading="Couldn't load more"
-            (retry)="conversations.retry()"
-          />
-        } @else if (!listLoading() && conversations.hasMore()) {
-          <div class="flex justify-center">
-            <app-load-more [list]="conversations" />
+            }
           </div>
-        }
-      }
-    </div>
+        </div>
+      </section>
 
-    <ng-template #row let-c>
-      <li
-        class="hover:bg-accent/50 relative grid grid-cols-[2rem_minmax(0,1fr)] items-start gap-x-3.5 gap-y-2 px-4 py-3.5 transition-colors sm:grid-cols-[2rem_minmax(0,1fr)_auto] sm:items-center"
-        data-testid="conversation"
-        [attr.data-conversation-id]="c.id"
-        [attr.data-state]="c.state"
-      >
-        <span
-          class="flex size-8 items-center justify-center rounded-[9px] text-xs font-bold"
-          [class]="
-            c.state === 'ENDED'
-              ? 'bg-muted text-muted-foreground'
-              : 'bg-primary text-primary-foreground'
-          "
-          aria-hidden="true"
-          >{{ initialsOf(c.agentName) }}</span
-        >
-        <!-- 6px: the title's touch target ends 2px below it, and those of the links beneath begin 4px above them. -->
-        <div class="flex min-w-0 flex-col gap-1.5">
-          <a
-            class="focus-visible:ring-ring/50 -my-0.5 min-w-0 self-start rounded-sm py-0.5 text-[0.9375rem] leading-snug font-semibold break-words underline-offset-2 outline-none after:absolute after:inset-0 hover:underline focus-visible:ring-3"
-            data-testid="conversation-link"
-            [class.text-muted-foreground]="c.state === 'ENDED'"
-            [routerLink]="['/c', current.id(), 'conversations', c.id]"
-            >{{ title(c) }}</a
-          >
-          <p
-            class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-xs"
-          >
-            <a
-              class="hover:text-foreground relative -my-1 py-1 underline-offset-2 hover:underline"
-              [routerLink]="['/c', current.id(), 'agents', c.agentId]"
-              >{{ c.agentName }}</a
-            >
-            @if (everyone() && personOf(c); as person) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              @if (c.personPrincipalId && !filters().personId) {
-                <button
-                  type="button"
-                  class="hover:text-foreground focus-visible:ring-ring/50 relative -my-1 rounded-sm py-1 underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                  data-testid="conversation-person"
-                  [attr.aria-label]="'Only ' + person + '’s conversations'"
-                  (click)="setFilter('personId', c.personPrincipalId)"
-                >
-                  {{ person }}
-                </button>
-              } @else {
-                <span data-testid="conversation-person">{{ person }}</span>
-              }
-            }
-            @if (c.subject; as s) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <span class="sr-only">about</span>
-              <span
-                class="bg-muted text-foreground inline-flex h-5 items-center rounded-md px-1.5 font-mono"
-                data-testid="conversation-subject"
-                [title]="s.title ?? ''"
-                >{{ s.key }}</span
-              >
-            }
-            @if (c.shadow) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <app-shadow-badge />
-            }
-            @if (c.trigger; as t) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <span class="inline-flex items-center gap-1" data-testid="conversation-trigger">
-                <ng-icon name="lucideZap" size="12" aria-hidden="true" />
-                <a
-                  class="hover:text-foreground relative -my-1 py-1 underline-offset-2 hover:underline"
-                  [routerLink]="['/c', current.id(), 'triggers', t.triggerId]"
-                  >{{ t.name }}</a
-                >
-              </span>
-            }
-            <span class="text-faint" aria-hidden="true">·</span>
-            <span>{{ turns(c) }}</span>
-            @if (cost(c); as spent) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <span
-                class="font-mono tabular-nums"
-                data-testid="conversation-cost"
-                title="What its settled turns cost"
-                ><span class="sr-only">cost </span>{{ spent }}</span
-              >
-            }
-            @if (tokens(c); as used) {
-              <span class="text-faint" aria-hidden="true">·</span>
-              <span
-                class="font-mono tabular-nums"
-                data-testid="conversation-tokens"
-                [title]="used.breakdown"
-                >{{ used.total }}</span
-              >
-            }
-            <span class="text-faint" aria-hidden="true">·</span>
-            <span class="max-w-full truncate font-mono">{{ c.key }}</span>
-          </p>
-        </div>
-        <div
-          class="col-start-2 flex flex-wrap items-center gap-x-3 gap-y-1 sm:col-start-auto sm:justify-end"
-        >
-          @if (c.state === 'ENDED') {
-            <span
-              class="bg-muted text-muted-foreground inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold"
-              data-testid="conversation-ended"
-              >{{ ended(c) }}</span
-            >
-          } @else {
-            <app-waiting-on-badge
-              class="empty:hidden"
-              [item]="c"
-              [mine]="isMine(c)"
-              [personName]="personOf(c)"
-            />
-          }
-          <span class="text-muted-foreground text-xs whitespace-nowrap sm:min-w-23 sm:text-end"
-            ><app-time [value]="c.lastTurnAt ?? c.updatedAt"
-          /></span>
-        </div>
-      </li>
-    </ng-template>
+      <app-conversation-filter
+        [open]="filtering()"
+        [fields]="filterFields()"
+        [bySubject]="bySubject()"
+        [owner]="owner()"
+        [everyone]="everyone()"
+        (changed)="navigate($event)"
+        (cleared)="clearFilters()"
+        (closed)="filtering.set(false)"
+      />
+    }
+
+    <!-- The conversation that is open: over the list, or beside it. -->
+    <div
+      class="flex min-h-0 min-w-0 flex-col"
+      [class]="beside() ? '[grid-area:1/2]' : '[grid-area:1/1]'"
+      [class.hidden]="!openId()"
+    >
+      <router-outlet />
+    </div>
   `,
 })
 export class Conversations {
@@ -697,6 +516,28 @@ export class Conversations {
   private readonly router = inject(Router);
   private readonly caller = inject(CallerPrincipal);
   protected readonly current = inject(CurrentCompany);
+  private readonly route = inject(ActivatedRoute);
+
+  /** The conversation open beside or over the list. */
+  protected readonly openId = toSignal(
+    this.router.events.pipe(
+      filter((event) => event instanceof NavigationEnd),
+      map(() => this.openOf()),
+    ),
+    { initialValue: this.openOf() },
+  );
+  /** Room for the list beside a conversation. */
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
+  /** The list is in view. */
+  protected readonly shown = computed(() => this.beside() || !this.openId());
+  /** The list was in view once: a link to a conversation does not read it behind it. */
+  protected readonly seen = linkedSignal<boolean, boolean>({
+    source: this.shown,
+    computation: (shown, before) => shown || !!before?.value,
+  });
+  protected readonly filtering = signal(false);
+  /** A skeleton inside the list's sheet. */
+  protected readonly bare = 'block [&>div]:rounded-none [&>div]:border-0';
 
   // --- The URL's query (`withComponentInputBinding`) ----------------------------------------
   /** `everyone`: the Owner reads every conversation; otherwise their own. */
@@ -710,23 +551,6 @@ export class Conversations {
   readonly subjectKey = input<string | undefined>(undefined);
   readonly triggerId = input<string | undefined>(undefined);
   readonly personId = input<string | undefined>(undefined);
-
-  protected readonly whoseOptions = WHOSE;
-  protected readonly viewOptions = VIEWS;
-  protected readonly showOptions: readonly SegmentedOption[] = SHOW_FILTERS.map(
-    ({ value, label }) => ({ value, label }),
-  );
-
-  /** A filter of the list's bar: its name, then a borderless select, in one pill. */
-  protected readonly filterPill =
-    'border-input hover:bg-accent/40 has-[select:focus-visible]:border-ring has-[select:focus-visible]:ring-ring/50 flex h-8 max-w-full min-w-0 items-center rounded-full border ps-3 text-[0.8125rem] transition-colors has-[select:focus-visible]:ring-3';
-  protected readonly filterSelect =
-    'h-7.5 max-w-56 rounded-full border-0 bg-transparent py-0 ps-1.5 pe-7 text-[0.8125rem] font-semibold hover:bg-transparent focus-visible:ring-0';
-  /** The heading of the pinned section and of the rest, with its count. */
-  protected readonly groupHeading =
-    'bg-muted/50 text-muted-foreground flex items-center gap-2 px-4 py-2 text-xs font-semibold';
-  protected readonly groupCount =
-    'bg-muted text-foreground inline-flex h-4.5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[0.6875rem] font-medium';
 
   /** A member who may work: a Viewer starts and edits nothing (ADR-0077). */
   protected readonly member = computed(() => mayWork(this.current.access()));
@@ -754,15 +578,19 @@ export class Conversations {
   protected readonly show = computed(() => showOf(this.filters()));
 
   /** What the list asks the API for. */
-  private readonly listParams = computed<ListParams | undefined>(() => {
-    const companyId = this.current.id();
-    if (!companyId || this.bySubject()) return undefined;
-    const filters = this.filters();
-    if (!this.owner() || this.everyone()) return { companyId, ...filters };
-    // The Owner's "Mine": the API answers everyone's unless it names their principal.
-    const me = this.caller.id();
-    return me ? { companyId, ...filters, personId: me } : undefined;
-  });
+  private readonly listParams = computed<ListParams | undefined>(
+    () => {
+      const companyId = this.current.id();
+      if (!companyId || !this.seen() || this.bySubject()) return undefined;
+      const filters = this.filters();
+      if (!this.owner() || this.everyone()) return { companyId, ...filters };
+      // The Owner's "Mine": the API answers everyone's unless it names their principal.
+      const me = this.caller.id();
+      return me ? { companyId, ...filters, personId: me } : undefined;
+    },
+    // Another conversation opened with the same filters is no other list.
+    { equal: (a, b) => a === b || (!!a && !!b && sameParams({ ...a }, { ...b })) },
+  );
 
   protected readonly conversations = pagedResource<ConversationSummary, ListParams>({
     params: () => this.listParams(),
@@ -777,7 +605,7 @@ export class Conversations {
    * The conversations that wait on a person, read on their own (`waitingOn=PERSON`) to lead the
    * list. Should they fail to load, the list stays one, newest first.
    */
-  protected readonly needsPerson = pagedResource<ConversationSummary, ListParams>({
+  private readonly needsPerson = pagedResource<ConversationSummary, ListParams>({
     params: () => {
       const params = this.listParams();
       return params && this.pinWanted() ? { ...params, waitingOn: 'PERSON' } : undefined;
@@ -786,8 +614,8 @@ export class Conversations {
       this.api.invoke(listConversations, { ...params, limit: PAGE_SIZE, cursor }),
   });
 
-  /** The pinned ones: those that wait on the reader in "Mine", on any person in "Everyone's". */
-  protected readonly pinnedRows = computed(() =>
+  /** Those that lead the list: what waits on the reader in "Mine", on any person in "Everyone's". */
+  private readonly pinnedRows = computed(() =>
     this.pinWanted() && !this.needsPerson.failed()
       ? this.needsPerson.items().filter((c) => this.leads(c))
       : [],
@@ -797,7 +625,7 @@ export class Conversations {
    * The rest, newest first. While the pinned section has more to load, one that belongs there waits
    * for its "Load more" rather than show here.
    */
-  protected readonly restRows = computed(() => {
+  private readonly restRows = computed(() => {
     const pinned = new Set(this.pinnedRows().map((c) => c.id));
     const more = pinned.size > 0 && this.needsPerson.hasMore();
     return this.conversations.items().filter((c) => !pinned.has(c.id) && !(more && this.leads(c)));
@@ -807,19 +635,62 @@ export class Conversations {
     () => this.conversations.firstLoad() || (this.pinWanted() && this.needsPerson.firstLoad()),
   );
 
-  protected readonly description = computed(() => {
-    const whose = this.everyone()
-      ? 'Every conversation in the company'
-      : 'Your conversations with agents';
-    if (this.bySubject() || !this.pinWanted()) return `${whose}, newest activity first.`;
-    const who = this.everyone() ? 'a person' : 'you';
-    return `${whose}. What needs ${who} comes first, then the newest activity.`;
+  /** The list's parts: what needs the reader, then everything else; one without names where nothing leads. */
+  protected readonly groups = computed(() => {
+    const pinned = {
+      id: 'pinned',
+      heading: this.everyone() ? 'Needs a person' : 'Needs you',
+      count: this.needsCount(),
+      rows: this.pinnedRows(),
+      list: this.needsPerson,
+    };
+    const leads = pinned.rows.length > 0;
+    const rest = {
+      id: 'rest',
+      heading: leads ? 'Everything else' : '',
+      count: '',
+      rows: this.restRows(),
+      list: this.conversations,
+    };
+    return [pinned, rest].filter((group) => group.rows.length > 0 || group.list.hasMore());
+  });
+  private readonly needsCount = computed(
+    () => `${this.pinnedRows().length}${this.needsPerson.hasMore() ? '+' : ''}`,
+  );
+
+  /**
+   * The pills; with how many need the reader and how many work, as the whole list last said it: a
+   * pill that narrows the list does not know of the others.
+   */
+  private readonly counts = linkedSignal<
+    { readonly known: boolean; readonly needs: string; readonly works: number },
+    { readonly needs: string; readonly works: number }
+  >({
+    source: () => ({
+      known: this.pinWanted() && !this.listLoading() && !this.bySubject(),
+      needs: this.needsCount(),
+      works: this.conversations.items().filter((c) => c.waitingOn === 'AGENT').length,
+    }),
+    computation: (now, before) => (now.known ? now : (before?.value ?? { needs: '0', works: 0 })),
+  });
+  protected readonly showOptions = computed<readonly SegmentedOption[]>(() => {
+    const { needs, works } = this.counts();
+    return SHOW_FILTERS.map(({ value, label }) => {
+      if (value === 'person') {
+        return {
+          value,
+          label: this.everyone() ? 'Needs a person' : label,
+          count: needs === '0' ? undefined : needs,
+        };
+      }
+      return { value, label, count: value === 'agent' && works ? `${works}` : undefined };
+    });
   });
 
   protected readonly subjects = pagedResource<Subject, { companyId: string }>({
     params: () => {
       const companyId = this.current.id();
-      return companyId && this.bySubject() ? { companyId } : undefined;
+      return companyId && this.seen() && this.bySubject() ? { companyId } : undefined;
     },
     load: ({ companyId }, cursor) =>
       this.api.invoke(listSubjects, { companyId, limit: PAGE_SIZE, cursor }),
@@ -827,11 +698,11 @@ export class Conversations {
 
   /** The agents the reader sees: the filter's choices, and those they may talk to. */
   private readonly agents = resource({
-    params: () => this.current.id(),
+    params: () => (this.seen() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(listAgents, { companyId, limit: 100 }),
   });
   protected readonly agentsLoaded = computed(() => this.agents.hasValue());
-  protected readonly agentOptions = computed(() =>
+  private readonly agentOptions = computed(() =>
     this.agents.hasValue() ? (this.agents.value()?.items ?? []) : [],
   );
   protected readonly usableAgents = computed(() =>
@@ -840,55 +711,104 @@ export class Conversations {
 
   /** The triggers the reader sees (package 4): a filter only when there is one. */
   private readonly triggers = resource({
-    params: () => (this.bySubject() ? undefined : this.current.id()),
+    params: () => (this.seen() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(listTriggers, { companyId, limit: 100 }),
   });
-  protected readonly triggerOptions = computed(() =>
+  private readonly triggerOptions = computed(() =>
     this.triggers.hasValue() ? (this.triggers.value()?.items ?? []) : [],
   );
 
   /** The members, for "Everyone's" person filter: those with a principal in the company. */
   private readonly members = resource({
-    params: () => (this.everyone() && !this.bySubject() ? this.current.id() : undefined),
+    params: () => (this.seen() && this.everyone() ? this.current.id() : undefined),
     loader: ({ params: companyId }) => this.api.invoke(listMembers, { companyId, limit: 200 }),
   });
-  protected readonly memberOptions = computed(() =>
+  private readonly memberOptions = computed(() =>
     (this.members.hasValue() ? (this.members.value()?.items ?? []) : [])
       .filter((m): m is typeof m & { principalId: string } => !!m.principalId)
       .sort((a, b) => a.displayName.localeCompare(b.displayName)),
   );
 
-  protected title(c: ConversationSummary): string {
-    return conversationTitle(c);
-  }
+  /** What the sheet narrows by; a trigger only when there is one. */
+  protected readonly filterFields = computed<readonly FilterField[]>(() => {
+    const f = this.filters();
+    const agents = this.agentOptions();
+    const triggers = this.triggerOptions();
+    const members = this.memberOptions().map((m) => ({ id: m.principalId, name: m.displayName }));
+    return [
+      { param: 'agentId', label: 'Agent', any: 'Any agent', value: f.agentId, options: agents },
+      ...(triggers.length > 0 || f.triggerId
+        ? [
+            {
+              param: 'triggerId',
+              label: 'Trigger',
+              any: 'Any, or none',
+              value: f.triggerId,
+              options: triggers,
+            },
+          ]
+        : []),
+      ...(this.everyone()
+        ? [
+            {
+              param: 'personId',
+              label: 'Person',
+              any: 'Everyone',
+              value: f.personId,
+              options: members,
+            },
+          ]
+        : []),
+    ];
+  });
 
-  protected ended(c: ConversationSummary): string {
-    return endedLabel(c.endedReason);
-  }
+  /** What narrows the list besides the pills, each a tap away from being gone. */
+  protected readonly chips = computed<readonly FilterChip[]>(() => {
+    const key = this.filters().subjectKey;
+    return [
+      ...(this.everyone()
+        ? [{ label: 'Everyone’s', name: 'who', clear: { who: null, personId: null } }]
+        : []),
+      ...(this.bySubject() ? [{ label: 'By issue', name: 'view', clear: { view: null } }] : []),
+      ...this.filterFields()
+        .filter((field) => field.value)
+        .map((field) => ({
+          label: field.options.find((o) => o.id === field.value)?.name ?? field.label,
+          name: field.label.toLowerCase(),
+          clear: { [field.param]: null },
+        })),
+      ...(key
+        ? [
+            {
+              label: key,
+              name: 'subject',
+              mono: true,
+              clear: { subjectSystemId: null, subjectKey: null },
+            },
+          ]
+        : []),
+    ];
+  });
 
-  protected turns(c: ConversationSummary): string {
-    return plural(c.turnCount, 'turn');
-  }
-
-  /** "$1.24": what its settled turns cost; nothing before any spend. */
-  protected cost(c: ConversationSummary): string | null {
-    return c.costUsd ? formatCost(c.costUsd) : null;
-  }
-
-  /** "7,085 tokens" of its settled turns, with in, cache write, cache read and out as its title. */
-  protected tokens(c: ConversationSummary): { total: string; breakdown: string } | null {
-    const total = c.tokens ? tokenTotal(c.tokens) : 0;
-    if (!c.tokens || total === 0) return null;
-    return { total: `${formatTokens(total)} tokens`, breakdown: tokenBreakdown(c.tokens) };
+  constructor() {
+    const refresh = () => {
+      if (!this.shown()) return;
+      for (const list of [this.conversations, this.needsPerson]) {
+        if (!list.firstLoad() && !list.loadingMore() && !list.refreshing()) list.refresh();
+      }
+    };
+    pollWhileVisible(refresh, POLL_MS);
+    // Back from a conversation: what it waits on and what was said last may have changed there.
+    let wasShown = this.shown();
+    effect(() => {
+      const shown = this.shown();
+      if (shown && !wasShown) untracked(refresh);
+      wasShown = shown;
+    });
   }
 
   protected initialsOf(name: string): string {
     return initials(name);
-  }
-
-  /** The conversation's person, or a trigger's author. */
-  protected personOf(c: ConversationSummary): string | null {
-    return c.personName ?? c.trigger?.authorName ?? null;
   }
 
   /** Whether it leads the list: it waits on its person, the reader in "Mine". */
@@ -911,39 +831,24 @@ export class Conversations {
     return `${s.systemId ?? ''}:${s.key}`;
   }
 
-  protected setWhose(value: string): void {
-    this.navigate({ who: value === 'everyone' ? 'everyone' : null, personId: null });
-  }
-
   protected setShow(value: string): void {
     const show = SHOW_FILTERS.find((s) => s.value === value);
-    this.navigate({ state: show?.state ?? null, waitingOn: show?.waitingOn ?? null });
-  }
-
-  protected setView(value: string): void {
-    this.navigate({ view: value === 'subjects' ? 'subjects' : null });
-  }
-
-  protected setFilter(
-    name: (typeof FILTER_PARAMS)[number],
-    value: string | null | undefined,
-  ): void {
-    this.navigate({ [name]: value || null });
+    this.navigate({ state: show?.state ?? null, waitingOn: show?.waitingOn ?? null, view: null });
   }
 
   protected showSubject(s: Subject): void {
     this.navigate({ view: null, subjectSystemId: s.systemId ?? null, subjectKey: s.key });
   }
 
-  protected clearSubject(): void {
-    this.navigate({ subjectSystemId: null, subjectKey: null });
-  }
-
   protected clearFilters(): void {
-    this.navigate(Object.fromEntries(FILTER_PARAMS.map((p) => [p, null])));
+    this.navigate(Object.fromEntries(LIST_PARAMS.map((p) => [p, null])));
   }
 
-  private navigate(queryParams: Record<string, string | null>): void {
+  private openOf(): string | null {
+    return this.route.snapshot.firstChild?.params['conversationId'] ?? null;
+  }
+
+  protected navigate(queryParams: Record<string, string | null>): void {
     void this.router.navigate([], { queryParams, queryParamsHandling: 'merge', replaceUrl: true });
   }
 }

@@ -16,7 +16,6 @@ import {
   type ToolCallStatus,
   type UsagePayload,
 } from '../../../api/run-events';
-import { plural } from '../../../shared/words';
 
 /*
  * Turns the flat run-event log into the rows of a transcript, for the run page and for the work
@@ -531,18 +530,6 @@ export function runCounts(counts: WorkCounts, answered: boolean): WorkCounts {
     messages: answered ? Math.max(0, counts.messages - 1) : counts.messages,
     thoughts: counts.thoughts,
   };
-}
-
-/** "· 14 tool calls · 2 messages · 1 thought", without the parts that are zero. */
-export function countsText(counts: WorkCounts): string {
-  return [
-    counts.toolCalls > 0 ? plural(counts.toolCalls, 'tool call') : '',
-    counts.messages > 0 ? plural(counts.messages, 'message') : '',
-    counts.thoughts > 0 ? plural(counts.thoughts, 'thought') : '',
-  ]
-    .filter(Boolean)
-    .map((part) => `· ${part}`)
-    .join(' ');
 }
 
 /** The last item that matches, like `Array.prototype.findLast`. */

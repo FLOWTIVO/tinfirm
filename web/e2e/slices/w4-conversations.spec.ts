@@ -41,39 +41,29 @@ async function check(page: Page, testInfo: TestInfo): Promise<void> {
 }
 
 /**
- * In a real viewport, scrolled to `y` (by default halfway down): the top bar stays at the top, the composer sticks to
- * the bottom while the thread goes on below, and only the document scrolls (no second scrollbar).
+ * The thread scrolled to `y` (by default halfway down), in a real viewport: only it scrolls. The page stands still, its
+ * header at the top and the composer at the bottom of the screen (ADR-0145).
  */
 async function checkScrolling(page: Page, y?: number): Promise<void> {
-  await page.evaluate(
-    (to) => window.scrollTo(0, to ?? document.documentElement.scrollHeight / 2),
-    y,
-  );
-  const layout = await page.evaluate(() => {
-    const bar = document.querySelector('main header')!.getBoundingClientRect();
-    const dock = document.querySelector('[data-testid=composer-dock]')?.getBoundingClientRect();
-    const thread = document.querySelector('[data-testid=thread]')!.getBoundingClientRect();
-    const scrollers = [...document.querySelectorAll('main *')]
-      .filter((element) => {
-        const overflow = getComputedStyle(element).overflowY;
-        return /auto|scroll/.test(overflow) && element.scrollHeight > element.clientHeight + 1;
-      })
-      .map((element) => element.getAttribute('data-testid') ?? element.tagName);
+  const layout = await page.getByTestId('thread-scroller').evaluate((scroller, to) => {
+    scroller.scrollTo({ top: to ?? scroller.scrollHeight / 2, behavior: 'instant' });
+    window.scrollTo(0, 500);
+    const box = (testId: string) =>
+      document.querySelector(`[data-testid=${testId}]`)!.getBoundingClientRect();
     return {
-      scrolled: window.scrollY,
-      barTop: bar.top,
-      dockBottom: dock ? Math.round(dock.bottom) : null,
-      threadBelow: thread.bottom > window.innerHeight,
-      innerHeight: window.innerHeight,
-      scrollers,
+      page: window.scrollY,
+      thread: scroller.scrollTop,
+      header: box('conversation-header').top,
+      dock: box('composer-dock').bottom,
+      height: window.innerHeight,
     };
-  });
-  expect(layout.scrolled, 'the page scrolls').toBeGreaterThan(0);
-  expect(layout.barTop, 'the top bar stays at the top').toBe(0);
-  if (layout.dockBottom !== null && layout.threadBelow) {
-    expect(layout.dockBottom, 'the composer sticks to the bottom').toBe(layout.innerHeight);
-  }
-  expect(layout.scrollers, 'only the document scrolls').toEqual([]);
+  }, y);
+  expect(layout.page, 'the page does not scroll').toBe(0);
+  if (y !== 0) expect(layout.thread, 'the thread scrolls').toBeGreaterThan(0);
+  // A wider screen leaves a margin around the page.
+  expect(layout.header, 'the header stays at the top').toBeLessThan(16);
+  expect(layout.height - layout.dock, 'the composer stays at the bottom').toBeLessThan(16);
+  expect(layout.height - layout.dock, 'the composer is on the screen').toBeGreaterThanOrEqual(0);
 }
 
 test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
@@ -139,44 +129,49 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     await expect(turn.getByTestId('turn-answer')).toContainText(
       'SHOP-1 adds a guest checkout: guests pay without an account.',
     );
+    // Its work is folded, and how it went with it.
+    await expect(turn.getByTestId('turn-work-toggle')).toContainText('Worked for');
+    await expect(turn.getByTestId('turn-work-toggle')).toHaveAttribute('aria-expanded', 'false');
+    await expect(turn.getByTestId('turn-status')).toHaveCount(0);
+    await turn.getByTestId('turn-work-toggle').click();
+    await expect(turn.getByTestId('turn-work')).toContainText('Read 1 file');
     await expect(turn.getByTestId('turn-status')).toContainText('Completed');
     await expect(turn.getByTestId('turn-run')).toHaveAttribute(
       'href',
       appPath(`/runs/${run.runId}`),
     );
-    await expect(turn.getByTestId('turn-work-toggle')).toContainText('Worked for');
-    await expect(turn.getByTestId('turn-work-toggle')).toHaveAttribute('aria-expanded', 'false');
-    await turn.getByTestId('turn-work-toggle').click();
-    await expect(turn.getByTestId('turn-work')).toContainText('Read 1 file');
     await expect(page.getByTestId('conversation-state')).toHaveText('Idle');
     await check(page, testInfo);
     await capture(page, testInfo, 'conversation');
 
-    // The side column: beside the thread from lg, a sheet behind "Details" on a phone.
+    // The details: beside the thread from lg, a tab on a phone. Each row unfolds.
+    const details = page.getByTestId('conversation-details');
     if (testInfo.project.name === 'phone') {
-      await page.getByTestId('conversation-details').click();
-      const details = page.getByRole('dialog', { name: 'Details' });
-      await expect(details.getByTestId('side-workspace')).toContainText('acme/shop');
-      await expect(details.getByTestId('side-turns')).toContainText('Turn 1');
-      // What the phone's head leaves out: who acts and who pays in full, and who else read it.
-      await expect(details.locator('[data-part=pays]')).toContainText('Your budget');
-      await expect(details.getByTestId('conversation-reads')).toContainText(
-        'Nobody but you has read it.',
-      );
-      await check(page, testInfo);
-      await page.keyboard.press('Escape');
       await expect(details).toBeHidden();
-    } else {
-      await expect(page.getByTestId('conversation-details')).toBeHidden();
-      await expect(page.locator('aside').getByTestId('side-workspace')).toContainText('acme/shop');
-      // Who acts and who pays in full, in place; who else read it, behind the eye.
-      await page.getByTestId('who-acts-details').click();
-      await expect(page.locator('#who-acts-panel [data-part=pays]')).toContainText('Your budget');
-      await page.getByTestId('owner-notice').click();
-      await expect(page.getByTestId('reads-popover')).toContainText('Nobody but you has read it.');
+      await page.getByRole('tab', { name: 'Details' }).click();
+      await expect(page.getByTestId('thread')).toBeHidden();
+    }
+    await expect(details.locator('[data-part=pays]')).toContainText('Your budget');
+    await expect(details.locator('[data-part=pays]')).toBeVisible();
+    const row = async (heading: string) => {
+      await details.getByRole('heading', { name: heading }).click();
+      return details.locator('details[open]', { hasText: heading });
+    };
+    await expect(await row('Who can read this')).toContainText('Nobody but you has read it.');
+    await expect(await row('Repositories and network')).toContainText('acme/shop');
+    await expect(await row('Turns')).toContainText('Turn 1');
+    await check(page, testInfo);
+    await capture(page, testInfo, 'conversation-details');
+    if (testInfo.project.name === 'phone') {
+      await page.getByRole('tab', { name: 'Files' }).click();
+      await expect(page.getByTestId('outputs-empty')).toBeVisible();
+      await expect(details).toBeHidden();
       await check(page, testInfo);
-      await page.keyboard.press('Escape');
-      await expect(page.getByTestId('reads-popover')).toHaveCount(0);
+      await page.getByRole('tab', { name: 'Conversation' }).click();
+      await expect(turn.getByTestId('turn-answer')).toBeVisible();
+    } else {
+      await expect(page.getByRole('tablist')).toHaveCount(0);
+      await expect(page.getByTestId('outputs-empty')).toBeVisible();
     }
   });
 
@@ -228,13 +223,14 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     await expect(page.locator('[data-testid=turn] app-decision-card')).toContainText(
       'Should the brief cover the mobile app too?',
     );
+    // Asked only once there is something to send.
     const answers = page.getByTestId('answers-open-questions');
-    await expect(answers).toBeVisible();
+    await expect(answers).toHaveCount(0);
+    await page.getByTestId('composer-input').fill('Yes, the mobile app too.');
     await answers.check();
     await expect(page.getByTestId('composer-hint')).toHaveText(
       'Analyst gets this as the answer to its open questions and goes on.',
     );
-    await page.getByTestId('composer-input').fill('Yes, the mobile app too.');
     await page.getByTestId('composer-send').click();
 
     const next = await runner.awaitRun({ conversationId: conversation.id, state: 'running' });
@@ -242,6 +238,40 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     expect(next.request).toContain('Yes, the mobile app too.');
     await expect(page.getByTestId('conversation-state')).toHaveText('Working');
     await check(page, testInfo);
+  });
+
+  test('answer a question in one’s own words, in the message box', async ({
+    page,
+    appPath,
+    runner,
+    startConversation,
+  }, testInfo) => {
+    const { conversation, run } = await startConversation(
+      'alice',
+      unique('Prepare the brief of SHOP-4', testInfo),
+    );
+    await page.goto(appPath(`/conversations/${conversation.id}`));
+    await runner.ask(run.runId, {
+      question: 'Which browsers should the brief name?',
+      options: ['The last two of each', 'All of them'],
+    });
+    const card = page.locator('[data-testid=turn] app-decision-card');
+    await card.getByRole('button', { name: 'My own answer' }).click();
+    const input = page.getByTestId('composer-input');
+    await expect(input).toBeFocused();
+    await expect(page.getByTestId('composer-own')).toContainText(
+      'Which browsers should the brief name?',
+    );
+    await check(page, testInfo);
+    await capture(page, testInfo, 'conversation-own-answer');
+    await input.fill('Safari and Chrome, from 2025 on.');
+    await page.getByTestId('composer-send').click();
+
+    const next = await runner.awaitRun({ conversationId: conversation.id, state: 'running' });
+    expect(next.runId).not.toBe(run.runId);
+    expect(next.request).toContain('Safari and Chrome, from 2025 on.');
+    await expect(page.getByTestId('composer-own')).toHaveCount(0);
+    await expect(input).toHaveValue('');
   });
 
   test('cancel the turn, retry it, and end the conversation', async ({
@@ -367,9 +397,9 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
       ].join('\n'),
     });
     await page.goto(appPath(`/conversations/${conversation.id}`));
-    const side = page.locator('aside [data-testid=conversation-side]');
+    const side = page.getByTestId('conversation-side');
     await expect(side.getByTestId('conversation-outputs')).toBeAttached();
-    // A file of Alice's, through W4c's files in the side column (the sheet's on a phone).
+    // A file of Alice's, through W4c's files in the side column (a tab on a phone).
     await side.getByTestId('file-input').setInputFiles({
       name: 'checkout-notes.md',
       mimeType: 'text/markdown',
@@ -391,7 +421,6 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     await expect(page.getByTestId('conversation-state')).toHaveText('Needs you · Question');
     await check(page, testInfo);
     await checkScrolling(page);
-    await page.evaluate(() => window.scrollTo(0, 0));
     await capture(page, testInfo, 'conversation-cards');
 
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -399,47 +428,68 @@ test.describe('W4: conversations', { tag: ['@app', '@phone'] }, () => {
     await page.emulateMedia({ colorScheme: null });
     await capture(page, testInfo, 'conversation-cards', { dark: true });
 
-    // Above the thread nothing is pinned: the header says what waits, and the composer stays on the screen.
+    // Away from the card, one line above the message box says what waits; its action leads back to the card.
     const pinned = page.getByTestId('pinned-cards');
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await expect(pinned).toBeHidden();
-
-    // Scrolled into the thread, away from the card, the card is pinned above the composer, which stays at the
-    // bottom; "Where it was raised" goes back to it.
-    const threadTop = await page
-      .getByTestId('thread')
-      .evaluate((thread) => Math.ceil(thread.getBoundingClientRect().top + window.scrollY));
-    await page.evaluate((y) => window.scrollTo(0, y), threadTop + 1);
+    await checkScrolling(page, 0);
     await expect(card).not.toBeInViewport();
-    await expect(pinned).toBeVisible();
     await expect(pinned).toContainText('Should the saved address cover the mobile app too?');
-    // On a phone, or a screen 720px high, the cards would cover most of it: one line says what waits, with its
-    // action. Both projects' screens are that short.
-    const compact =
-      (page.viewportSize()?.height ?? 1000) <= 800 || testInfo.project.name === 'phone';
-    if (compact) {
-      await expect(pinned).toHaveAttribute('data-compact', 'true');
-      await expect(pinned.getByTestId('pinned-act')).toHaveText('Answer');
-      expect((await pinned.boundingBox())!.height).toBeLessThan(64);
-    }
-    await checkScrolling(page, threadTop + 1);
+    expect((await pinned.boundingBox())!.height).toBeLessThan(64);
     await expect(page.getByTestId('composer-input')).toBeInViewport();
     await expectNoAxeViolations(page, testInfo);
     if (process.env['E2E_SCREENSHOTS']) {
       await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15_000 });
       await shoot(page, testInfo, 'w4a', 'conversation-pinned', { fullPage: false });
     }
-    // Dispatched rather than clicked: scrolling the button into view first would bring the card back into view and
-    // unpin it under the pointer.
-    if (compact) {
-      // The line unfolds the card, and folds it again.
-      await pinned.getByTestId('pinned-summary').dispatchEvent('click');
-      await expect(pinned.locator('app-decision-card')).toBeVisible();
-      await pinned.getByTestId('pinned-fold').dispatchEvent('click');
-      await expect(pinned.locator('app-decision-card')).toHaveCount(0);
-    }
-    await pinned.getByTestId(compact ? 'pinned-act' : 'pinned-jump').dispatchEvent('click');
+    await pinned.getByTestId('pinned-act').click();
     await expect(card).toBeInViewport();
-    await expect(pinned).toBeHidden();
+    await expect(pinned).toHaveCount(0);
+    await checkScrolling(page);
+
+    // Opened again, it stands at what waits on the reader; the way to the end is a button.
+    await page.reload();
+    await expect(card).toBeInViewport();
+    await checkScrolling(page, 0);
+    await page.getByTestId('thread-latest').click();
+    await expect(card).toBeInViewport();
+    await expect(page.getByTestId('thread-latest')).toHaveCount(0);
+  });
+
+  test('the page stands still while the reader reads, whatever the agent adds', async ({
+    page,
+    appPath,
+    runner,
+    startConversation,
+  }, testInfo) => {
+    const { conversation, run } = await startConversation(
+      'alice',
+      unique('Write down every step of the checkout', testInfo),
+    );
+    await page.goto(appPath(`/conversations/${conversation.id}`));
+    const scroller = page.getByTestId('thread-scroller');
+    const end = () =>
+      scroller.evaluate((e) => Math.round(e.scrollHeight - e.clientHeight - e.scrollTop));
+    const say = async (from: number) => {
+      for (let i = from; i < from + 12; i++) {
+        await runner.message(run.runId, `Step ${i}: the guest fills in the form.\n\n`);
+      }
+      await expect(page.getByText(`Step ${from + 11}:`).first()).toBeAttached();
+    };
+    // At the end, it follows what the agent writes.
+    await say(1);
+    await say(13);
+    await expect.poll(end).toBeLessThanOrEqual(24);
+
+    // A little above the end is enough to read in peace.
+    await scroller.evaluate((e) => e.scrollBy({ top: -90, behavior: 'instant' }));
+    const at = await scroller.evaluate((e) => e.scrollTop);
+    await say(25);
+    expect(await scroller.evaluate((e) => e.scrollTop)).toBe(at);
+
+    // Back at the end, it follows again.
+    await page.getByTestId('thread-latest').click();
+    await expect.poll(end).toBeLessThanOrEqual(24);
+    await say(37);
+    await expect.poll(end).toBeLessThanOrEqual(24);
+    await runner.finish(run.runId, { summary: 'Every step is written down.' });
   });
 });

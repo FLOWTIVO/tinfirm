@@ -569,6 +569,22 @@ class ConversationStore {
         return oldestFirst;
     }
 
+    /**
+     * The newest message of anyone but Tinfirm in each conversation, its body's first characters. A person's first
+     * message is the conversation's title, so a person's counts only after another.
+     */
+    List<MessageRow> lastMessages(UUID companyId, Collection<UUID> conversationIds, int characters) {
+        return jdbc.sql("SELECT last.* FROM unnest(CAST(? AS uuid[])) AS listed(id) CROSS JOIN LATERAL (SELECT "
+                + MESSAGE_COLUMNS.replace(" body,", " left(body, ?) AS body,") + " FROM message WHERE company_id = ?"
+                + " AND conversation_id = listed.id AND kind <> 'SYSTEM' AND (kind <> 'PERSON' OR EXISTS (SELECT 1 FROM"
+                + " message before WHERE before.company_id = message.company_id AND before.conversation_id = listed.id"
+                + " AND before.kind <> 'SYSTEM' AND (before.created_at, before.id) < (message.created_at, message.id)))"
+                + " ORDER BY created_at DESC, id DESC LIMIT 1) last")
+            .params(ids(conversationIds), characters, companyId)
+            .query(ConversationStore::message)
+            .list();
+    }
+
     /** The first message a person wrote in the conversation. */
     Optional<MessageRow> firstOfPerson(UUID companyId, UUID conversationId) {
         return jdbc.sql("SELECT " + MESSAGE_COLUMNS + " FROM message WHERE company_id = ? AND conversation_id = ?"

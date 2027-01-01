@@ -93,17 +93,17 @@ describe('ConversationOutputs', () => {
       expect(text(chip)).toBe(label);
       expect(chip.className).toContain(tone);
       expect(chip.className).not.toContain('human');
-      expect(text(row)).toContain('acme/docs #12');
+      expect(text(row)).toContain('acme/docs#12');
       expect(row.querySelector('[data-testid=output-run]')?.getAttribute('href')).toBe(
         '/c/c1/runs/run1',
       );
-      expect(text(row.querySelector('[data-testid=output-run]'))).toBe('From turn 1 · View run');
+      expect(text(row.querySelector('[data-testid=output-run]'))).toBe('turn 1, view its run');
     },
   );
 
   it('names a removed repository', async () => {
     await open([anOutput({ repositoryId: null, repositoryName: null })]);
-    expect(text(rows()[0])).toContain('A removed repository #12');
+    expect(text(rows()[0])).toContain('A removed repository#12');
   });
 
   it('previews and downloads a document, and lists outputs by kind', async () => {
@@ -111,7 +111,9 @@ describe('ConversationOutputs', () => {
     expect(rows().map((r) => r.dataset['kind'])).toEqual(['CHANGE_REQUEST', 'DOCUMENT', 'LINK']);
 
     const doc = rows()[1];
-    expect(text(doc.querySelector('[data-testid=output-title]'))).toBe('The brief');
+    const name = doc.querySelector('[data-testid=document-preview]')!;
+    expect(text(name)).toBe('The brief');
+    expect(name.getAttribute('aria-label')).toBe('Preview The brief');
     expect(text(doc)).toContain('reports/brief.md · 2.0 KiB');
     expect(doc.querySelector('[data-testid=document-download]')?.getAttribute('href')).toBe(
       '/api/companies/c1/conversations/cv1/attachments/att-brief',
@@ -131,6 +133,8 @@ describe('ConversationOutputs', () => {
 
     const link = rows()[2].querySelector<HTMLAnchorElement>('[data-testid=output-link]')!;
     expect(link.href).toBe('https://grafana.acme.test/d/checkout');
+    // The icon beside it is the same link, under the thumb: read out once.
+    expect(rows()[2].querySelectorAll('a[aria-hidden=true]')).toHaveLength(1);
   });
 
   it.each<[string, Output[], Attachment[], string]>([

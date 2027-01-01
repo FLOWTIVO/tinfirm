@@ -32,6 +32,7 @@ import {
   problem,
   provideTestHttp,
   settle,
+  typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import { CONVERSATION_POLL_TIMING, ConversationStore } from './conversation-store';
@@ -141,60 +142,20 @@ describe('ConversationPage', () => {
     expect(el.querySelector('[data-testid=thread]')).toBeNull();
   });
 
-  it('draws the header, who acts and who pays in one line, the Owner notice and the thread', async () => {
+  it('draws the header in one row, and the thread', async () => {
     await open(aConversation());
     const header = el.querySelector('[data-testid=conversation-header]')!;
     expect(text('[data-testid=conversation-title]')).toBe('Checkout fails for guest users');
     expect(el.querySelector('[data-testid=conversation-title]')?.getAttribute('title')).toBe(
       'Checkout fails for guest users',
     );
-    expect(header.querySelector('[data-testid=conversation-back]')?.getAttribute('href')).toBe(
-      '/c/c1/conversations',
-    );
-    expect(text('[data-testid=conversation-key]')).toBe('SHOP-241-1 · agent/SHOP-241-1');
-    expect(text('[data-testid=conversation-agent]')).toContain('Business analyst');
-    expect(el.querySelector('[data-testid=conversation-person]')).toBeNull();
-    expect(el.querySelector('[data-testid=conversation-subject]')?.getAttribute('href')).toBe(
-      'https://acme.atlassian.net/browse/SHOP-241',
-    );
-
-    // Who acts and who pays: one quiet line, the full panel behind its Details.
-    const line = el.querySelector('[data-testid=who-acts-who-pays][data-variant=line]')!;
-    expect(words(line.querySelector('[data-part=acts]'))).toBe('Acts as GitHub: your own account');
-    expect(words(line.querySelector('[data-part=pays]'))).toBe(
-      'Pays from your budget, $38.20 left',
-    );
-    expect(words(line.querySelector('[data-part=runs]'))).toBe('Runs on office');
-    expect(el.querySelector('#who-acts-panel')).toBeNull();
-    const details = line.querySelector<HTMLButtonElement>('[data-testid=who-acts-details]')!;
-    expect(details.getAttribute('aria-expanded')).toBe('false');
-    details.click();
-    await settle();
-    expect(details.getAttribute('aria-expanded')).toBe('true');
-    const panel = el.querySelector('#who-acts-panel')!;
-    expect(panel.querySelector('[data-part=pays]')?.textContent).toContain(
-      'Your budget: $38.20 of $50.00 left',
-    );
-    // The panel opens above the thread, in the column the side column stands beside.
-    expect(panel.parentElement?.querySelector('[data-testid=thread]')).not.toBeNull();
-    // A personal conversation has no place notice, nor its gap: the thread starts level with the side.
+    const back = header.querySelector('[data-testid=conversation-back]')!;
+    expect(back.getAttribute('href')).toBe('/c/c1/conversations');
+    expect(back.getAttribute('aria-label')).toBe('Back to conversations');
+    expect(words(header)).toContain('Business analyst');
+    expect(words(header)).not.toContain('for Alice Novak');
+    // Nothing else stands between the header and the thread.
     expect(el.querySelector('app-tracker-place-notice')?.classList.contains('hidden')).toBe(true);
-
-    // The standing Owner notice, and who else read it (W7), for its person.
-    const notice = el.querySelector<HTMLButtonElement>('[data-testid=owner-notice]')!;
-    expect(words(notice)).toBe('The Owner can read this · nobody has');
-    expect(el.querySelector('[data-testid=conversation-reads]')).toBeNull();
-    notice.click();
-    await settle();
-    expect(notice.getAttribute('aria-expanded')).toBe('true');
-    expect(text('[data-testid=reads-popover]')).toContain(
-      'The company’s Owner can read this conversation in full.',
-    );
-    expect(text('[data-testid=conversation-reads]')).toContain('Nobody but you has read it.');
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    await settle();
-    expect(el.querySelector('[data-testid=reads-popover]')).toBeNull();
-    expect(document.activeElement).toBe(notice);
     expect(el.querySelector('[data-testid=owner-banner]')).toBeNull();
 
     const messages = [...el.querySelectorAll('[data-testid=message]')];
@@ -202,18 +163,52 @@ describe('ConversationPage', () => {
     expect(text('[data-testid=turn-answer]')).toBe(
       'The brief is ready: the guest flow skips the address check.',
     );
+    // How the turn went is with its work, one tap away; a turn that failed says so itself.
+    expect(text('[data-testid=turn-work-toggle]')).toMatch(/^Worked for \S+/);
+    expect(el.querySelector('[data-testid=turn-status]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-testid=turn-work-toggle]')!.click();
+    await settle();
     expect(text('[data-testid=turn-status]')).toContain('Completed');
     expect(el.querySelector('[data-testid=turn-run]')?.getAttribute('href')).toBe(
       `/c/c1/runs/${IDS.run}`,
     );
-    expect(text('[data-testid=turn-work-toggle]')).toMatch(/^Worked for \S+/);
-    expect(el.querySelector('[data-testid=side-workspace]')?.textContent).toContain(
+  });
+
+  it('keeps who acts, who reads it, the repositories and the turns in the details', async () => {
+    await open(aConversation());
+    const details = el.querySelector<HTMLElement>('[data-testid=conversation-details]')!;
+    expect(words(details.querySelector('[data-testid=conversation-key]'))).toBe(
+      'SHOP-241-1 · agent/SHOP-241-1',
+    );
+    expect(words(details.querySelector('[data-testid=conversation-agent]'))).toBe(
+      'Business analyst',
+    );
+    expect(details.querySelector('[data-testid=conversation-person]')).toBeNull();
+    expect(details.querySelector('[data-testid=conversation-subject]')?.getAttribute('href')).toBe(
+      'https://acme.atlassian.net/browse/SHOP-241',
+    );
+
+    // Each row says the short of it; who acts and who pays is open, the rest unfolds.
+    const rows = [...details.querySelectorAll('details')];
+    expect(rows.map((row) => [words(row.querySelector('summary')), row.open])).toEqual([
+      ['Who acts and who pays Your budget, $38.20 left', true],
+      ['Who can read this The Owner can; nobody has', false],
+      ['Repositories and network 1 repository, 1 host', false],
+      ['Turns 1 turn, succeeded', false],
+    ]);
+    const panel = details.querySelector('[data-testid=who-acts-who-pays]')!;
+    expect(panel.querySelector('[data-part=acts]')?.textContent).toContain(
+      'GitHub: your own account',
+    );
+    expect(panel.querySelector('[data-part=pays]')?.textContent).toContain(
+      'Your budget: $38.20 of $50.00 left',
+    );
+    const notice = details.querySelector('[data-testid=owner-notice]')!;
+    expect(words(notice)).toContain('The company’s Owner can read this conversation in full.');
+    expect(words(notice)).toContain('Nobody but you has read it.');
+    expect(details.querySelector('[data-testid=side-workspace]')?.textContent).toContain(
       'Read-only: the agent reads it only',
     );
-    // The side column names its sections in sentence case.
-    const headings = [...el.querySelectorAll('aside h2')].map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Outputs', 'Files', 'Workspace', 'Network hosts', 'Turns']);
-    expect(el.querySelector('aside .uppercase')).toBeNull();
   });
 
   it('puts a viewer’s note where the composer would be (ADR-0077)', async () => {
@@ -226,7 +221,7 @@ describe('ConversationPage', () => {
     );
   });
 
-  it('says who read it, and how often, behind the eye button', async () => {
+  it('says who read it, and how often, reading the list once', async () => {
     await open(aConversation(), 'alice', anAgent(), {}, [
       {
         userId: 'u-olga',
@@ -237,48 +232,78 @@ describe('ConversationPage', () => {
         kinds: ['conversation', 'run-events'],
       },
     ]);
-    const notice = el.querySelector<HTMLButtonElement>('[data-testid=owner-notice]')!;
-    expect(words(notice)).toBe('The Owner can read this · read 2 times');
-    notice.click();
-    await settle();
+    const notice = el.querySelector('[data-testid=owner-notice]')!;
+    expect(words(notice.querySelector('summary'))).toBe(
+      'Who can read this The Owner can; read 2 times',
+    );
     expect(text('[data-reader="Olga Owner"]')).toContain(
       'Olga Owner read the conversation and its transcripts, 2 times.',
     );
-    // A click elsewhere closes it.
-    document.body.click();
-    await settle();
-    expect(el.querySelector('[data-testid=reads-popover]')).toBeNull();
+    http.expectNone(`${URL}/reads`);
   });
 
-  it('opens the details sheet, with what the head leaves out on a phone', async () => {
-    await open(aConversation({ outputs: [anOutput()] }));
-    el.querySelector<HTMLButtonElement>('[data-testid=conversation-details]')!.click();
-    await settle();
-    answerAround();
-    await settle();
-    const sheet = document.querySelector<HTMLElement>('[data-slot=sheet-content]')!;
-    expect(sheet.querySelector('[data-testid=conversation-meta]')).not.toBeNull();
-    expect(
-      words(sheet.querySelector('[data-testid=who-acts-who-pays] [data-part=pays]')),
-    ).toContain('Your budget: $38.20 of $50.00 left');
-    expect(words(sheet.querySelector('[data-testid=conversation-reads]'))).toContain(
-      'Nobody but you has read it.',
-    );
-    expect(sheet.querySelector('[data-testid=side-workspace]')).not.toBeNull();
-    expect(sheet.querySelector('[data-testid=output]')).not.toBeNull();
-  });
+  describe('its three parts, each a tab on a narrow screen', () => {
+    const tab = (name: string) => el.querySelector<HTMLButtonElement>(`[data-testid=tab-${name}]`)!;
+    const hidden = (id: string) =>
+      el.querySelector(`#conversation-${id}-panel`)!.classList.contains('max-lg:invisible');
 
-  it('adds a file from the composer: below lg through the details sheet', async () => {
-    await open(aConversation());
-    const attach = el.querySelector<HTMLButtonElement>('[data-testid=composer-attach]')!;
-    expect(attach.getAttribute('aria-label')).toBe('Add a file');
-    attach.click();
-    await settle();
-    answerAround();
-    await settle();
-    expect(
-      document.querySelector('[data-slot=sheet-content] [data-testid=add-file]'),
-    ).not.toBeNull();
+    it('shows one at a time, and keeps the others with their place', async () => {
+      await open(aConversation({ outputs: [anOutput()], attachments: [anAttachment()] }));
+      expect(['thread', 'files', 'details'].map((t) => words(tab(t)))).toEqual([
+        'Conversation',
+        'Files 2',
+        'Details',
+      ]);
+      expect(tab('thread').getAttribute('aria-selected')).toBe('true');
+      expect([hidden('thread'), hidden('files'), hidden('details')]).toEqual([false, true, true]);
+
+      tab('files').click();
+      await settle();
+      expect([hidden('thread'), hidden('files'), hidden('details')]).toEqual([true, false, true]);
+      const files = el.querySelector('#conversation-files-panel')!;
+      expect(files.getAttribute('role')).toBe('tabpanel');
+      expect(files.getAttribute('aria-labelledby')).toBe(tab('files').id);
+
+      // The arrow keys go on from the tab that is open.
+      tab('files').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+      await settle();
+      expect(tab('details').getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(tab('details'));
+      expect(tab('files').tabIndex).toBe(-1);
+    });
+
+    it('picks a file from the message box without leaving the thread, unless it is refused', async () => {
+      await open(aConversation());
+      const attach = el.querySelector<HTMLButtonElement>('[data-testid=composer-attach]')!;
+      expect(attach.getAttribute('aria-label')).toBe('Add a file');
+      const input = el.querySelector<HTMLInputElement>('[data-testid=file-input]')!;
+      const picker = vi.spyOn(input, 'click').mockImplementation(() => undefined);
+      attach.click();
+      expect(picker).toHaveBeenCalledOnce();
+
+      const pick = async (file: File) => {
+        Object.defineProperty(input, 'files', { value: [file], configurable: true });
+        input.dispatchEvent(new Event('change'));
+        await settle();
+      };
+      await pick(new File(['a,b'], 'notes.csv'));
+      http
+        .expectOne({ method: 'POST', url: `${URL}/attachments` })
+        .flush(anAttachment({ id: 'att9' }), { status: 201, statusText: 'Created' });
+      await settle();
+      expect(tab('thread').getAttribute('aria-selected')).toBe('true');
+      for (const req of http.match(URL)) req.flush(aConversation());
+      await settle();
+
+      // The files say why, so they come into view.
+      await pick(new File(['key'], 'id_rsa'));
+      http
+        .expectOne({ method: 'POST', url: `${URL}/attachments` })
+        .flush(problem(422, 'CREDENTIAL_IN_ATTACHMENT'), { status: 422, statusText: 'Refused' });
+      await settle();
+      expect(tab('files').getAttribute('aria-selected')).toBe('true');
+      expect(el.querySelector('[data-testid=upload-error]')).not.toBeNull();
+    });
   });
 
   // Plan §4.1's states as the conversation's person (Alice): the chip, the live turn, what the
@@ -442,7 +467,7 @@ describe('ConversationPage', () => {
     await new Promise((resolve) => setTimeout(resolve, 5));
     await settle();
     expect(text('[data-testid=live-turn-working]')).toContain('Working');
-    expect(text('[data-testid=live-turn-step]')).toBe('· Read src/checkout.ts');
+    expect(text('[data-testid=live-turn-step]')).toBe('Read src/checkout.ts');
   });
 
   it('shows what the live turn said while its work is folded, and its work instead once shown', async () => {
@@ -496,7 +521,7 @@ describe('ConversationPage', () => {
     expect(text('[data-testid=turn-answer]')).toBe(
       'The brief is ready: the guest flow skips the address check.',
     );
-    expect(text('[data-testid=turn-work-toggle]')).toContain('· 3 tool calls · 1 message');
+    expect(text('[data-testid=turn-work-toggle]')).toMatch(/, 4 steps$/);
 
     el.querySelector<HTMLButtonElement>('[data-testid=turn-work-toggle]')!.click();
     await settle();
@@ -546,6 +571,10 @@ describe('ConversationPage', () => {
     const card = el.querySelector('[data-testid=turn] app-decision-card[data-decision-id=d1]');
     expect(card).not.toBeNull();
     expect(card?.hasAttribute('data-open-card')).toBe(true);
+    // Asked only once there is something to send.
+    expect(el.querySelector('[data-testid=answers-open-questions]')).toBeNull();
+    typeInto(el.querySelector('[data-testid=composer-input]'), 'Yes, the mobile app too.');
+    await settle();
     const box = el.querySelector<HTMLInputElement>('[data-testid=answers-open-questions]')!;
     expect(box.parentElement?.textContent).toContain('This answers the open question');
     box.click();
@@ -553,6 +582,76 @@ describe('ConversationPage', () => {
     expect(text('[data-testid=composer-hint]')).toBe(
       'Business analyst gets this as the answer to its open questions and goes on.',
     );
+  });
+
+  it('writes the own answer to a question in the message box', async () => {
+    await open(aConversationIn('question'));
+    el.querySelector<HTMLButtonElement>('[data-testid=own-answer]')!.click();
+    await settle();
+    const input = el.querySelector<HTMLTextAreaElement>('[data-testid=composer-input]')!;
+    expect(document.activeElement).toBe(input);
+    expect(input.placeholder).toBe('Your own answer');
+    expect(words(el.querySelector('[data-testid=composer-own]'))).toContain(
+      'Should the brief cover the mobile app too?',
+    );
+    typeInto(input, 'Yes, and the tablet.');
+    await settle();
+    expect(el.querySelector('[data-testid=answers-open-questions]')).toBeNull();
+    el.querySelector<HTMLButtonElement>('[data-testid=composer-send]')!.click();
+    await settle();
+    // It answers that one question; it is no message.
+    http.expectNone(`${URL}/messages`);
+    const decide = http.expectOne(`${API}/decisions/d1/decide`);
+    expect(decide.request.body).toEqual({ answer: 'Yes, and the tablet.' });
+    decide.flush({
+      ...aConversationIn('question').decisions[0],
+      status: 'DECIDED',
+      mayDecide: false,
+    });
+    await settle();
+    http.expectOne(URL).flush(aConversationIn('running'));
+    await settle();
+    expect(input.value).toBe('');
+    expect(el.querySelector('[data-testid=composer-own]')).toBeNull();
+    expect(input.placeholder).toBe('Message Business analyst');
+  });
+
+  it('asks a question once: in its card, under what the agent said on its way', async () => {
+    const at = '2026-10-12T09:02:00Z';
+    runEvents = [
+      { seq: 2, type: 'AGENT_MESSAGE', at, payload: { text: 'One thing decides how big it is:' } },
+    ];
+    const c = aConversationIn('question');
+    c.messages.push(
+      aMessage({
+        id: 'm-question',
+        kind: 'AGENT',
+        authorPrincipalId: null,
+        authorName: null,
+        decisionId: 'd1',
+        runId: 'run2',
+        body: 'Should the brief cover the mobile app too?\n\n- Yes\n- No, the web shop only',
+        createdAt: at,
+      }),
+    );
+    c.turns = c.turns.map((r) =>
+      r.id === 'run2'
+        ? {
+            ...r,
+            summary: 'I asked about the mobile app.',
+            lastEventSeq: 4,
+            counts: { toolCalls: 2, messages: 1, thoughts: 0 },
+          }
+        : r,
+    );
+    await open(c);
+    const turn = el.querySelector('[data-testid=turn][data-run-id=run2]')!;
+    expect(turn.querySelector('[data-testid=turn-answer]')).toBeNull();
+    expect(turn.querySelector('[data-testid=turn-said]')?.textContent?.trim()).toBe(
+      'One thing decides how big it is:',
+    );
+    expect(turn.textContent?.split('Should the brief cover the mobile app too?')).toHaveLength(2);
+    expect(turn.textContent).not.toContain('I asked about the mobile app.');
   });
 
   it('answers a question in its card in the thread, and replaces the decision', async () => {
@@ -577,19 +676,21 @@ describe('ConversationPage', () => {
     expect(el.querySelector('[data-testid=live-turn]')).not.toBeNull();
   });
 
-  it('shows W4c’s outputs and files in the side column, and reads again when a file changes', async () => {
+  it('lists what the agent made and what people added', async () => {
     await open(aConversation({ outputs: [anOutput()], attachments: [anAttachment()] }));
-    const side = el.querySelector('aside [data-testid=conversation-side]')!;
-    expect(side.querySelector('[data-testid=conversation-outputs]')?.textContent).toContain(
+    const files = el.querySelector('#conversation-files-panel')!;
+    const headings = [...files.querySelectorAll('h2')].map((h) => words(h));
+    expect(headings).toEqual(['Made by the agent 1', 'Added by you 1']);
+    expect(files.querySelector('[data-testid=conversation-outputs]')?.textContent).toContain(
       'Validate the guest address',
     );
-    expect(side.querySelector('[data-testid=conversation-files]')?.textContent).toContain(
+    expect(files.querySelector('[data-testid=conversation-files]')?.textContent).toContain(
       'export.csv',
     );
-    expect(side.querySelector('[data-testid=add-file]')).not.toBeNull();
+    expect(files.querySelector('[data-testid=add-file]')).not.toBeNull();
   });
 
-  it('shows what it cost so far in the side column, and each turn’s settled cost', async () => {
+  it('shows what it cost so far in the details, and each turn’s settled cost with its work', async () => {
     await open(
       aConversation({
         cost: {
@@ -605,15 +706,14 @@ describe('ConversationPage', () => {
         },
       }),
     );
-    const side = el.querySelector('aside [data-testid=conversation-side]')!;
-    const headings = [...side.querySelectorAll('h2')].map((h) => h.textContent?.trim());
-    expect(headings).toEqual(['Outputs', 'Files', 'Workspace', 'Network hosts', 'Cost', 'Turns']);
-    expect(text('aside [data-testid=cost-total]')).toBe('$1.24');
-    expect(text('aside [data-testid=cost-tokens]')).toBe(
+    expect(words(el.querySelector('[data-testid=side-cost] summary'))).toBe('Cost $1.24 so far');
+    expect(text('[data-testid=cost-tokens]')).toBe(
       'Tokens: In 1,150 · Cache write 210 · Cache read 54K · Out 325',
     );
-    expect(text('aside [data-testid=cost-note]')).toBe('The settled spend of 1 turn.');
+    expect(text('[data-testid=cost-note]')).toBe('The settled spend of 1 turn.');
     // The turn's status line says its settled cost, not the runtime's estimate.
+    el.querySelector<HTMLButtonElement>('[data-testid=turn-work-toggle]')!.click();
+    await settle();
     expect(text('[data-testid=turn-cost]')).toBe('$1.24');
     expect(el.querySelector('[data-testid=turn-cost]')?.getAttribute('title')).toContain(
       'Settled from the gateway’s records',
@@ -622,7 +722,7 @@ describe('ConversationPage', () => {
 
   it('marks a conversation an AI client started', async () => {
     await open(aConversation({ origin: 'CLIENT' }));
-    expect(text('[data-testid=conversation-header] [data-testid=client-badge]')).toBe('AI client');
+    expect(text('[data-testid=conversation-details] [data-testid=client-badge]')).toBe('AI client');
   });
 
   it('says where to write for a conversation a chat holds, and keeps its cards', async () => {
@@ -1078,7 +1178,9 @@ describe('ConversationPage', () => {
 
   it('renames in place for its person', async () => {
     await open(aConversation());
-    el.querySelector<HTMLButtonElement>('[data-testid=rename]')!.click();
+    el.querySelector<HTMLButtonElement>('[data-testid=conversation-menu]')!.click();
+    await settle();
+    document.querySelector<HTMLButtonElement>('[data-testid=rename]')!.click();
     await settle();
     const input = el.querySelector<HTMLInputElement>('[data-testid=rename-input]')!;
     input.value = 'Guest checkout';
@@ -1247,55 +1349,23 @@ describe('ConversationPage', () => {
       await settle();
     }
 
-    /** Says whether the reader has scrolled past the thread's start (the page's second observer). */
-    async function inThread(scrolledPast: boolean): Promise<void> {
-      const start = observers[1];
-      start.callback(
-        start.targets.map(
-          (target) =>
-            ({
-              target,
-              isIntersecting: false,
-              boundingClientRect: { top: scrolledPast ? -40 : 900 },
-            }) as IntersectionObserverEntry,
-        ),
-        start as unknown as IntersectionObserver,
-      );
-      await settle();
-    }
-
     it('pins the open question above the composer while its card is out of view', async () => {
       await open(aConversationIn('question'));
       expect(observers[0].targets.map((t) => t.getAttribute('data-decision-id'))).toEqual(['d1']);
-      await inThread(true);
       await cardsInView(true);
       expect(el.querySelector('[data-testid=pinned-cards]')).toBeNull();
       await cardsInView(false);
       const pinned = el.querySelector('[data-testid=composer-dock] [data-testid=pinned-cards]');
-      expect(pinned?.textContent).toContain('Needs you');
-      expect(words(pinned?.querySelector('[data-testid=pinned-counts]'))).toBe('· 1 open question');
-      // A strip, not a box: the card is the only sheet in it.
-      expect(pinned?.className).not.toMatch(/\bborder\b|bg-/);
+      expect(words(pinned)).toBe('Needs you Should the brief cover the mobile app too? Answer');
 
-      // "Where it was raised": the card in the thread, in view and focused.
+      // Its action leads to the card in the thread, in view and focused.
       const inline = el.querySelector<HTMLElement>('[data-testid=turn] [data-decision-id=d1]')!;
       const scroll = vi.fn();
       inline.scrollIntoView = scroll;
-      pinned!.querySelector<HTMLButtonElement>('[data-testid=pinned-jump]')!.click();
+      pinned!.querySelector<HTMLButtonElement>('[data-testid=pinned-act]')!.click();
       await settle();
       expect(scroll).toHaveBeenCalled();
       expect(inline.contains(document.activeElement)).toBe(true);
-    });
-
-    it('pins nothing above the thread: the header says what waits, and the composer stays on screen', async () => {
-      await open(aConversationIn('question'));
-      expect(observers[1].targets).toEqual([el.querySelector('[data-testid=thread] > div')]);
-      await cardsInView(false);
-      await inThread(false);
-      expect(el.querySelector('[data-testid=pinned-cards]')).toBeNull();
-      expect(text('[data-testid=conversation-state]')).toBe('Needs you · Question');
-      await inThread(true);
-      expect(el.querySelector('[data-testid=pinned-cards]')).not.toBeNull();
     });
 
     it('pins the Connect card the reader acts on', async () => {
@@ -1303,20 +1373,25 @@ describe('ConversationPage', () => {
       expect(
         observers[0].targets.map((t) => t.querySelector('[data-testid=binding-card]')?.id),
       ).toEqual([`binding-${IDS.jira}`]);
-      await inThread(true);
       await cardsInView(false);
-      expect(
-        el
-          .querySelector('[data-testid=pinned-cards] [data-testid=binding-card]')
-          ?.getAttribute('data-reason'),
-      ).toBe('NONE');
+      expect(text('[data-testid=pinned-act]')).toBe('Connect');
+      const card = el.querySelector<HTMLElement>(`#binding-${IDS.jira}`)!;
+      card.scrollIntoView = vi.fn();
+      el.querySelector<HTMLButtonElement>('[data-testid=pinned-act]')!.click();
+      expect(card.scrollIntoView).toHaveBeenCalled();
     });
 
-    it('pins nothing for the Owner', async () => {
-      await open(aConversationIn('question'), 'owner');
-      await inThread(true);
+    it('pins for the Owner only what they decide, never an account of its person', async () => {
+      const waiting = aConversationIn('question', { bindings: [aWaitingBinding()] });
+      const [question] = waiting.decisions;
+      await open({ ...waiting, decisions: [{ ...question, mayDecide: false }] }, 'owner');
       await cardsInView(false);
       expect(el.querySelector('[data-testid=pinned-cards]')).toBeNull();
+      TestBed.resetTestingModule();
+      observers = [];
+      await open({ ...waiting, decisions: [{ ...question, mayDecide: true }] }, 'owner');
+      await cardsInView(false);
+      expect(words(el.querySelector('[data-testid=pinned-cards]'))).toMatch(/^Needs you Should/);
     });
   });
 
@@ -1331,6 +1406,7 @@ describe('ConversationPage', () => {
             'here. Your read is recorded.',
         );
         expect(text('[data-testid=conversation-person]')).toBe('for Alice Novak');
+        expect(text('[data-testid=conversation-header]')).toContain('· for Alice Novak');
         expect(el.querySelector('[data-testid=owner-notice]')).toBeNull();
         expect(el.querySelector('[data-testid=conversation-reads]')).toBeNull();
         expect(el.querySelector('[data-testid=composer]')).toBeNull();

@@ -21,6 +21,8 @@ interface PageRequest<P> {
   readonly params: P;
   readonly cursor?: string;
   readonly mode: Mode;
+  /** How many items a refresh reads at least: those loaded before it. */
+  readonly count?: number;
 }
 
 interface Loaded<T> {
@@ -37,7 +39,7 @@ export interface PagedResource<T> {
   /** Loading the first page, with nothing to show yet. */
   readonly firstLoad: Signal<boolean>;
   readonly loadingMore: Signal<boolean>;
-  /** Re-reading from the first page while the current items stay visible. */
+  /** Re-reading the loaded pages while the current items stay visible. */
   readonly refreshing: Signal<boolean>;
   /** The first page failed: show an error state instead of the list. */
   readonly failed: Signal<boolean>;
@@ -47,7 +49,7 @@ export interface PagedResource<T> {
   /** Loaded, and there is nothing. */
   readonly empty: Signal<boolean>;
   loadMore(): void;
-  /** Re-reads from the first page (after a change), keeping current items until it arrives. */
+  /** Re-reads as many items as are loaded (after a change), keeping them until the new ones arrive. */
   refresh(): void;
   /** Retries the last failed request. */
   retry(): void;
@@ -72,9 +74,14 @@ export function pagedResource<T, P>(options: {
   const res: ResourceRef<Loaded<T> | undefined> = resource({
     params: () => request(),
     loader: async ({ params: req }): Promise<Loaded<T>> => {
-      const page = await options.load(req.params, req.cursor);
-      const before: readonly T[] = req.mode === 'more' ? untracked(state).items : [];
-      return { items: [...before, ...page.items], nextCursor: page.nextCursor ?? null };
+      const items: T[] = req.mode === 'more' ? [...untracked(state).items] : [];
+      let cursor = req.cursor;
+      do {
+        const page = await options.load(req.params, cursor);
+        items.push(...page.items);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor && items.length < (req.count ?? 0));
+      return { items, nextCursor: cursor ?? null };
     },
     injector: options.injector,
   });
@@ -103,9 +110,12 @@ export function pagedResource<T, P>(options: {
     failed: computed(() => hasError() && mode() === 'initial'),
     moreFailed: computed(() => hasError() && mode() !== 'initial'),
     error: computed(() => res.error()),
+    // Still empty while it is read again.
     empty: computed(
       () =>
-        request() !== undefined && !res.isLoading() && !hasError() && state().items.length === 0,
+        request() !== undefined &&
+        !(mode() === 'initial' && (res.isLoading() || hasError())) &&
+        state().items.length === 0,
     ),
     loadMore() {
       const req = request();
@@ -119,6 +129,7 @@ export function pagedResource<T, P>(options: {
       request.set({
         params: req.params,
         mode: req.mode === 'initial' && hasError() ? 'initial' : 'refresh',
+        count: state().items.length,
       });
     },
     retry() {

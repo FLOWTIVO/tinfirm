@@ -38,11 +38,11 @@ test.describe('V1: Alice and Bob talk to one shared agent', { tag: '@app' }, () 
     const aliceId = await startFromThePage(alicePage, newPath, `Alice reads acme/shop#1 (${tag})`);
     const bobId = await startFromThePage(bobPage, newPath, `Bob reads acme/shop#1 (${tag})`);
 
-    // Each conversation's header says the same, once started, in its one line.
+    // Each conversation's details say the same, once started.
     for (const page of [alicePage, bobPage]) {
       const panel = page.getByTestId('who-acts-who-pays');
       await expect(panel.locator('[data-part=acts]')).toContainText('GitHub: your own account');
-      await expect(panel.locator('[data-part=pays]')).toContainText('Pays from your budget');
+      await expect(panel.locator('[data-part=pays]')).toContainText('Your budget');
       await expect(page.getByTestId('live-turn-working')).toContainText('Working');
     }
     await expectNoAxeViolations(alicePage, testInfo);

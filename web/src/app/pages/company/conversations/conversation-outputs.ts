@@ -4,7 +4,6 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideDownload,
   lucideExternalLink,
-  lucideEye,
   lucideFileText,
   lucideGitPullRequest,
   lucideLink,
@@ -19,11 +18,11 @@ type ChangeRequestState = NonNullable<Output['changeRequestState']>;
 
 /** A change request's state as its code host last said it, and its tone (DESIGN.md: green for the agent's work). */
 export const CHANGE_REQUEST_STATES: Record<ChangeRequestState, { label: string; tone: string }> = {
-  OPEN: { label: 'Open', tone: 'bg-primary/10 text-primary' },
-  DRAFT: { label: 'Draft', tone: 'bg-muted text-muted-foreground' },
-  MERGED: { label: 'Merged', tone: 'bg-success/10 text-success' },
-  CLOSED: { label: 'Closed', tone: 'bg-muted text-muted-foreground' },
-  UNKNOWN: { label: 'State unknown', tone: 'bg-muted text-muted-foreground' },
+  OPEN: { label: 'Open', tone: 'text-primary' },
+  DRAFT: { label: 'Draft', tone: 'text-muted-foreground' },
+  MERGED: { label: 'Merged', tone: 'text-success' },
+  CLOSED: { label: 'Closed', tone: 'text-muted-foreground' },
+  UNKNOWN: { label: 'State unknown', tone: 'text-muted-foreground' },
 };
 
 /** "Removed on 12 Oct 2026 under the company's retention" */
@@ -38,10 +37,10 @@ interface OutputRow {
 }
 
 /**
- * What a conversation produced (plan §4.1, the side column), as flat rows under "Outputs" and
- * their count: the change requests the server opened after a turn pushed, with their state at the
- * code host; the documents the agent saved, each previewed in place (ADR-0047) and downloaded
- * with the row's icon buttons; and the links it saved. Each names the turn that made it. An output
+ * What a conversation produced (plan §4.1, the side column), as rows under "Made by the agent"
+ * and their count: the change requests the server opened after a turn pushed, with their state at
+ * the code host; the documents the agent saved, each previewed in place (ADR-0047) by its name and
+ * downloaded with its button; and the links it saved. Each names the turn that made it. An output
  * the company's retention removed keeps its place and says so. It reads only what it is given: the
  * conversation's `outputs` and `attachments`.
  */
@@ -52,44 +51,46 @@ interface OutputRow {
     provideIcons({
       lucideDownload,
       lucideExternalLink,
-      lucideEye,
       lucideFileText,
       lucideGitPullRequest,
       lucideLink,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col gap-2', 'data-testid': 'conversation-outputs' },
+  host: { class: 'block min-w-0', 'data-testid': 'conversation-outputs' },
   template: `
-    <div class="flex items-center gap-1.5">
-      <h2 class="text-[0.8125rem] font-semibold" [id]="headingId">Outputs</h2>
+    <h2 class="px-4 pt-4 pb-2 text-[0.8125rem] font-semibold" [id]="headingId">
+      Made by the agent
       @if (rows().length > 0) {
-        <span class="text-muted-foreground font-mono text-xs tabular-nums">{{
+        <span class="text-muted-foreground ms-1 font-mono text-xs font-normal tabular-nums">{{
           rows().length
         }}</span>
       }
-    </div>
+    </h2>
     @if (rows().length === 0) {
-      <p class="text-muted-foreground text-[0.8125rem] text-pretty" data-testid="outputs-empty">
+      <p
+        class="text-muted-foreground px-4 pb-4 text-[0.8125rem] text-pretty"
+        data-testid="outputs-empty"
+      >
         Nothing yet. The change requests, documents and links the agent makes appear here.
       </p>
     } @else {
-      <ul class="flex flex-col gap-2.5" [attr.aria-labelledby]="headingId">
+      <ul [attr.aria-labelledby]="headingId">
         @for (row of rows(); track row.output.id) {
           @let o = row.output;
+          @let file = row.file && !row.file.contentPurgedAt ? row.file : null;
           <li
-            class="flex min-w-0 items-start gap-1.5"
+            class="flex min-h-14 min-w-0 items-center gap-3 border-t py-2 ps-4 pe-2"
             data-testid="output"
             [attr.data-kind]="o.kind"
             [attr.data-output-id]="o.id"
           >
             <ng-icon
-              class="text-muted-foreground mt-[3px] shrink-0"
-              size="14"
+              class="text-primary shrink-0 text-xl"
               [name]="icons[o.kind]"
               aria-hidden="true"
             />
-            <div class="flex min-w-0 flex-1 flex-col gap-0.5 text-[0.8125rem]">
+            <div class="flex min-w-0 flex-1 flex-col text-[0.8125rem] leading-[1.125rem]">
               <span class="sr-only">{{ kinds[o.kind] }}:</span>
               @if (o.purgedAt) {
                 <span class="text-muted-foreground italic" data-testid="output-purged">
@@ -97,89 +98,99 @@ interface OutputRow {
                 </span>
               } @else if (o.url && o.kind !== 'DOCUMENT') {
                 <a
-                  class="text-foreground hover:decoration-primary focus-visible:ring-ring/50 w-fit max-w-full rounded-sm font-medium break-words underline decoration-1 underline-offset-2 outline-none focus-visible:ring-3"
+                  class="hover:decoration-primary focus-visible:ring-ring/50 w-fit max-w-full rounded-sm text-sm leading-5 font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:ring-3"
                   target="_blank"
                   rel="noopener noreferrer"
                   data-testid="output-link"
                   [href]="o.url"
-                  >{{ o.title || o.url }}<span class="sr-only"> (opens in a new tab)</span>
-                  <ng-icon
-                    class="text-muted-foreground ms-0.5 inline align-[-2px]"
-                    name="lucideExternalLink"
-                    size="12"
-                    aria-hidden="true"
-                /></a>
+                  >{{ o.title || o.url }}<span class="sr-only"> (opens in a new tab)</span></a
+                >
+              } @else if (o.kind === 'DOCUMENT' && file) {
+                <button
+                  type="button"
+                  class="focus-visible:ring-ring/50 w-fit max-w-full rounded-sm text-start text-sm leading-5 font-medium break-words underline-offset-2 outline-none hover:underline focus-visible:ring-3"
+                  data-testid="document-preview"
+                  title="Preview"
+                  [attr.aria-label]="'Preview ' + (o.title || file.fileName)"
+                  (click)="previewing.set(file)"
+                >
+                  {{ o.title || file.fileName }}
+                </button>
               } @else {
-                <span class="font-medium break-words" data-testid="output-title">{{
-                  o.title || row.file?.fileName || 'Untitled'
-                }}</span>
+                <span
+                  class="text-sm leading-5 font-medium break-words"
+                  data-testid="output-title"
+                  >{{ o.title || row.file?.fileName || 'Untitled' }}</span
+                >
               }
-              @if (o.kind === 'CHANGE_REQUEST') {
-                <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
+              <span class="text-muted-foreground min-w-0 break-words">
+                @if (o.kind === 'CHANGE_REQUEST') {
+                  <span class="font-mono text-xs break-all"
+                    >{{ o.repositoryName ?? 'A removed repository'
+                    }}{{ o.externalNumber ? '#' + o.externalNumber : '' }}</span
+                  >
                   @if (o.changeRequestState; as state) {
+                    ·
                     <span
-                      class="inline-flex h-5 items-center rounded-full px-2 text-[0.6875rem] font-semibold"
+                      class="font-semibold"
                       data-testid="change-request-state"
                       [class]="states[state].tone"
                       [attr.data-state]="state"
                       >{{ states[state].label }}</span
                     >
                   }
-                  <span class="text-muted-foreground font-mono break-all">
-                    {{ o.repositoryName ?? 'A removed repository'
-                    }}{{ o.externalNumber ? ' #' + o.externalNumber : '' }}
-                  </span>
-                </div>
-              }
-              @if (o.kind === 'DOCUMENT' && row.file; as f) {
-                @if (f.contentPurgedAt) {
-                  <span class="text-muted-foreground text-xs" data-testid="document-purged">
-                    {{ f.fileName }} · {{ purged(f.contentPurgedAt) }}
-                  </span>
-                } @else {
-                  <span class="text-muted-foreground font-mono text-xs break-all"
-                    >{{ f.fileName }} · {{ size(f.sizeBytes) }}</span
+                }
+                @if (o.kind === 'DOCUMENT' && row.file; as f) {
+                  @if (f.contentPurgedAt) {
+                    <span data-testid="document-purged"
+                      >{{ f.fileName }} · {{ purged(f.contentPurgedAt) }}</span
+                    >
+                  } @else {
+                    <span class="font-mono text-xs break-all">{{ f.fileName }}</span>
+                    · {{ size(f.sizeBytes) }}
+                  }
+                }
+                @if (o.runId) {
+                  {{ o.kind === 'LINK' ? '' : '·' }}
+                  <a
+                    class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
+                    data-testid="output-run"
+                    [routerLink]="['/c', companyId(), 'runs', o.runId]"
+                    >turn {{ turnNumbers()[o.runId] ?? ''
+                    }}<span class="sr-only">, view its run</span></a
                   >
                 }
-              }
-              @if (o.runId) {
-                <a
-                  class="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 w-fit rounded-sm text-xs underline underline-offset-2 outline-none focus-visible:ring-3"
-                  data-testid="output-run"
-                  [routerLink]="['/c', companyId(), 'runs', o.runId]"
-                  >From turn {{ turnNumbers()[o.runId] ?? '' }} · View run</a
-                >
-              }
+              </span>
             </div>
-            @if (o.kind === 'DOCUMENT' && !o.purgedAt && row.file; as f) {
-              @if (!f.contentPurgedAt) {
-                <button
-                  hlmBtn
-                  variant="ghost"
-                  size="icon-sm"
-                  type="button"
-                  class="text-muted-foreground size-7 max-sm:size-11"
-                  data-testid="document-preview"
-                  title="Preview"
-                  [attr.aria-label]="'Preview ' + (o.title || f.fileName)"
-                  (click)="previewing.set(f)"
-                >
-                  <ng-icon name="lucideEye" size="14" aria-hidden="true" />
-                </button>
-                <a
-                  hlmBtn
-                  variant="ghost"
-                  size="icon-sm"
-                  class="text-muted-foreground size-7 max-sm:size-11"
-                  data-testid="document-download"
-                  title="Download"
-                  [href]="url(f)"
-                  [attr.download]="f.fileName"
-                  [attr.aria-label]="'Download ' + (o.title || f.fileName)"
-                >
-                  <ng-icon name="lucideDownload" size="14" aria-hidden="true" />
-                </a>
-              }
+            @if (o.kind === 'DOCUMENT' && !o.purgedAt && file) {
+              <a
+                hlmBtn
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground text-lg max-md:size-11"
+                data-testid="document-download"
+                title="Download"
+                [href]="url(file)"
+                [attr.download]="file.fileName"
+                [attr.aria-label]="'Download ' + (o.title || file.fileName)"
+              >
+                <ng-icon name="lucideDownload" aria-hidden="true" />
+              </a>
+            } @else if (o.url && !o.purgedAt && o.kind !== 'DOCUMENT') {
+              <!-- The same link as the name, under the thumb; the name is the one read out. -->
+              <a
+                hlmBtn
+                variant="ghost"
+                size="icon"
+                class="text-muted-foreground text-lg max-md:size-11"
+                target="_blank"
+                rel="noopener noreferrer"
+                tabindex="-1"
+                aria-hidden="true"
+                [href]="o.url"
+              >
+                <ng-icon name="lucideExternalLink" />
+              </a>
             }
           </li>
         }

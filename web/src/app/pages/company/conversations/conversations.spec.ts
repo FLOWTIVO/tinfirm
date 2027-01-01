@@ -119,6 +119,12 @@ describe('Conversations', () => {
     root.querySelector<HTMLElement>(`[data-testid=${testId}]`);
   const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
   const rows = () => [...el.querySelectorAll<HTMLElement>('[data-testid=conversation]')];
+  /** Opens the filter sheet, which stands over the page. */
+  async function openFilter(): Promise<HTMLElement> {
+    by('open-filter')!.click();
+    await settle();
+    return by('conversation-filters', document)!;
+  }
   const navigatedTo = () =>
     (vi.mocked(router.navigate).mock.calls.at(-1)?.[1] as { queryParams: object }).queryParams;
 
@@ -151,26 +157,16 @@ describe('Conversations', () => {
       `/c/c1/conversations/${IDS.conversation}`,
     );
     expect(text(by('conversation-link', open1))).toBe('Checkout fails for guest users');
-    expect(text(open1)).toContain('SHOP-241-1');
     expect(text(open1)).toContain('Business analyst');
     expect(text(by('conversation-subject', open1))).toBe('SHOP-241');
-    expect(text(by('waiting-on', open1))).toBe('Needs you · Question');
+    expect(text(by('waiting-on', open1))).toBe('Needs you: Question');
     expect(by('waiting-on', open1)?.className).toContain('human');
     expect(by('conversation-person', open1)).toBeNull();
 
     expect(ended.dataset['state']).toBe('ENDED');
     expect(text(by('conversation-ended', ended))).toBe('Ended: its issue was closed');
     expect(by('waiting-on', ended)).toBeNull();
-    expect(text(ended)).toContain('3 turns');
-    // What its settled turns cost; nothing for one without spend.
-    expect(text(by('conversation-cost', ended))).toBe('cost $1.24');
-    expect(by('conversation-cost', open1)).toBeNull();
-    // Its settled tokens together, in, cache write, cache read and out as the title.
-    expect(text(by('conversation-tokens', ended))).toBe('7,085 tokens');
-    expect(by('conversation-tokens', ended)?.getAttribute('title')).toBe(
-      'In 1,150 · Cache write 210 · Cache read 5,400 · Out 325',
-    );
-    expect(by('conversation-tokens', open1)).toBeNull();
+    expect(by('conversation-cost', ended)).not.toBeNull();
   });
 
   it('shows the key of a conversation whose content retention removed', async () => {
@@ -215,9 +211,9 @@ describe('Conversations', () => {
 
   it('keeps a filter in the URL when it changes', async () => {
     await open({ agents: [anAgentSummary(), anAgentSummary({ id: 'a2', name: 'Release notes' })] });
-    const select = el.querySelector<HTMLSelectElement>('#filter-agent')!;
+    const select = (await openFilter()).querySelector<HTMLSelectElement>('#filter-agentId')!;
     expect([...select.options].map((o) => o.text)).toEqual([
-      'Any',
+      'Any agent',
       'Business analyst',
       'Release notes',
     ]);
@@ -227,36 +223,36 @@ describe('Conversations', () => {
     expect(navigatedTo()).toEqual({ agentId: 'a2' });
   });
 
-  it('shows all, the open ones, whom they wait on or the ended ones, as one row of pills', async () => {
+  it('shows all, what needs the reader, what works, the open or the ended ones, as one row of pills', async () => {
     await open({ query: { waitingOn: 'RUNNER' } });
     const show = by('show')!;
     expect([...show.querySelectorAll('label')].map((l) => text(l))).toEqual([
       'All',
-      'Open',
-      'Needs a person',
+      'Needs you',
       'Working',
-      'Waiting for a runner',
+      'Open',
       'Ended',
+      'Waiting for a runner',
     ]);
     expect(show.getAttribute('data-value')).toBe('runner');
 
     el.querySelector<HTMLInputElement>('#conversations-show-ended')!.click();
     await settle();
-    expect(navigatedTo()).toEqual({ state: 'ENDED', waitingOn: null });
+    expect(navigatedTo()).toEqual({ state: 'ENDED', waitingOn: null, view: null });
     el.querySelector<HTMLInputElement>('#conversations-show-all')!.click();
     await settle();
-    expect(navigatedTo()).toEqual({ state: null, waitingOn: null });
+    expect(navigatedTo()).toEqual({ state: null, waitingOn: null, view: null });
   });
 
   it('offers a trigger filter only when the reader sees a trigger', async () => {
     await open();
-    expect(el.querySelector('#filter-trigger')).toBeNull();
+    expect((await openFilter()).querySelector('#filter-triggerId')).toBeNull();
     TestBed.resetTestingModule();
     await open({ triggers: [{ id: 't1', name: 'Triage new SHOP issues' }] });
-    expect(el.querySelector('#filter-trigger')).not.toBeNull();
+    expect((await openFilter()).querySelector('#filter-triggerId')).not.toBeNull();
   });
 
-  it('names a trigger’s conversation by its trigger', async () => {
+  it('marks a trigger’s conversation, naming its trigger', async () => {
     await open({
       conversations: [
         aConversationSummary({
@@ -273,8 +269,9 @@ describe('Conversations', () => {
       ],
     });
     const trigger = by('conversation-trigger', rows()[0])!;
-    expect(text(trigger)).toBe('Triage new SHOP issues');
-    expect(trigger.querySelector('a')?.getAttribute('href')).toBe('/c/c1/triggers/t1');
+    expect(trigger.getAttribute('aria-label')).toBe(
+      'started by the trigger Triage new SHOP issues',
+    );
   });
 
   describe('what needs the reader', () => {
@@ -299,12 +296,12 @@ describe('Conversations', () => {
       expect(req.request.params.has('waitingOn')).toBe(false);
 
       expect(text(by('pinned-heading'))).toBe('Needs you 1');
-      expect(text(by('rest-heading'))).toBe('Other conversations 1');
+      expect(text(by('rest-heading'))).toBe('Everything else');
       expect(rows().map((r) => r.dataset['conversationId'])).toEqual(['cv-q', 'cv-w']);
       expect(by('pinned')!.querySelectorAll('[data-testid=conversation]')).toHaveLength(1);
-      expect(text(el.querySelector('app-page-header'))).toContain(
-        'Your conversations with agents. What needs you comes first, then the newest activity.',
-      );
+      // The pills say it too: what needs the reader and what works now.
+      const pills = [...by('show')!.querySelectorAll('label')].map((l) => text(l));
+      expect(pills.slice(0, 3)).toEqual(['All', 'Needs you 1', 'Working 1']);
     });
 
     it('is no section when nothing waits on the reader', async () => {
@@ -396,6 +393,8 @@ describe('Conversations', () => {
         subjectKey: null,
         triggerId: null,
         personId: null,
+        who: null,
+        view: null,
       });
     });
   });
@@ -405,10 +404,14 @@ describe('Conversations', () => {
       const req = await open({ role: 'OWNER', me: IDS.owner });
       expect(req.request.params.get('personId')).toBe(IDS.owner);
       expect(by('everyone-banner')).toBeNull();
-      expect(by('whose')?.getAttribute('data-value')).toBe('mine');
+      const whose = by('whose', await openFilter())!;
+      expect(whose.getAttribute('data-value')).toBe('');
+      whose.querySelectorAll<HTMLInputElement>('input')[1].click();
+      await settle();
+      expect(navigatedTo()).toEqual({ who: 'everyone', personId: null });
     });
 
-    it('reads everyone’s under a banner, with each person, and narrows to one', async () => {
+    it('reads everyone’s under a banner, with each person', async () => {
       const req = await open({
         role: 'OWNER',
         me: IDS.owner,
@@ -424,8 +427,9 @@ describe('Conversations', () => {
       expect(text(by('waiting-on', row))).toBe('Waits for Alice Novak · Approval');
       expect(by('waiting-on', row)?.className).not.toContain('human');
 
-      by('conversation-person', row)!.click();
-      expect(navigatedTo()).toEqual({ personId: IDS.alice });
+      // A chip says whose they are, and leads back to the Owner's own.
+      by('who-filter')!.click();
+      expect(navigatedTo()).toEqual({ who: null, personId: null });
     });
 
     it('filters everyone’s by one person', async () => {
@@ -436,7 +440,8 @@ describe('Conversations', () => {
         conversations: [aConversationSummary()],
       });
       expect(req.request.params.get('personId')).toBe(IDS.alice);
-      const select = el.querySelector<HTMLSelectElement>('#filter-person')!;
+      expect(text(by('person-filter'))).toBe('Alice Novak');
+      const select = (await openFilter()).querySelector<HTMLSelectElement>('#filter-personId')!;
       expect([...select.options].map((o) => o.text)).toEqual([
         'Everyone',
         'Alice Novak',
@@ -451,12 +456,12 @@ describe('Conversations', () => {
 
     it('offers no person filter in “Mine”', async () => {
       await open({ role: 'OWNER', me: IDS.owner });
-      expect(el.querySelector('#filter-person')).toBeNull();
+      expect((await openFilter()).querySelector('#filter-personId')).toBeNull();
     });
 
     it('is the only one with the switch', async () => {
       const req = await open({ role: 'ADMIN', query: { who: 'everyone' } });
-      expect(by('whose')).toBeNull();
+      expect(by('whose', await openFilter())).toBeNull();
       expect(by('everyone-banner')).toBeNull();
       expect(req.request.params.has('personId')).toBe(false);
     });
@@ -506,8 +511,9 @@ describe('Conversations', () => {
       query: { subjectSystemId: IDS.jira, subjectKey: 'SHOP-241' },
       conversations: [aConversationSummary()],
     });
-    expect(text(by('subject-filter'))).toBe('About SHOP-241');
-    by('subject-filter')!.querySelector('button')!.click();
+    expect(text(by('subject-filter'))).toBe('SHOP-241');
+    expect(by('subject-filter')?.getAttribute('aria-label')).toBe('Stop filtering by SHOP-241');
+    by('subject-filter')!.click();
     expect(navigatedTo()).toEqual({ subjectSystemId: null, subjectKey: null });
   });
 });

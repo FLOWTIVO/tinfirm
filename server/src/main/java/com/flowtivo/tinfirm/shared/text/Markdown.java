@@ -20,12 +20,14 @@ import org.commonmark.node.BlockQuote;
 import org.commonmark.node.Code;
 import org.commonmark.node.CustomNode;
 import org.commonmark.node.FencedCodeBlock;
+import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.HtmlInline;
 import org.commonmark.node.LinkReferenceDefinition;
 import org.commonmark.node.ListBlock;
 import org.commonmark.node.Node;
 import org.commonmark.node.Paragraph;
+import org.commonmark.node.SoftLineBreak;
 import org.commonmark.node.Text;
 import org.commonmark.node.ThematicBreak;
 import org.commonmark.parser.IncludeSourceSpans;
@@ -166,14 +168,39 @@ public final class Markdown {
         return block.getSourceSpans().getLast().getLineIndex();
     }
 
-    /** The text of a node without its formatting. */
+    /** The text of a node without its formatting, its line breaks as spaces. */
     public static String plainText(Node node) {
         return switch (node) {
             case Text text -> text.getLiteral();
             case Code code -> code.getLiteral();
             case BareUrl url -> url.url();
+            case SoftLineBreak _, HardLineBreak _ -> " ";
             default -> children(node).stream().map(Markdown::plainText).collect(Collectors.joining());
         };
+    }
+
+    /**
+     * A Markdown text in one line, for a list: its paragraphs and list items without their formatting. Headings, code
+     * blocks and tables are left out while anything else says something; empty for a text with nothing to say.
+     */
+    public static String oneLine(String markdown) {
+        Node document = parse(markdown);
+        String prose = oneLine(document, false);
+        return prose.isEmpty() ? oneLine(document, true) : prose;
+    }
+
+    private static String oneLine(Node block, boolean everything) {
+        List<String> parts = new ArrayList<>();
+        for (Node child : children(block)) {
+            parts.add(switch (child) {
+                case Paragraph paragraph -> plainText(paragraph);
+                case Heading heading -> everything ? plainText(heading) : "";
+                case FencedCodeBlock code -> everything ? code(code) : "";
+                case TableCell cell -> everything ? plainText(cell) : "";
+                default -> oneLine(child, everything);
+            });
+        }
+        return String.join(" ", parts).replaceAll("\\s+", " ").strip();
     }
 
     /** Whether a link leads to the web or to a mailbox; other targets, such as a file's path, lead nowhere outside. */

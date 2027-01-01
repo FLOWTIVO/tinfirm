@@ -347,6 +347,13 @@ export async function expectNoAxeViolations(
   if (options.include) builder = builder.include(options.include);
   for (const selector of options.exclude ?? []) builder = builder.exclude(selector);
   if (options.disableRules) builder = builder.disableRules(options.disableRules);
+  // A phone's bottom bar covers the page where it is scrolled to, and axe counts what is half under it as too small to
+  // tap: the reader scrolls it out from under the bar, which therefore stands at the page's end meanwhile.
+  const bar = (position: string) =>
+    page
+      .locator('app-phone-nav')
+      .evaluateAll((bars, to) => bars.forEach((b) => (b.style.position = to)), position);
+  await bar('static');
   let results: Awaited<ReturnType<AxeBuilder['analyze']>>;
   for (let attempt = 1; ; attempt++) {
     await expect.poll(toastsWhole).toBeGreaterThanOrEqual(0);
@@ -363,6 +370,7 @@ export async function expectNoAxeViolations(
       (await started()) === starts;
     if (still || attempt === 5) break;
   }
+  await bar('');
   await testInfo.attach('axe-results.json', {
     body: JSON.stringify(results, null, 2),
     contentType: 'application/json',

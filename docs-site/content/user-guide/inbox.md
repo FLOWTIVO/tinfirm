@@ -26,9 +26,9 @@ A question shows what the agent asks, often with options. In the row:
 - With up to four short options, choose one to answer in one click.
 - **Reply…** opens the whole card: pick an option, write an answer or add to the option, then **Send answer**.
 
-Your answer is posted in the conversation as your message, and the agent goes on once no question of it is open. The next turn gets every answer. You can also answer from the conversation's composer, with **This answers the open question** ticked.
+Your answer is posted in the conversation as your message, and the agent goes on once no question of it is open. The next turn gets every answer. You can also answer from the conversation's message box, with **This answers the open question** ticked.
 
-In a trigger's conversation, the trigger's author and team answer in Tinfirm. Where the trigger lives on an issue or in a chat thread, anyone who can write there may answer too, and an answer you write in the conversation's composer in Tinfirm is posted there as well.
+In a trigger's conversation, the trigger's author and team answer in Tinfirm. Where the trigger lives on an issue or in a chat thread, anyone who can write there may answer too, and an answer you write in the conversation's message box in Tinfirm is posted there as well.
 
 ## Decide an approval
 

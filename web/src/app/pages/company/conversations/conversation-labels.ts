@@ -36,11 +36,11 @@ export const SHOW_FILTERS: readonly {
   readonly waitingOn?: ConversationWaitingOn;
 }[] = [
   { value: 'all', label: 'All' },
-  { value: 'open', label: 'Open', state: 'OPEN' },
-  { value: 'person', label: 'Needs a person', waitingOn: 'PERSON' },
+  { value: 'person', label: 'Needs you', waitingOn: 'PERSON' },
   { value: 'agent', label: 'Working', waitingOn: 'AGENT' },
-  { value: 'runner', label: 'Waiting for a runner', waitingOn: 'RUNNER' },
+  { value: 'open', label: 'Open', state: 'OPEN' },
   { value: 'ended', label: 'Ended', state: 'ENDED' },
+  { value: 'runner', label: 'Waiting for a runner', waitingOn: 'RUNNER' },
 ];
 
 /**

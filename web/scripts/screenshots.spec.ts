@@ -82,10 +82,10 @@ async function shoot(page: Page, name: string): Promise<void> {
 }
 
 async function openNavigation(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  await page.getByRole('button', { name: 'More' }).click();
   await page
-    .getByRole('dialog', { name: 'Navigation' })
-    .getByRole('link', { name: /Inbox/ })
+    .getByRole('dialog', { name: 'More' })
+    .getByRole('link', { name: /Triggers/ })
     .waitFor();
   await page.waitForTimeout(300);
 }

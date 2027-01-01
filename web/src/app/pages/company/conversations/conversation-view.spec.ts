@@ -135,6 +135,20 @@ describe('timeline', () => {
     expect(timeline(c).entries.map((e) => e.kind)).toEqual(['message', 'turn', 'decision']);
   });
 
+  it('leaves the running turn’s question to its card', () => {
+    const c = aConversationIn('running');
+    c.decisions = [aDecision({ runId: c.activeRunId })];
+    c.messages.push(
+      aMessage({ id: 'm8', kind: 'AGENT', decisionId: 'd1', runId: c.activeRunId }),
+      aMessage({ id: 'm9', kind: 'AGENT', decisionId: 'd2', runId: c.activeRunId }),
+    );
+    const ids = timeline(c).entries.map((e) => e.id);
+    expect(ids).toContain('decision-d1');
+    expect(ids).not.toContain('message-m8');
+    // No card tells this one.
+    expect(ids).toContain('message-m9');
+  });
+
   it('shows an ended conversation’s waiting messages in place', () => {
     const c = aConversationIn('ended');
     c.messages.push(
@@ -158,7 +172,7 @@ describe('timeline', () => {
 });
 
 describe('turnLine and turnMeta', () => {
-  it('says a completed turn, its duration, its estimated cost and its change requests', () => {
+  it('says a completed turn, its estimated cost and its change requests', () => {
     const run = aRun({
       cost: { source: 'ESTIMATE', settled: false, costUsd: 0.42 },
       repositories: [
@@ -176,7 +190,6 @@ describe('turnLine and turnMeta', () => {
     expect(line).toMatchObject({
       label: 'Completed',
       tone: 'success',
-      duration: '6m 12s',
       push: { text: 'Pushed 2 commits to', branch: 'agent/SHOP-241-1' },
       changeRequests: [{ url: 'https://github.com/acme/docs/pull/12', label: 'acme/docs#12' }],
       shaAndCost: '4e40758 · ~$0.420',

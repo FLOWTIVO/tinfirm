@@ -16,12 +16,10 @@ import type {
   Run,
 } from '../api/generated/models';
 import {
-  conversationLineView,
   fromConversation,
   fromReadiness,
   fromRun,
   type WapLine,
-  type WapLineView,
   type WapTone,
   type WhoActsWhoPaysView,
 } from './who-acts-who-pays-view';
@@ -81,14 +79,16 @@ let nextId = 0;
       <section
         class="flex flex-col gap-3 text-sm"
         [class]="framed() ? 'bg-card rounded-xl border p-4' : ''"
-        [attr.aria-labelledby]="headingId"
+        [attr.aria-labelledby]="heading() ? headingId : null"
       >
-        <div class="flex flex-col gap-0.5">
-          <h2 class="text-sm font-semibold" [id]="headingId">{{ heading() }}</h2>
-          @if (intro(); as text) {
-            <p class="text-muted-foreground text-xs">{{ text }}</p>
-          }
-        </div>
+        @if (heading(); as h) {
+          <div class="flex flex-col gap-0.5">
+            <h2 class="text-sm font-semibold" [id]="headingId">{{ h }}</h2>
+            @if (intro(); as text) {
+              <p class="text-muted-foreground text-xs">{{ text }}</p>
+            }
+          </div>
+        }
         <dl class="grid gap-3" [class]="columns() ? 'sm:grid-cols-3 sm:gap-5' : ''">
           <div class="flex min-w-0 flex-col gap-1" data-part="acts">
             <dt class="text-muted-foreground text-xs font-semibold">Acts as</dt>
@@ -174,6 +174,7 @@ export class WhoActsWhoPays {
   /** The reader's principal, to say "your" (plan §9, gap 2). */
   readonly principalId = input<string | null>(null);
 
+  /** Empty where the page already has the heading. */
   readonly heading = input('Who acts and who pays');
   readonly intro = input<string | null>(null);
   /** Inside a sheet of its own; off where the page already gives it one. */
@@ -204,89 +205,4 @@ export class WhoActsWhoPays {
   protected toneOf(line: WapLine): WapTone {
     return line.tone;
   }
-}
-
-/**
- * Who acts and who pays as one quiet line, for the head of the conversation page: "Acts as GitHub:
- * your own account · Pays from your budget, $38.20 left · Runs on build-01", behind the icon of the
- * part that most needs a look, orange only where the reader acts. What the page puts inside follows
- * the parts on the same line (its "Details", who else read it). On a phone it is one line cut short;
- * the page shows the panel in full elsewhere. Its parts carry `data-part`, as the panel's do.
- */
-@Component({
-  selector: 'app-who-acts-who-pays-line',
-  imports: [NgIcon],
-  providers: [
-    provideIcons({
-      lucideCircleAlert,
-      lucideCircleCheck,
-      lucideCircleDashed,
-      lucideCircleSlash,
-      lucideClock,
-    }),
-  ],
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block', 'data-testid': 'who-acts-who-pays', 'data-variant': 'line' },
-  template: `
-    @let v = view();
-    <div
-      class="text-muted-foreground flex min-w-0 items-center gap-x-2 gap-y-1 text-[0.8125rem] leading-snug max-sm:flex-nowrap sm:flex-wrap"
-      role="group"
-      aria-label="Who acts and who pays"
-    >
-      <ng-icon
-        class="shrink-0"
-        size="14"
-        aria-hidden="true"
-        [name]="icons[v.tone]"
-        [class]="iconTones[v.tone]"
-      />
-      <span class="min-w-0 max-sm:flex-1 max-sm:truncate sm:contents">
-        @for (part of v.parts; track part.key; let last = $last) {
-          <span
-            class="sm:min-w-0"
-            [class.max-sm:hidden]="part.key === 'runs'"
-            [attr.data-part]="part.key"
-          >
-            @if (part.label) {
-              {{ part.label }}
-            }
-            @for (line of part.lines; track line.key; let lastLine = $last) {
-              <span
-                [attr.data-line]="line.key"
-                [attr.data-tone]="line.tone"
-                [class]="textTones[line.tone] || 'text-foreground'"
-                >{{ line.text }}</span
-              >{{ lastLine ? '' : ', ' }}
-            }
-          </span>
-          @if (!last) {
-            <span
-              class="text-muted-foreground"
-              aria-hidden="true"
-              [class.max-sm:hidden]="part.key === 'pays'"
-            >
-              ·
-            </span>
-          }
-        }
-      </span>
-      <ng-content />
-    </div>
-  `,
-})
-export class WhoActsWhoPaysLine {
-  readonly conversation = input.required<Conversation>();
-  /** The reader's model access: the budget left. */
-  readonly access = input<ModelAccessView | null>(null);
-  /** The reader's principal, to say "your". */
-  readonly principalId = input<string | null>(null);
-
-  protected readonly icons = ICONS;
-  protected readonly iconTones = ICON_TONES;
-  protected readonly textTones = TEXT_TONES;
-
-  protected readonly view = computed<WapLineView>(() =>
-    conversationLineView(this.conversation(), { principalId: this.principalId() }, this.access()),
-  );
 }
