@@ -8,6 +8,16 @@ Between releases, `main` is a development channel: images tagged `sha-<commit>` 
 
 ## [Unreleased]
 
+### Added
+
+- **Tinfirm as an app on your phone** ([ADR-0145](docs/adr/0145-a-conversation-is-a-screen.md)). **More** on a phone offers to install it where the browser can, and says how on an iPhone or iPad. It has its own icon, with the inbox's count where the phone shows one, and opens without the browser's bars. It keeps nothing offline ([Install Tinfirm on your phone](docs-site/content/user-guide/index.md#install-tinfirm-on-your-phone)).
+- **What was said last, in the conversations list.** Each row shows the agent's open question or request, else its newest answer or the newest message. An Owner who lists everyone's conversations does not see it: they open a conversation to read it, on record. New: `ConversationSummary.lastLine` in the API.
+
+### Changed
+
+- **The conversations list and the conversation page are new** ([ADR-0145](docs/adr/0145-a-conversation-is-a-screen.md)). The list comes back where you left it, and stands beside the open conversation on a wide screen. A conversation opens at what waits for you, or at its newest answer, and nothing moves while you read. Its files and its details are one tap away on a phone, each detail on a line that unfolds. The filters of the list, its grouping by issue and the Owner's **Everyone's** are under **Filter**. A question is answered with an option or, with **My own answer**, in the one message box.
+- **On a phone a bar at the bottom replaces the side menu**: Inbox, Conversations, a new conversation, Agents, and More for every other page.
+
 ## [1.1.0] - unreleased
 
 The first release with new features since 1.0.0. An agent can now earn trust before it acts: **test cases** try it on what happened before, and a trigger in **shadow mode** works on live events and only proposes what it would have written. It also works with **Linear**, **Bitbucket**, feeds and webhooks that are signed the sender's own way, and one agent can review what another changed. The other large ones are the Setup assistant, agents as files with templates, drafts from people's AI clients, notifications outside Tinfirm, security levels for systems and models, two approvers for a tool, access reviews, and the security review of runs with checks of the tool calls that nobody approves. Read the first two upgrade notes before you update.

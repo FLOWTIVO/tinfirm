@@ -4,7 +4,7 @@ Your **Profile** belongs to you rather than to a company: your sign-in, the comp
 
 ## Open your profile
 
-Open the account menu at the foot of the sidebar, under your name and email, and choose **Profile**. The same menu switches between **Dark theme** and **Light theme**, and has **Log out**.
+Open the account menu at the foot of the sidebar (on a phone, of **More**), under your name and email, and choose **Profile**. The same menu switches between **Dark theme** and **Light theme**, and has **Log out**.
 
 The profile has these sections, in order: **Account**, **Companies**, **Password**, **Connected apps**, **Gmail** (only once you linked a Google account) and **Personal access tokens**.
 

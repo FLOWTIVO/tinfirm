@@ -20,7 +20,20 @@ What the Setup assistant or your own AI client proposes waits on the **Drafts** 
 
 Your **Profile** belongs to you rather than to a company. It holds your sign-in, the AI clients you have connected (**Connected apps**) and your **Personal access tokens**.
 
+On a phone, a bar at the bottom replaces the sidebar: **Inbox**, **Conversations**, a new conversation, **Agents** and **More**. **More** holds every other page, the company and your account menu.
+
 If you are a member of more than one company, each has its own inbox, conversations and accounts.
+
+## Install Tinfirm on your phone
+
+Tinfirm then has its own icon on your home screen and opens on the full screen, without the browser's bars. It is the same Tinfirm with the same sign-in, and it needs a connection.
+
+- **Android**, in Chrome, Edge or Samsung Internet: open Tinfirm, choose **More**, then **Install**, and confirm.
+- **iPhone or iPad**, in Safari: open Tinfirm, tap **Share**, then **Add to Home Screen**.
+
+**More** shows **Install Tinfirm** only where the browser can install it and it is not installed yet. If it is missing on Android, look in the browser's menu for **Install app** or **Add to Home screen**.
+
+On an iPhone or iPad, the installed app is also what [notifications](notifications.md#this-browser-on-a-computer-or-a-phone) need.
 
 ## What happens when you talk to an agent
 
