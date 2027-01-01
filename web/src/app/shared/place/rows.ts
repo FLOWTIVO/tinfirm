@@ -67,7 +67,7 @@ export class RowGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class:
-      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:items-center @2xl:px-4.5 @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]',
+      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:grid-rows-[1fr_auto] @2xl:items-center @2xl:px-4.5 @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]',
     '[class.bg-accent!]': 'selected()',
     '[attr.aria-current]': "selected() ? 'page' : null",
   },
@@ -88,8 +88,12 @@ export class RowGroup {
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"
       [class.text-muted-foreground]="off()"
-      >{{ heading() }}</span
-    >
+      [class]="mono() ? 'font-mono text-sm font-medium!' : ''"
+      >{{ heading() }}
+      @if (after(); as text) {
+        <span class="text-muted-foreground font-normal">{{ text }}</span>
+      }
+    </span>
     <span
       class="text-muted-foreground flex min-w-0 items-center gap-1.5 pt-0.5 text-[0.8125rem] leading-[1.1875rem] [grid-area:note] empty:hidden @2xl:pt-0 [&>*:not(app-state)]:truncate"
       ><ng-content select="[rowNote]"
@@ -98,9 +102,13 @@ export class RowGroup {
 })
 export class Row {
   readonly heading = input.required<string>();
+  /** A word after the name, which is not part of it: "(you)". */
+  readonly after = input('');
   /** When it happened last. */
   readonly time = input<string | null>();
   readonly selected = input(false);
+  /** A name that is machine text: a model, an address. */
+  readonly mono = input(false, { transform: booleanAttribute });
   /** Of something that is off, paused or ended. */
   readonly off = input(false, { transform: booleanAttribute });
 }

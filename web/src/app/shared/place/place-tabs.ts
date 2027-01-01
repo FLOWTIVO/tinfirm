@@ -26,8 +26,14 @@ import { pagesOf, placeById, type PlaceId, placeLink, placeOf } from '../../core
             [attr.aria-current]="page.path === open() ? 'page' : null"
             [attr.data-page]="page.path"
             [routerLink]="page.link"
-            >{{ page.label }}</a
-          >
+            >{{ page.label }}
+            @if (needs()[page.path]; as count) {
+              <span
+                class="bg-human-soft text-human ms-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-xs font-medium tabular-nums"
+                >{{ count }}<span class="sr-only">, needs someone</span></span
+              >
+            }
+          </a>
         }
       </nav>
     }
@@ -37,6 +43,8 @@ export class PlaceTabs {
   private readonly current = inject(CurrentCompany);
 
   readonly id = input.required<PlaceId>();
+  /** How much on a page needs someone, by its path: in orange beside its name. */
+  readonly needs = input<Readonly<Record<string, number>>>({});
 
   protected readonly place = computed(() => placeById(this.id()));
   private readonly url = currentUrl();

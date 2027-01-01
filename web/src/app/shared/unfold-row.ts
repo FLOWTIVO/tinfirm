@@ -1,11 +1,11 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { booleanAttribute, ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideChevronDown } from '@ng-icons/lucide';
 
 /**
  * A subject of a page's details as one row: its name and, under it, what matters of it in a few
  * words; the rest unfolds in place. So a phone shows every subject at once instead of one long
- * scroll. `icon` is one the host provides.
+ * scroll. `icon` is one the host provides; a state in its colour (`unfoldState`) leads the summary.
  */
 @Component({
   selector: 'app-unfold-row',
@@ -25,9 +25,9 @@ import { lucideChevronDown } from '@ng-icons/lucide';
         />
         <span class="flex min-w-0 flex-1 flex-col">
           <h2 class="text-[0.9375rem] leading-5 font-semibold">{{ heading() }}</h2>
-          <span class="text-muted-foreground truncate text-[0.8125rem] leading-[1.125rem]">{{
-            summary()
-          }}</span>
+          <span class="text-muted-foreground truncate text-[0.8125rem] leading-[1.125rem]"
+            ><ng-content select="[unfoldState]" />{{ summary() }}</span
+          >
         </span>
         <ng-icon
           name="lucideChevronDown"
@@ -35,7 +35,10 @@ import { lucideChevronDown } from '@ng-icons/lucide';
           aria-hidden="true"
         />
       </summary>
-      <div class="flex min-w-0 flex-col gap-2 ps-12 pe-4 pb-3.5 text-sm">
+      <div
+        class="flex min-w-0 flex-col text-sm"
+        [class]="bare() ? 'border-t' : 'gap-2 ps-12 pe-4 pb-3.5'"
+      >
         <ng-content />
       </div>
     </details>
@@ -48,4 +51,6 @@ export class UnfoldRow {
   readonly summary = input('');
   /** Unfolded from the start; the reader folds it. */
   readonly unfolded = input(false);
+  /** What unfolds brings its own padding: rows from edge to edge. */
+  readonly bare = input(false, { transform: booleanAttribute });
 }

@@ -17,7 +17,7 @@ import { THING } from './thing-page';
   imports: [RouterLink, ActionsMenu, PANEL, PlacePage, ROWS, SectionIndex, THING],
   providers: [provideIcons({ lucidePause, lucideTrash2 })],
   template: `
-    <app-place-page id="systems" [beside]="beside()">
+    <app-place-page id="systems" [beside]="beside()" [needs]="{ 'runner-hosts': 2 }">
       <button pageActions type="button">Add</button>
       <app-sheet>
         <app-row-group heading="Works" [count]="1">
@@ -102,7 +102,7 @@ describe('The parts of a place’s pages', () => {
     const { el, host } = await render();
     expect(one(el, 'app-place-page h1').textContent?.trim()).toBe('Systems');
     const tabs = () => [...el.querySelectorAll('[data-testid=place-tabs] a')].map((a) => words(a));
-    expect(tabs()).toEqual(['Systems', 'Service accounts', 'Runner hosts']);
+    expect(tabs()).toEqual(['Systems', 'Service accounts', 'Runner hosts 2, needs someone']);
     expect(one(el, '[data-testid=place-tabs] [aria-current]').dataset['page']).toBe('systems');
     host.beside.set(true);
     await settle();
