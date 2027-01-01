@@ -29,6 +29,8 @@ const LICENCE_POLL_MS = 15 * 60_000;
   selector: 'app-company-layout',
   imports: [RouterOutlet, ErrorState, KillSwitchBanner, LicenceBanner],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  // A page that is a screen of its own takes the room under the banners.
+  host: { class: 'contents' },
   template: `
     @if (companyError(); as error) {
       <app-error-state
@@ -39,7 +41,7 @@ const LICENCE_POLL_MS = 15 * 60_000;
       />
     } @else {
       <app-kill-switch-banner
-        class="mb-5"
+        class="mb-5 in-data-screen:mx-4 in-data-screen:mt-3 in-data-screen:mb-2"
         [stop]="switches.runsStop()"
         [suspension]="switches.mySuspension()"
         [manages]="manages()"
@@ -47,7 +49,7 @@ const LICENCE_POLL_MS = 15 * 60_000;
       />
       @if (manages()) {
         <app-licence-banner
-          class="mb-5"
+          class="mb-5 in-data-screen:mx-4 in-data-screen:mt-3 in-data-screen:mb-2"
           [licence]="licence.value()"
           [instanceAdmin]="current.access().instanceAdmin"
         />

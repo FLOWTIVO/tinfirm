@@ -846,7 +846,7 @@ function failureTarget(failure: TriggerFailure): string {
             @if (!nav.wide()) {
               <!-- The phone's save bar: the summary of who acts and who pays, and Create. -->
               <div
-                class="bg-card sticky bottom-3 z-10 flex items-center gap-1.5 rounded-[18px] border p-1.5 ps-3.5 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
+                class="bg-card sticky bottom-[calc(var(--tab-bar)+0.75rem)] z-10 flex items-center gap-1.5 rounded-[18px] border p-1.5 ps-3.5 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
                 role="region"
                 aria-label="Before you save"
                 data-testid="trigger-save-bar"

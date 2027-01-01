@@ -418,7 +418,7 @@ let nextId = 0;
 
       @if (open) {
         <footer
-          class="bg-card sticky bottom-0 z-[2] flex flex-col gap-2 rounded-b-[20px] border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5"
+          class="bg-card sticky bottom-(--tab-bar) z-[2] flex flex-col gap-2 rounded-b-[20px] border-t px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] sm:px-5"
           data-testid="draft-actions"
         >
           @if (error(); as message) {

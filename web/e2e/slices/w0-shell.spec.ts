@@ -35,13 +35,21 @@ function links(page: Page, group: string) {
   return nav(page, group).locator('a > span:not(.sr-only)');
 }
 
-/** The page at `path`, with the sidebar shown: on a phone it is a sheet behind the header's button. */
+/** On a phone these have a place in the bottom bar; "More" lists the rest of Work (src/app/shell/phone-nav.ts). */
+const TABS = ['Inbox', 'Conversations', 'Agents'];
+
+/** The page at `path`, with its navigation shown: on a phone the sheet behind "More" in the bottom bar. */
 async function openNavigation(page: Page, path: string, title: string, testInfo: TestInfo) {
   await page.goto(path);
   await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
   if (testInfo.project.use.isMobile) {
-    await page.getByRole('button', { name: 'Toggle navigation' }).click();
+    await page.getByRole('button', { name: 'More', exact: true }).click();
   }
+}
+
+/** What Work lists: everything in the sidebar; on a phone what the bottom bar has no place for. */
+function work(testInfo: TestInfo): string[] {
+  return testInfo.project.use.isMobile ? WORK.filter((item) => !TABS.includes(item)) : WORK;
 }
 
 /** axe, and on the phone no sideways scroll. */
@@ -60,7 +68,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     appPath,
   }, testInfo) => {
     await openNavigation(alicePage, appPath('/inbox'), 'Inbox', testInfo);
-    await expect(links(alicePage, 'Work')).toHaveText(WORK);
+    await expect(links(alicePage, 'Work')).toHaveText(work(testInfo));
     await expect(nav(alicePage, 'Company')).toHaveCount(0);
     await expect(nav(alicePage, 'Instance administration')).toHaveCount(0);
     await check(alicePage, testInfo);
@@ -73,7 +81,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
   }, testInfo) => {
     for (const page of [adminPage, ownerPage]) {
       await openNavigation(page, appPath('/inbox'), 'Inbox', testInfo);
-      await expect(links(page, 'Work')).toHaveText(WORK);
+      await expect(links(page, 'Work')).toHaveText(work(testInfo));
       await expect(links(page, 'Company')).toHaveText(COMPANY);
       await expect(nav(page, 'Instance administration')).toHaveCount(0);
     }
@@ -137,6 +145,39 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
+  test('the bottom bar of a phone leads to the daily pages, and can install the app', async ({
+    alicePage: page,
+    appPath,
+  }, testInfo) => {
+    test.skip(!testInfo.project.use.isMobile, 'a wider screen has the sidebar');
+    await page.goto(appPath('/inbox'));
+    const bar = page.getByRole('navigation', { name: 'Main' });
+    await expect(bar.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+    await bar.getByRole('link', { name: 'Conversations' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Conversations' })).toBeVisible();
+    await bar.getByRole('link', { name: 'New conversation' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'New conversation' })).toBeVisible();
+
+    // A page opened from "More" closes it. Chromium makes its offer to install over HTTPS only: a test makes it.
+    await page.evaluate(() => {
+      const offer = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+        prompt: async () => document.body.setAttribute('data-asked', ''),
+        userChoice: Promise.resolve({ outcome: 'accepted' }),
+      });
+      window.dispatchEvent(offer);
+    });
+    await bar.getByRole('button', { name: 'More' }).click();
+    const more = page.getByRole('dialog', { name: 'More' });
+    await expect(more.getByTestId('install-app')).toContainText('Install Tinfirm');
+    await check(page, testInfo);
+    await more.getByRole('button', { name: 'Install' }).click();
+    await expect(page.locator('body[data-asked]')).toBeAttached();
+    await expect(more.getByTestId('install-app')).toHaveCount(0);
+    await more.getByRole('link', { name: 'Skills' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Skills' })).toBeVisible();
+    await expect(more).toHaveCount(0);
+  });
+
   test.describe('the shell while a long page scrolls', () => {
     test.use({ persona: 'admin' });
 
@@ -163,10 +204,10 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
       expect(header?.y).toBe(0);
 
       if (testInfo.project.use.isMobile) {
-        // On a phone the navigation is a sheet; its trigger in the sticky header stays reachable.
-        const toggle = page.getByRole('button', { name: 'Toggle navigation' });
-        await expect(toggle).toBeInViewport();
-        await toggle.click();
+        // On a phone the bottom bar stays too; the company's pages are under its "More".
+        const bar = (await page.getByTestId('phone-tabs').boundingBox())!;
+        expect(Math.round(bar.y + bar.height)).toBe(viewport.height);
+        await page.getByRole('button', { name: 'More', exact: true }).click();
         await expect(
           page.getByRole('navigation', { name: 'Company', exact: true }),
         ).toBeInViewport();

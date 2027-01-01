@@ -3,6 +3,12 @@ import { DestroyRef, DOCUMENT, inject, type Signal, signal } from '@angular/core
 /** A wide screen: Tailwind's `lg` breakpoint, where a page shows its side column beside it. */
 export const WIDE_SCREEN = '(min-width: 64rem)';
 
+/** A phone: below Tailwind's `md`, where the bottom bar stands in for the sidebar. */
+export const PHONE_SCREEN = '(max-width: 47.99rem)';
+
+/** Room for a conversation between the list and its details (ADR-0145). */
+export const THREE_COLUMNS = '(min-width: 90rem)';
+
 /**
  * Whether a media query matches, as a signal kept current until the calling component is
  * destroyed; `fallback` where the window cannot tell (no `matchMedia`, as in unit tests). Must be

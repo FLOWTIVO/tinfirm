@@ -154,6 +154,11 @@
     scrollbar-color: var(--input) transparent;
   }
 
+  /* What gets the focus is never under the phone's bottom bar. */
+  html:has(app-phone-nav) {
+    scroll-padding-bottom: 5rem;
+  }
+
   body {
     @apply bg-background text-foreground min-h-svh font-sans antialiased;
     caret-color: var(--primary);

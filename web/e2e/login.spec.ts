@@ -20,9 +20,9 @@ test.describe('login', { tag: ['@app', '@phone'] }, () => {
     await loginToFirstCompany(page);
     // The company's home is its inbox: what needs a person (the plan §3).
     await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible();
-    // On a phone the navigation, the account menu with it, sits in a sheet: open it first.
+    // On a phone the company's pages, the account menu with them, are under "More" in the bottom bar.
     if (testInfo.project.use.isMobile) {
-      await page.getByRole('button', { name: 'Toggle navigation' }).click();
+      await page.getByRole('button', { name: 'More', exact: true }).click();
     }
     await expect(page.getByRole('navigation', { name: 'Company', exact: true })).toBeVisible();
 
@@ -65,9 +65,12 @@ test.describe('login', { tag: ['@app', '@phone'] }, () => {
     );
 
     // The server never sends anyone elsewhere: an unknown provider ends on the login page, whatever returnTo says.
-    const start = await page.request.get('/oauth2/authorization/e2eidp?returnTo=%2F%2Fevil.example', {
-      maxRedirects: 0,
-    });
+    const start = await page.request.get(
+      '/oauth2/authorization/e2eidp?returnTo=%2F%2Fevil.example',
+      {
+        maxRedirects: 0,
+      },
+    );
     expect(start.status()).toBe(302);
     expect(start.headers()['location']).toMatch(/\/login\?error=OIDC_LOGIN_FAILED$/);
   });

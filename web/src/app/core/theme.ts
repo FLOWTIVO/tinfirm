@@ -30,11 +30,17 @@ function systemPrefersDark(): boolean {
   }
 }
 
-/** Sets the `dark` class on <html>. Called before bootstrap too, to avoid a flash of light theme. */
+/** The browser's bar around the page, or the phone's above the installed app: `--background`. */
+const BAR: Record<Theme, string> = { light: '#edf1ea', dark: '#111511' };
+
+/** Sets the `dark` class on <html>, and the colour of the browser's bar. Called before bootstrap too, to avoid a flash of light theme. */
 export function applyTheme(dark: boolean, doc: Document = document): void {
   const root = doc.documentElement;
   root.classList.toggle('dark', dark);
   root.style.colorScheme = dark ? 'dark' : 'light';
+  doc
+    .querySelector('meta[name=theme-color]')
+    ?.setAttribute('content', BAR[dark ? 'dark' : 'light']);
 }
 
 export function applyInitialTheme(): void {

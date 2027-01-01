@@ -12,7 +12,7 @@ import { HlmSpinner } from '@spartan-ng/helm/spinner';
   imports: [HlmButton, HlmSpinner],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
-    class: 'sticky bottom-4 z-10 block',
+    class: 'sticky bottom-[calc(var(--tab-bar)+1rem)] z-10 block',
     role: 'region',
     'aria-label': 'Unsaved changes',
   },

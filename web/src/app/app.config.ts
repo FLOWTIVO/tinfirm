@@ -7,6 +7,8 @@ import {
 import {
   type ApplicationConfig,
   ErrorHandler,
+  inject,
+  provideAppInitializer,
   provideBrowserGlobalErrorListeners,
   provideZonelessChangeDetection,
 } from '@angular/core';
@@ -25,6 +27,7 @@ import { provideApiConfiguration } from './api/generated/api-configuration';
 import { routes } from './app.routes';
 import { authInterceptor } from './core/auth.interceptor';
 import { ReportingErrorHandler } from './core/error-reports';
+import { InstallApp } from './core/install-app';
 import { reloadOnStaleChunk } from './core/stale-chunk';
 import { AppTitleStrategy } from './core/title-strategy';
 
@@ -56,5 +59,7 @@ export const appConfig: ApplicationConfig = {
     provideApiConfiguration(''),
     provideSpartanHlm(),
     { provide: TitleStrategy, useClass: AppTitleStrategy },
+    // The browser offers to install the app before the page that asks for it is open.
+    provideAppInitializer(() => void inject(InstallApp)),
   ],
 };
