@@ -201,19 +201,22 @@ export const companyRoutes: Routes = [
     path: 'service-identities',
     title: 'Service accounts',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/service-identities/service-identities').then(
         (m) => m.ServiceIdentities,
       ),
-  },
-  {
-    path: 'service-identities/:principalId',
-    title: 'Service account',
-    canActivate: [companyAdminGuard],
-    loadComponent: () =>
-      import('./pages/company/service-identities/service-identity-page').then(
-        (m) => m.ServiceIdentityPage,
-      ),
+    children: [
+      {
+        path: ':principalId',
+        title: 'Service account',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/service-identities/service-identity-page').then(
+            (m) => m.ServiceIdentityPage,
+          ),
+      },
+    ],
   },
   {
     path: 'model-access',

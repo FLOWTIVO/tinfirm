@@ -20,7 +20,6 @@ import {
   aWebhookDelivery,
   aWebhookSystem,
   IDS,
-  noSwitches,
 } from '../src/app/testing/fixtures';
 
 /** The time the given minutes before now, as the API writes it. */
@@ -284,23 +283,6 @@ export function systemAnswers(company: string): [RegExp, (path: string) => unkno
         items: [
           { key: 'internet', name: 'The internet' },
           { key: 'office', name: 'The office' },
-        ],
-      }),
-    ],
-    [
-      at('/kill-switches'),
-      () => ({
-        ...noSwitches(),
-        switches: [
-          {
-            kind: 'SYSTEM_PAUSED',
-            targetId: 'sys-grafana',
-            targetName: 'Grafana',
-            byName: 'Ana Dvorak',
-            since: ago(6 * 24 * 60),
-            reason: 'Grafana is being upgraded.',
-            pausedTriggers: [],
-          },
         ],
       }),
     ],

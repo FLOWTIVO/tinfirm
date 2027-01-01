@@ -43,6 +43,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { serviceAccountAnswers } from './mock-service-accounts';
 import { systemAnswers } from './mock-systems';
 import { triggerAnswers } from './mock-triggers';
 
@@ -79,6 +80,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
   ];
 
   const answers: [RegExp, (path: string) => unknown][] = [
+    ...serviceAccountAnswers(company),
     ...systemAnswers(company),
     ...triggerAnswers(company),
     [/^\/api\/me$/, () => user],
@@ -238,7 +240,6 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
         ],
       }),
     ],
-    [new RegExp(`^${company}/service-identities$`), () => ({ items: [aServiceIdentity()] })],
     [new RegExp(`^${company}/service-identities/${IDS.svcReader}$`), () => aServiceIdentity()],
     [
       new RegExp(`^${company}/service-identities/[^/]+/credentials$`),

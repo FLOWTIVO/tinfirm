@@ -61,8 +61,8 @@ export interface IdentityTrigger {
         </app-row-group>
       }
       <p class="text-muted-foreground border-t px-4 py-3 text-xs text-pretty">
-        Withdrawing a credential it borrows, or lending it another on that system, pauses these. It
-        cannot be deleted while any is live.
+        Taking back an account it borrows, or lending it another on that system, pauses those that
+        act with it. It cannot be deleted while any is on.
       </p>
     }
   `,
