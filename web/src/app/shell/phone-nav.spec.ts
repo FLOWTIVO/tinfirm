@@ -74,6 +74,16 @@ describe('PhoneNav', () => {
     expect(el.querySelector('[data-nav=agents]')).not.toBeNull();
   });
 
+  it.each([
+    ['MEMBER', 'Accounts, notifications, profile', '/c/c1/accounts'],
+    ['VIEWER', 'Notifications, profile', '/c/c1/notifications'],
+  ] as const)('names only the pages a %s has under their name', async (role, note, href) => {
+    const sheet = await more(await render(aCurrentUser({ memberships: [aMembership(role)] })));
+    const you = sheet.querySelector<HTMLElement>('[data-testid=more-you]')!;
+    expect(words(you)).toContain(note);
+    expect(you.getAttribute('href')).toBe(href);
+  });
+
   it('lists every other place under “More”, and closes as one opens', async () => {
     const el = await render(aCurrentUser({ memberships: [aMembership('ADMIN')] }));
     const sheet = await more(el);

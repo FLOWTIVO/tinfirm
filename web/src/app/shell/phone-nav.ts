@@ -22,6 +22,7 @@ import { PLACE_ICONS, type PlaceId, placeOf } from '../core/places';
 import { Session } from '../core/session';
 import { Panel } from '../shared/place/panel';
 import { Tile } from '../shared/place/tile';
+import { capitalised } from '../shared/words';
 import { Companies, letterOf } from './companies';
 import { Menu, type MenuItem } from './menu';
 
@@ -152,9 +153,9 @@ const IN_BAR: readonly PlaceId[] = ['inbox', 'conversations', 'agents'];
             <span class="truncate text-[0.9375rem] leading-5 font-semibold">{{
               user.displayName
             }}</span>
-            <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]"
-              >Accounts, notifications, profile</span
-            >
+            <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">{{
+              youNote()
+            }}</span>
           </span>
           <ng-container [ngTemplateOutlet]="arrow" />
         </a>
@@ -333,6 +334,8 @@ export class PhoneNav {
     })),
   );
   protected readonly youLink = this.menu.youLink;
+  /** What is under the reader's name: a Viewer has no accounts. */
+  protected readonly youNote = computed(() => capitalised(this.menu.youNote()));
 
   constructor() {
     inject(Router)

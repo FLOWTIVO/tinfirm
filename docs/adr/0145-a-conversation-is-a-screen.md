@@ -36,6 +36,7 @@ The app had a manifest and icons since ADR-0133, for notifications on an iPhone.
 - An Owner who lists everyone's conversations sees their titles, as before, and nothing else of what was said.
 - A browser without `beforeinstallprompt` that is no Safari on an iPhone or iPad (Firefox on a phone, say) gets no card; its own menu may still install the app.
 - Installing needs the server on HTTPS, as every production install has.
+- The strip behind an Android phone's gesture bar follows the phone's light or dark setting, not the theme picked in Tinfirm. Chrome paints it with the manifest's `theme_color`, one colour for both themes, which a page cannot change; so the manifest has none.
 
 ## Alternatives
 
