@@ -2,7 +2,7 @@
 
 Every turn of an agent calls a model through the company's model gateway, and someone pays for it. This page is for every member: who pays for your turns, how to read your budget, what happens when it runs out, how a subscription of your own can pay instead, and how to see what your turns cost. Owners and Admins set budgets: see [Model access and budgets](../admin-guide/model-access.md).
 
-Your budget is on **Accounts**, in its **Budget** tab. The **Spend** page, with what your turns cost, has no entry in your menu and no link from other pages yet: open it by its address, `https://tinfirm.example.com/c/<company id>/spend`, with your company's id as in your inbox's address. Owners and Admins find it under **Models and spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
+Your budget is on your page **You**, at the top of **Accounts**. The **Spend** page, with what your turns cost, has no entry in your menu and no link from other pages yet: open it by its address, `https://tinfirm.example.com/c/<company id>/spend`, with your company's id as in your inbox's address. Owners and Admins find it under **Models and spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
 
 ## Who pays for a turn
 
@@ -15,11 +15,11 @@ A conversation keeps its payer for its whole life: a change of your settings rea
 
 ## Your budget
 
-Open **Accounts** and its **Budget** tab. **Your budget** shows:
+Choose your name in the menu, then **Accounts**. **Your budget** shows what is left, of how much, and when it starts again, with a bar of what is spent. **What your budget pays for** opens the rest:
 
-- what is left, of how much, per period: *$38.20 left of $50.00 per 30 days*, with a bar of what is spent;
-- whose amount it is: **The company's default**, or **Set for you by an admin**;
-- **Spent**, the **Period** (*Resets 1 Nov*), and the **Models** your budget may pay for: **Every model the gateway serves**, or a list;
+- the amount per period, and whose it is: **The company's default**, or **Set for you by an admin**;
+- what is **Spent** and **Left**, and when it **Starts over**;
+- the models your budget **Pays for**: **Every model the gateway serves**, or a list;
 - when the gateway last reported your spend. Spend reaches Tinfirm a few minutes after a turn.
 
 Tinfirm keeps a key at the gateway for you, with your budget on it. You never see the key, unless your company's gateway team made it for you ([Your model key](#your-model-key)), and it never reaches a runner host or a sandbox. A note above the numbers says when something holds your budget up:
@@ -36,9 +36,9 @@ Your budget can pay only for a model the gateway serves and your budget allows. 
 
 ### Your model key
 
-Some companies' gateway teams make each person's key themselves, with its budget and models ([A gateway whose team makes the keys](../admin-guide/model-access.md#a-gateway-whose-team-makes-the-keys)). Then, once a key is entered for you or where you may enter your own, the **Budget** tab also shows **Your model key**: who entered the key, its last four characters and when. Until a key is entered, your turns wait with **You have no key at the company's model gateway yet**.
+Some companies' gateway teams make each person's key themselves, with its budget and models ([A gateway whose team makes the keys](../admin-guide/model-access.md#a-gateway-whose-team-makes-the-keys)). Then, once a key is entered for you or where you may enter your own, **Instead of your budget** also has **Your model key**: who entered the key, its last four characters and when. Until a key is entered, your turns wait with **You have no key at the company's model gateway yet**.
 
-Where your company lets members enter their own key, paste the key the gateway team gave you and choose **Save key**. Tinfirm asks the gateway whether it knows the key before it keeps it, keeps it in the company's vault and never shows it again. **Remove** forgets it, and your turns wait until a key is entered again. A key an admin entered is theirs to change.
+Where your company lets members enter their own key, paste the key the gateway team gave you and choose **Save**. Tinfirm asks the gateway whether it knows the key before it keeps it, keeps it in the company's vault and never shows it again. **Remove** forgets it, and your turns wait until a key is entered again. A key an admin entered is theirs to change.
 
 ### Budget alerts
 

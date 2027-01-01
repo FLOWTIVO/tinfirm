@@ -1,12 +1,12 @@
 # Accounts, credentials and service accounts
 
-The public guides are [Connect your accounts](../../docs-site/content/user-guide/accounts.md) (https://docs.tinfirm.com/user-guide/accounts/), for every member; [Register systems and lend their credentials](../../docs-site/content/admin-guide/systems.md) (https://docs.tinfirm.com/admin-guide/systems/), for Owners and Admins, with which account a conversation acts with; and [Service accounts](../../docs-site/content/admin-guide/service-accounts.md) (https://docs.tinfirm.com/admin-guide/service-accounts/), for Owners and Admins. This page keeps what the people who build Tinfirm need beyond them: the design and its risks, the names the API and the code use, states and problem codes, how a conversation's binding and a trigger's accounts table are checked, the sign-in callback's codes, Tinfirm's client metadata document, the audit events, and the troubleshooting that needs them.
+The public guides are [Connect your accounts](../../docs-site/content/user-guide/accounts.md) (https://docs.tinfirm.com/user-guide/accounts/), for every member; [Add systems and lend their accounts](../../docs-site/content/admin-guide/systems.md) (https://docs.tinfirm.com/admin-guide/systems/), for Owners and Admins, with which account a conversation acts with; and [Service accounts](../../docs-site/content/admin-guide/service-accounts.md) (https://docs.tinfirm.com/admin-guide/service-accounts/), for Owners and Admins. This page keeps what the people who build Tinfirm need beyond them: the design and its risks, the names the API and the code use, states and problem codes, how a conversation's binding and a trigger's accounts table are checked, the sign-in callback's codes, Tinfirm's client metadata document, the audit events, and the troubleshooting that needs them.
 
 The decisions are [ADR-0058](../adr/0058-authority-from-the-audience.md) and [ADR-0072](../adr/0072-system-credentials-lent-to-groups-and-service-accounts.md); the rules are [CONVENTIONS §15.1](../CONVENTIONS.md#151-principals) and [§15.3](../CONVENTIONS.md#153-accounts-and-grants); the risks are rows A29, 8.35, 8.36 and 8.44 of the [threat model](../threat-model.md). Registering a system and setting up its Sign-in app is in [systems.md](systems.md).
 
 ## 1. Who acts at a system
 
-Who acts where, and the words account, credential, lending and service account, are in [Concepts](../../docs-site/content/concepts.md#accounts-and-credentials). In the API and the code:
+Who acts where, and the words account, credential, lending and service account, are in [Concepts](../../docs-site/content/concepts.md#accounts). In the API and the code:
 
 - A **personal conversation** is one in the app, from an AI client ([mcp-clients.md](mcp-clients.md)), or in a direct message to the chat bot ([chats.md](chats.md)). It acts with the person's own account, else a credential lent to one of their groups (section 5). A trigger's conversation acts with what its table names (section 6). On an MCP server set to need no account, every conversation calls without a credential ([mcp-servers.md, section 2.1](mcp-servers.md#21-needs-no-account)).
 - An **account** is a member's own credential on a system, one per member per system, kept as a vault secret only they own (`MEMBER_ACCOUNT`).
@@ -17,7 +17,7 @@ Who acts where, and the words account, credential, lending and service account, 
 
 ## 2. Your own account
 
-What a member sees and does on **Accounts** is in [Connect your accounts](../../docs-site/content/user-guide/accounts.md). Inside:
+What a member sees and does under **You › Accounts** is in [Connect your accounts](../../docs-site/content/user-guide/accounts.md). Inside:
 
 - **The page** is every member's; an instance admin who is not a member of the company has none. A webhook system holds no one's account and is not listed. `GET /me/accounts` answers each system with how a new conversation would bind there (`OWN`, `GRANTED`, `CHOOSE`, `CONNECT`, … and `NOT_NEEDED` on a server that needs no account).
 - **A token** is checked before it is kept, with the "who am I" of [systems.md, section 2](systems.md#2-base-urls-and-tokens): Jira's `myself`, GitHub's, GitLab's and Bitbucket Cloud's `user`, the headers of Bitbucket Data Center's answer, Linear's `viewer`, an MCP server's `initialize`; a git host's is taken as it is. A refusal is `400 ACCOUNT_REFUSED`, audited as `account.refused`, with the system's answer and never the token. A token is at most 4000 characters. Pasting a token again replaces the account (`account.reconnected`).
@@ -29,12 +29,12 @@ What a member sees and does on **Accounts** is in [Connect your accounts](../../
 
 ## 3. Credentials on a system
 
-Adding, lending, storing again, disabling and removing credentials are in the public guide's [Add a credential](../../docs-site/content/admin-guide/systems.md#add-a-credential) and [Lend a credential](../../docs-site/content/admin-guide/systems.md#lend-a-credential); their codes, audit events and API in [systems.md, section 4](systems.md#4-credentials). Beyond those:
+The app calls a credential one of the company's **accounts** on the system. Adding, lending, storing again, disabling and removing them are in the public guide's [Add an account](../../docs-site/content/admin-guide/systems.md#add-an-account) and [Lend an account](../../docs-site/content/admin-guide/systems.md#lend-an-account); their codes, audit events and API in [systems.md, section 4](systems.md#4-credentials). Beyond those:
 
-- A chat system's bot is set, replaced and removed under **Bot** only: the credential endpoints refuse it (`409 BOT_ACCOUNT_IN_USE`).
+- A chat system's bot is set, replaced and removed on the system's **Setup** tab only: the credential endpoints refuse it (`409 BOT_ACCOUNT_IN_USE`).
 - When a service account's credential is replaced, the authors of its triggers are told in their inbox, unless they lent it themselves (section 6).
 - A group's dialog lists the credentials lent to it, under *What its members may use through it*.
-- **Test** and **Refresh tools** take a `credentialId`; without one they use the caller's own working account, else the system's only working credential, else none.
+- **Test** and **Refresh** of the tools take a `credentialId`; without one they use the caller's own working account, else the system's only working credential, else none.
 - On Jira Cloud a credential may be an Atlassian service account's OAuth 2.0 credential (kind `CLIENT`, [ADR-0093](../adr/0093-jira-cloud-service-accounts-by-client-credentials.md)): `POST …/credentials/client` and `PUT …/credentials/{credentialId}/client`. Its secret holds the client's id and secret and the access token it minted last; a reveal mints the next one (`client_credentials` at `https://auth.atlassian.com/oauth/token`) once that one expires within a minute, under the refresh lock a sign-in's refresh takes. A refused mint (`invalid_client`, `access_denied`, `unauthorized_client`) turns it `RECONNECT`, audited as `account.refused`; another failure keeps it `OK`. It calls Jira at the gateway it connected with, `https://api.atlassian.com/ex/jira/{cloudId}`, and **Test** asks `myself` there. Nothing is revoked when it is removed: revoke the credential in Atlassian Administration.
 - On Linear a credential may be an OAuth application's own (kind `CLIENT` too, [ADR-0137](../adr/0137-linear-as-a-tracker.md)), through the same two endpoints. The application must have client credentials switched on at Linear. Its access token is asked for with the scopes `read,write` and lasts 30 days.
 
@@ -171,5 +171,5 @@ The public guides' tables cover what people see. What the internals add:
 | *{system} can no longer be used in this conversation* | `conversation.binding.gone`; a call through it answers `ACCOUNT_GONE` (section 5) |
 | "That account on the system is one of the company's credentials" | `identity_shared`, or `409 IDENTITY_IN_USE` with `details.holder` `CREDENTIAL` (section 7) |
 | A trigger paused after an admin changed credentials | Its reason: `NOT_ENTITLED` (withdrawn) or `ACCOUNT_BROKEN` (disabled or refused); a suspended payer makes it wait instead (section 6) |
-| **Add credential** is greyed out | `409 SYSTEM_PAUSED` |
+| **Add an account** is greyed out | `409 SYSTEM_PAUSED` |
 | Deleting a service account is refused | `409 SERVICE_IDENTITY_IN_USE`: a live trigger acts through it or is paid by it, or it borrows a chat bot |
