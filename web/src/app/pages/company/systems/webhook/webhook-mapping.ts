@@ -176,7 +176,7 @@ function modelOf(mapping: Mapping | undefined): Record<MappingField, string> {
             [value]="model()[field.key]"
             [readOnly]="!canManage()"
             [attr.aria-invalid]="!!fieldError(field.key)"
-            [attr.aria-describedby]="'mapping-' + field.key + '-found'"
+            [aria-describedby]="'mapping-' + field.key + '-found'"
             (input)="set(field.key, $event)"
           />
           <p

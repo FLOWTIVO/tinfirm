@@ -457,6 +457,10 @@ describe('the webhook’s parts', () => {
     it('shows what each value is in the last delivery, as it is typed', async () => {
       const { fixture, el, by } = await create(WebhookMapping, aWebhookSystem());
       expect(words(by('mapping-subjectTitle-found'))).toBe('');
+      // What it reads belongs to the field, for a screen reader.
+      expect(field(el, 'subjectTitle').getAttribute('aria-describedby')).toBe(
+        'mapping-subjectTitle-found',
+      );
       fixture.componentRef.setInput('latest', aWebhookDelivery());
       await settle();
       expect(words(by('mapping-subjectTitle-found'))).toBe('Disk full');
