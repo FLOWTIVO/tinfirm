@@ -215,25 +215,21 @@ function withFirst(runtimes: readonly AgentRuntime[], first: AgentRuntime): Agen
     @if (notFound()) {
       <app-not-found />
     } @else if (place().section === 'tests' && companyId && editing.saved(); as saved) {
-      <app-thing-page
-        heading="Test cases"
+      <app-agent-test-cases
+        trying
         backLabel="the editor"
         data-testid="agent-tests-panel"
+        [companyId]="companyId"
+        [agentId]="saved.id"
+        [agentName]="saved.name"
+        [version]="saved.version"
+        [change]="testChange()"
+        [check]="checkForTest"
+        [here]="here()"
         [back]="here()"
         [backQuery]="{ tab: null, system: null }"
-      >
-        <span thingState>{{ saved.name }}, your unsaved change</span>
-        <div class="p-4">
-          <app-agent-test-cases
-            [companyId]="companyId"
-            [agentId]="saved.id"
-            [agentName]="saved.name"
-            [version]="saved.version"
-            [change]="testChange()"
-            [check]="checkForTest"
-          />
-        </div>
-      </app-thing-page>
+        [caseId]="caseId()"
+      />
     } @else {
       <app-thing-page
         [heading]="heading()"
@@ -527,6 +523,8 @@ export class AgentEditor {
   readonly tab = input<string | undefined>(undefined);
   /** `?system=`: with `tab=reach` on a narrow screen, the system whose tools show. */
   readonly system = input<string | undefined>(undefined);
+  /** `?caseId=`: with `tab=tests`, the test case that is open. */
+  readonly caseId = input<string | undefined>(undefined);
   /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
   readonly draftId = input<string | undefined>(undefined);
   protected readonly fromDraft = inject(EditedDraft);

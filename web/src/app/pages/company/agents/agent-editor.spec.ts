@@ -462,7 +462,7 @@ describe('AgentEditor', () => {
       replaceUrl: false,
     });
     expect(el.querySelector('[data-testid=test-runs-on]')?.textContent).toContain(
-      'Runs on your unsaved change of the instructions, over version 4.',
+      'Runs your unsaved change of the instructions. Nothing is saved',
     );
     click('#pick-case-1');
     await settle();

@@ -8,6 +8,8 @@ import type {
   AgentTestState,
   AgentTestWrite,
 } from '../../../api/generated/models';
+import type { Tone } from '../../../shared/place/state-text';
+import { plural } from '../../../shared/words';
 import { pushText } from '../conversations/conversation-proposals';
 import { type AgentDraft, changeOf } from './agent-draft';
 
@@ -21,10 +23,10 @@ export const TEST_MARKS: readonly { readonly value: AgentTestMark; readonly labe
   { value: 'WORSE', label: 'Worse' },
 ];
 
-export const TEST_MARK_LABELS: Record<AgentTestMark, string> = {
-  BETTER: 'Better than before',
-  SAME: 'Same as before',
-  WORSE: 'Worse than before',
+const MARK_STANDS: Record<AgentTestMark, { readonly text: string; readonly tone: Tone }> = {
+  BETTER: { text: 'Better', tone: 'good' },
+  SAME: { text: 'Same', tone: 'muted' },
+  WORSE: { text: 'Worse', tone: 'fail' },
 };
 
 const PART_NAMES: Record<AgentTestChangedPart, string> = {
@@ -63,6 +65,22 @@ export function testStateText(t: Pick<AgentTest, 'state' | 'mine' | 'testerName'
   return labels[t.state] ?? t.state;
 }
 
+/** How a case stands: its latest test's state, or how its tester judged it once it ended. */
+export function caseStand(c: Pick<AgentTestCase, 'latestTest'>): {
+  readonly text: string;
+  readonly tone: Tone;
+} {
+  const t = c.latestTest;
+  if (!t) return { text: 'Not run yet', tone: 'muted' };
+  if (t.mark && testEnded(t.state)) return MARK_STANDS[t.mark];
+  const tones: Partial<Record<AgentTestState, Tone>> = {
+    RUNNING: 'agent',
+    WAITING: t.mine ? 'human' : 'muted',
+    FAILED: 'fail',
+  };
+  return { text: testStateText(t), tone: tones[t.state] ?? 'muted' };
+}
+
 /** Whether a test has the result a person compares and judges. */
 export function testEnded(state: AgentTestState): boolean {
   return state !== 'RUNNING' && state !== 'WAITING';
@@ -83,6 +101,16 @@ export function testCasesText(cases: readonly Pick<AgentTestCase, 'latestTest'>[
 export function caseSourceText(c: Pick<AgentTestCase, 'source' | 'triggerName'>): string {
   if (c.source === 'WRITTEN') return 'Written here';
   return c.triggerName ? `From the trigger ${c.triggerName}` : 'From a conversation';
+}
+
+/** "From the trigger Triage, about SHOP-241. Its 2 files are not part of a test": all of it. */
+export function caseFactsText(
+  c: Pick<AgentTestCase, 'source' | 'triggerName' | 'subject' | 'attachments'>,
+): string {
+  const source = caseSourceText(c) + (c.subject ? `, about ${c.subject.key}` : '');
+  if (c.attachments === 0) return source;
+  const files = c.attachments === 1 ? 'Its file is' : `Its ${plural(c.attachments, 'file')} are`;
+  return `${source}. ${files} not part of a test`;
 }
 
 /** Whether Tinfirm itself makes this write from what the turn committed: a push, or its change request. */

@@ -1,25 +1,17 @@
 import {
+  booleanAttribute,
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
   input,
   linkedSignal,
-  output,
   resource,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { type Params, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideColumns2,
-  lucideExternalLink,
-  lucidePencil,
-  lucidePlay,
-  lucidePlus,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
+import { lucideArrowLeft, lucideColumns2, lucidePlay, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -30,33 +22,29 @@ import {
 } from '../../../api/generated/functions';
 import type { AgentTest, AgentTestCase, AgentTestChange } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
+import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { pollWhileVisible } from '../../../core/polling';
+import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { LiveDot } from '../../../shared/run-status';
+import { Notice } from '../../../shared/place/notice';
+import { ROWS } from '../../../shared/place/rows';
 import { Time } from '../../../shared/time';
+import { AgentTestCaseView, type TestCaseAction } from './agent-test-case';
 import { AgentTestCaseDialog, type TestCaseEdit } from './agent-test-case-dialog';
-import { AgentTestComparisonDialog } from './agent-test-comparison';
-import {
-  caseSourceText,
-  partsOf,
-  partsText,
-  TEST_MARK_LABELS,
-  testedText,
-  testEnded,
-  testStateText,
-} from './agent-test-view';
+import { caseSourceText, caseStand, partsOf, partsText, testEnded } from './agent-test-view';
 
 /** How often the cases are read again while one of their latest tests runs. */
 const POLL_MS = 5_000;
 
 /**
- * The test cases of an agent (ADR-0138): picked and run, each with its latest test and how its
- * tester judged it, and the comparison of a test's result with the old one. On the page of the
- * cases (`manage`) they are also written, renamed and deleted there; in the editor they run on
- * the change that is not saved yet (`change`), which `check` validates first.
+ * The test cases of an agent (ADR-0138), a screen of its own: picked and run, each with how its
+ * latest test stands, and beside the list the case that is open (`agent-test-case`), on a narrower
+ * screen in its place. They run on the agent as it is saved, or with `trying` on the change its
+ * editor did not save (`change`), which `check` validates first. The address names what is open:
+ * `?caseId=`, or `?testId=` where a test's conversation links.
  *
  * Each picked case is one turn, which its tester's budget or subscription pays, so none is picked
  * until the person picks it, and the button says how many it starts. While a latest test runs, the
@@ -67,260 +55,243 @@ const POLL_MS = 5_000;
   imports: [
     RouterLink,
     NgIcon,
-    HlmAlertDialogImports,
     HlmButton,
     HlmSpinner,
     AgentTestCaseDialog,
-    AgentTestComparisonDialog,
+    AgentTestCaseView,
+    ConfirmDialog,
     ErrorAlert,
     ErrorState,
     ListSkeleton,
-    LiveDot,
+    Notice,
+    ...ROWS,
     Time,
   ],
-  providers: [
-    provideIcons({
-      lucideColumns2,
-      lucideExternalLink,
-      lucidePencil,
-      lucidePlay,
-      lucidePlus,
-      lucideTrash2,
-    }),
-  ],
+  providers: [provideIcons({ lucideArrowLeft, lucideColumns2, lucidePlay, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block min-w-0', 'data-testid': 'test-cases' },
+  host: {
+    class: 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+    '[class]': "beside() ? 'grid-cols-[22.5rem_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'",
+    'data-testid': 'test-cases',
+  },
   template: `
-    @if (listed.error() && !listed.hasValue()) {
-      <app-error-state
-        [error]="listed.error()"
-        heading="Couldn't load the test cases"
-        (retry)="listed.reload()"
-      />
-    } @else if (!listed.hasValue()) {
-      <app-list-skeleton [rows]="3" />
-    } @else {
-      <div class="flex min-w-0 flex-col gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          @if (cases().length > 1) {
-            <label class="flex min-h-8 items-center gap-2 pe-2 text-sm font-medium max-sm:min-h-11">
+    <section
+      class="flex min-h-0 min-w-0 flex-col [grid-area:1/1]"
+      aria-labelledby="test-cases-title"
+      [class]="
+        beside()
+          ? 'p-3'
+          : 'bg-card overflow-clip md:m-3 md:rounded-[20px] md:border' +
+            (opened() ? ' invisible' : '')
+      "
+    >
+      <header
+        class="flex min-h-15 shrink-0 items-center gap-2 px-1"
+        [class.border-b]="!beside()"
+        [class.md:px-2.5]="!beside()"
+      >
+        <a
+          hlmBtn
+          variant="ghost"
+          size="icon"
+          class="shrink-0 text-xl"
+          data-testid="page-back"
+          queryParamsHandling="merge"
+          [attr.aria-label]="'Back to ' + backLabel()"
+          [title]="backLabel()"
+          [queryParams]="leave()"
+          [routerLink]="back()"
+        >
+          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+        </a>
+        <div class="min-w-0 flex-1">
+          <h1
+            class="truncate text-base leading-[1.375rem] font-bold tracking-tight lg:text-[1.0625rem]"
+            id="test-cases-title"
+          >
+            Test cases
+          </h1>
+          <p class="text-muted-foreground truncate text-[0.8125rem] leading-[1.125rem]">
+            {{ agentName() }}, {{ trying() ? 'your unsaved change' : 'version ' + version() }}
+          </p>
+        </div>
+        <button
+          hlmBtn
+          size="icon"
+          type="button"
+          class="shrink-0 text-xl"
+          aria-label="New test case"
+          data-testid="add-test-case"
+          [variant]="beside() ? 'outline' : 'ghost'"
+          [disabled]="full()"
+          [title]="full() ? 'An agent has at most ' + limit() + ' test cases' : 'New test case'"
+          (click)="edit.set({ kind: 'new' })"
+        >
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+        </button>
+      </header>
+
+      <div
+        class="flex min-h-0 flex-1 flex-col"
+        [class]="beside() ? 'bg-card mt-1 overflow-clip rounded-[20px] border' : ''"
+      >
+        <div class="@container min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          @if (trying() && !beside()) {
+            <app-notice tone="agent" class="m-4 mb-2" data-testid="test-runs-on">
+              {{ runsOn() }}
+            </app-notice>
+          }
+          @if (listed.error() && !listed.hasValue()) {
+            <app-error-state
+              class="block p-4"
+              [error]="listed.error()"
+              heading="Couldn't load the test cases"
+              (retry)="listed.reload()"
+            />
+          } @else if (!listed.hasValue()) {
+            <app-list-skeleton class="block p-4" [rows]="4" />
+          } @else if (cases().length === 0) {
+            <div
+              class="text-muted-foreground flex flex-col gap-1.5 px-4 py-5 text-sm text-pretty"
+              data-testid="no-test-cases"
+            >
+              <h2 class="text-foreground font-semibold">No test cases yet</h2>
+              <p>
+                Open a conversation of {{ agentName() }} that shows what it should handle, and pick
+                “Save as a test case” in its menu. Or write a request here.
+              </p>
+            </div>
+          } @else {
+            <label
+              class="has-focus-visible:ring-ring/50 flex min-h-12 cursor-pointer items-center gap-3 border-b px-4 text-[0.8125rem] font-semibold has-focus-visible:ring-3 has-focus-visible:ring-inset"
+            >
               <input
                 type="checkbox"
-                class="accent-primary size-4 shrink-0"
+                class="accent-primary size-[1.125rem] shrink-0"
                 data-testid="pick-all"
                 [checked]="picked().length === cases().length"
                 [indeterminate]="picked().length > 0 && picked().length < cases().length"
                 (change)="pickAll($any($event.target).checked)"
               />
-              Pick all {{ cases().length }}
-            </label>
-          }
-          @if (cases().length > 0) {
-            <button
-              hlmBtn
-              size="sm"
-              type="button"
-              class="max-sm:h-11"
-              data-testid="run-tests"
-              [disabled]="starting() || picked().length === 0"
-              (click)="run()"
-            >
-              @if (starting()) {
-                <hlm-spinner aria-hidden="true" />
+              @if (picked().length > 0) {
+                {{ picked().length }} of {{ cases().length }} picked
               } @else {
-                <ng-icon name="lucidePlay" aria-hidden="true" />
+                Pick {{ cases().length === 1 ? 'it' : 'all ' + cases().length }}
               }
-              {{ runLabel() }}
-            </button>
-          }
-          @if (manage()) {
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              class="ms-auto max-sm:h-11"
-              data-testid="add-test-case"
-              [disabled]="full()"
-              [title]="full() ? 'An agent has at most ' + limit() + ' test cases' : ''"
-              (click)="edit.set({ kind: 'new' })"
-            >
-              <ng-icon name="lucidePlus" aria-hidden="true" />
-              Write a test case
-            </button>
+            </label>
+            <ul class="divide-y border-b">
+              @for (c of cases(); track c.id) {
+                @let stand = standOf(c);
+                <li
+                  class="flex items-stretch"
+                  data-testid="test-case"
+                  [attr.data-case]="c.id"
+                  [class.bg-accent]="beside() && openCase()?.id === c.id"
+                >
+                  <label
+                    class="has-focus-visible:ring-ring/50 flex shrink-0 cursor-pointer items-center ps-4 pe-1 has-focus-visible:ring-3 has-focus-visible:ring-inset"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-primary size-[1.125rem]"
+                      [id]="'pick-' + c.id"
+                      [attr.aria-label]="'Pick ' + c.name"
+                      [checked]="isPicked(c.id)"
+                      (change)="pick(c.id, $any($event.target).checked)"
+                    />
+                  </label>
+                  <button
+                    app-setting
+                    type="button"
+                    class="ps-2!"
+                    [name]="c.name"
+                    [opens]="!beside()"
+                    [attr.aria-current]="openCase()?.id === c.id || null"
+                    [attr.data-state]="c.latestTest?.state ?? 'NONE'"
+                    [attr.data-mark]="c.latestTest?.mark ?? ''"
+                    (click)="open(c.id)"
+                  >
+                    <ng-container settingValue>
+                      <app-state [tone]="stand.tone">{{ stand.text }}</app-state>
+                      @if (c.latestTest; as t) {
+                        · version {{ t.version }}{{ t.changed.length > 0 ? ', changed' : '' }},
+                        <app-time [value]="t.createdAt" />{{
+                          !t.mine && t.testerName ? ', by ' + t.testerName : ''
+                        }}
+                      } @else {
+                        · {{ sourceOf(c) }}
+                      }
+                    </ng-container>
+                  </button>
+                </li>
+              }
+            </ul>
+            @if (!trying() && !beside()) {
+              <p class="text-muted-foreground px-4 py-3 text-xs text-pretty">
+                A test reads with your accounts and writes nothing outside Tinfirm: what it would
+                write is listed.
+              </p>
+            }
           }
         </div>
         @if (cases().length > 0) {
-          <p class="text-muted-foreground text-xs text-pretty" data-testid="test-runs-on">
-            {{ runsOn() }} Each case is one turn, with your accounts, and paid like your own
-            conversations.
-          </p>
-        }
-        <app-error-alert [message]="startError()" testId="tests-error" />
-
-        @if (cases().length === 0) {
-          <div
-            class="text-muted-foreground flex flex-col gap-1 rounded-xl border border-dashed px-4 py-5 text-sm text-pretty"
-            data-testid="no-test-cases"
-          >
-            <p class="text-foreground font-semibold">No test cases yet</p>
-            <p>
-              Open a conversation of {{ agentName() }} that shows what it should handle, and pick
-              “Save as a test case” in its menu.
-              @if (manage()) {
-                Or write a request here.
-              }
-            </p>
-          </div>
-        } @else {
-          <ul class="bg-card m-0 flex min-w-0 list-none flex-col divide-y rounded-xl border p-0">
-            @for (c of cases(); track c.id) {
-              <li
-                class="flex min-w-0 flex-col gap-2 px-3 py-3 sm:px-4"
-                data-testid="test-case"
-                [attr.data-case]="c.id"
+          <div class="flex shrink-0 flex-col gap-2 border-t px-4 pt-2.5 pb-4 md:py-3">
+            <app-error-alert class="empty:hidden" [message]="startError()" testId="tests-error" />
+            <div class="flex items-center gap-3">
+              <span class="text-muted-foreground min-w-0 flex-1 text-[0.8125rem] text-pretty">
+                One turn each, paid like your conversations
+              </span>
+              <button
+                hlmBtn
+                type="button"
+                class="max-md:h-11"
+                data-testid="run-tests"
+                [disabled]="starting() || picked().length === 0"
+                (click)="run(picked())"
               >
-                <div class="flex min-w-0 items-start gap-3">
-                  <input
-                    type="checkbox"
-                    class="accent-primary mt-0.5 size-4 shrink-0"
-                    [id]="'pick-' + c.id"
-                    [checked]="isPicked(c.id)"
-                    [attr.aria-describedby]="'case-' + c.id"
-                    (change)="pick(c.id, $any($event.target).checked)"
-                  />
-                  <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <label
-                      class="text-sm font-semibold break-words"
-                      data-testid="test-case-name"
-                      [attr.for]="'pick-' + c.id"
-                      >{{ c.name }}</label
-                    >
-                    <p
-                      class="text-muted-foreground line-clamp-2 text-sm break-words"
-                      data-testid="test-case-request"
-                      [id]="'case-' + c.id"
-                      [title]="c.request"
-                    >
-                      {{ c.request }}
-                    </p>
-                    <p
-                      class="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs"
-                      data-testid="test-case-source"
-                    >
-                      @if (c.conversationId) {
-                        <a
-                          class="underline underline-offset-[3px]"
-                          target="_blank"
-                          [routerLink]="['/c', companyId(), 'conversations', c.conversationId]"
-                          >{{ sourceOf(c) }}<span class="sr-only"> (opens in a new tab)</span></a
-                        >
-                      } @else {
-                        <span>{{ sourceOf(c) }}</span>
-                      }
-                      @if (c.subject; as s) {
-                        <span>· {{ s.key }}</span>
-                      }
-                      @if (c.attachments > 0) {
-                        <span
-                          >· its
-                          {{ c.attachments === 1 ? 'file is' : c.attachments + ' files are' }} not
-                          part of a test</span
-                        >
-                      }
-                    </p>
-                  </div>
-                  @if (manage()) {
-                    <div class="flex shrink-0 items-center">
-                      <button
-                        hlmBtn
-                        variant="ghost"
-                        size="icon-sm"
-                        type="button"
-                        class="text-muted-foreground max-sm:size-11"
-                        data-testid="edit-test-case"
-                        [attr.aria-label]="'Change ' + c.name"
-                        title="Change"
-                        (click)="edit.set({ kind: 'change', testCase: c })"
-                      >
-                        <ng-icon name="lucidePencil" aria-hidden="true" />
-                      </button>
-                      <button
-                        hlmBtn
-                        variant="ghost"
-                        size="icon-sm"
-                        type="button"
-                        class="text-muted-foreground max-sm:size-11"
-                        data-testid="delete-test-case"
-                        [attr.aria-label]="'Delete ' + c.name"
-                        title="Delete"
-                        (click)="askDelete(c)"
-                      >
-                        <ng-icon name="lucideTrash2" aria-hidden="true" />
-                      </button>
-                    </div>
-                  }
-                </div>
-                @if (c.latestTest; as t) {
-                  <div
-                    class="ms-7 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 text-xs"
-                    data-testid="latest-test"
-                    [attr.data-state]="t.state"
-                    [attr.data-mark]="t.mark ?? ''"
-                  >
-                    <span
-                      class="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 font-semibold"
-                      [class]="toneOf(t)"
-                    >
-                      @if (t.state === 'RUNNING') {
-                        <app-live-dot />
-                      }
-                      {{ stateOf(t) }}
-                    </span>
-                    @if (t.mark) {
-                      <span class="font-semibold" data-testid="test-mark">{{ markOf(t) }}</span>
-                    }
-                    <span class="text-muted-foreground min-w-0 break-words">
-                      {{ ranOf(t) }} · <app-time [value]="t.createdAt" />
-                      @if (!t.mine && t.testerName) {
-                        · by {{ t.testerName }}
-                      }
-                    </span>
-                    @if (t.mine) {
-                      @if (t.state === 'WAITING') {
-                        <a
-                          hlmBtn
-                          variant="outline"
-                          size="sm"
-                          target="_blank"
-                          class="max-sm:h-11"
-                          data-testid="answer-test"
-                          [routerLink]="['/c', companyId(), 'conversations', t.id]"
-                        >
-                          <ng-icon name="lucideExternalLink" aria-hidden="true" />
-                          Answer it<span class="sr-only"> (opens in a new tab)</span>
-                        </a>
-                      } @else if (endedOf(t)) {
-                        <button
-                          hlmBtn
-                          variant="outline"
-                          size="sm"
-                          type="button"
-                          class="max-sm:h-11"
-                          data-testid="compare-test"
-                          (click)="shown.set(t.id)"
-                        >
-                          <ng-icon name="lucideColumns2" aria-hidden="true" />
-                          {{ t.mark ? 'Compare again' : 'Compare' }}
-                        </button>
-                      }
-                    }
-                  </div>
+                @if (starting()) {
+                  <hlm-spinner aria-hidden="true" />
+                } @else {
+                  <ng-icon name="lucidePlay" aria-hidden="true" />
                 }
-              </li>
-            }
-          </ul>
+                Run{{ picked().length > 0 ? ' ' + picked().length : '' }}
+              </button>
+            </div>
+          </div>
         }
+      </div>
+    </section>
+
+    @if (opened()) {
+      <app-agent-test-case
+        [class]="beside() ? '[grid-area:1/2]' : '[grid-area:1/1]'"
+        [companyId]="companyId()"
+        [agentId]="agentId()"
+        [testCase]="openCase()"
+        [testId]="at().testId"
+        [back]="here()"
+        [beside]="beside()"
+        [running]="starting()"
+        (changed)="onTest($event)"
+        (acted)="onAction($event)"
+      />
+    } @else if (beside()) {
+      <div
+        class="bg-card my-3 me-3 flex flex-col items-center justify-center gap-2 rounded-[20px] border p-6 text-center [grid-area:1/2]"
+      >
+        <ng-icon name="lucideColumns2" class="text-muted-foreground text-2xl" aria-hidden="true" />
+        <h2 class="font-semibold">Before and after, side by side</h2>
+        <p
+          class="text-muted-foreground max-w-80 text-sm text-pretty"
+          [attr.data-testid]="trying() ? 'test-runs-on' : null"
+        >
+          @if (trying()) {
+            {{ runsOn() }}
+          } @else {
+            Open a case to see what the agent did before and what it did in its last test. A test
+            writes nothing outside Tinfirm.
+          }
+        </p>
       </div>
     }
 
@@ -329,47 +300,28 @@ const POLL_MS = 5_000;
       [agentId]="agentId()"
       [agentName]="agentName()"
       [edit]="edit()"
-      (saved)="onSaved()"
+      (saved)="listed.reload()"
       (closed)="edit.set(null)"
     />
-    <app-agent-test-comparison
-      [companyId]="companyId()"
-      [agentId]="agentId()"
-      [testId]="shown()"
-      (changed)="onTest($event)"
-      (closed)="close()"
-    />
-    <hlm-alert-dialog [state]="deleting() ? 'open' : 'closed'" (closed)="deleting.set(null)">
-      <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx">
-        <hlm-alert-dialog-header>
-          <h2 hlmAlertDialogTitle>Delete the test case “{{ deleting()?.name }}”?</h2>
-          <p hlmAlertDialogDescription>
-            Its tests leave the list with it, and one that still runs is cancelled. The conversation
-            it was saved from stays.
-          </p>
-        </hlm-alert-dialog-header>
-        <app-error-alert [message]="deleteError()" />
-        <hlm-alert-dialog-footer>
-          <button hlmAlertDialogCancel [disabled]="busy()">Keep it</button>
-          <button
-            hlmAlertDialogAction
-            variant="destructive"
-            data-testid="confirm-delete-test-case"
-            [disabled]="busy()"
-            (click)="remove()"
-          >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Delete
-          </button>
-        </hlm-alert-dialog-footer>
-      </hlm-alert-dialog-content>
-    </hlm-alert-dialog>
+    <app-confirm-dialog
+      confirmLabel="Delete"
+      cancelLabel="Keep it"
+      confirmTestId="confirm-delete-test-case"
+      [heading]="'Delete the test case “' + (deleting()?.name ?? '') + '”?'"
+      [open]="!!deleting()"
+      [busy]="busy()"
+      [error]="deleteError()"
+      (confirm)="remove()"
+      (closed)="deleting.set(null)"
+    >
+      Its tests leave the list with it, and one that still runs is cancelled. The conversation it
+      was saved from stays.
+    </app-confirm-dialog>
   `,
 })
 export class AgentTestCases {
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   private readonly notify = inject(Notify);
 
   readonly companyId = input.required<string>();
@@ -377,19 +329,45 @@ export class AgentTestCases {
   readonly agentName = input.required<string>();
   /** The agent's saved version, which the tests run or change. */
   readonly version = input.required<number>();
-  /** The editor's change that is not saved: the tests run with it. Null for the agent as it is. */
+  /** Opened from the editor: the tests run with its change, as far as one is part of a test. */
+  readonly trying = input(false, { transform: booleanAttribute });
   readonly change = input<AgentTestChange | null>(null);
   /** Checks the editor's fields before a start; false keeps it from starting. */
   readonly check = input<(() => boolean) | null>(null);
-  /** Cases are written, renamed and deleted here. */
-  readonly manage = input(false);
-  /** A test whose comparison is open from the start (a link from its conversation). */
-  readonly test = input<string | null>(null);
+  /** This screen's own address. */
+  readonly here = input.required<readonly unknown[]>();
+  /** Where the way back leads, in words too, and what it takes off the address. */
+  readonly back = input.required<readonly unknown[]>();
+  readonly backLabel = input.required<string>();
+  readonly backQuery = input<Params>({});
+  /** What is open, as the address names it. */
+  readonly caseId = input<string | undefined>(undefined);
+  readonly testId = input<string | undefined>(undefined);
 
-  readonly testClosed = output<void>();
+  /** Room for the open case beside the list. */
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
+  /** What is open; moved at once when the reader goes on, before the address follows. */
+  protected readonly at = linkedSignal(() => ({
+    caseId: this.caseId() ?? null,
+    testId: this.testId() ?? null,
+  }));
+  protected readonly opened = computed(() => !!(this.at().caseId ?? this.at().testId));
+  /** The case of a test that is not its latest, known once the test is read. */
+  private readonly caseOfTest = signal<string | null>(null);
+  protected readonly openCase = computed(() => {
+    const { caseId, testId } = this.at();
+    const id = caseId ?? (testId ? this.caseOfTest() : null);
+    return (
+      this.cases().find((c) => (id ? c.id === id : !!testId && c.latestTest?.id === testId)) ?? null
+    );
+  });
+  protected readonly leave = computed<Params>(() => ({
+    caseId: null,
+    testId: null,
+    ...this.backQuery(),
+  }));
 
   protected readonly edit = signal<TestCaseEdit | null>(null);
-  protected readonly shown = linkedSignal(() => this.test());
   protected readonly deleting = signal<AgentTestCase | null>(null);
   protected readonly deleteError = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -407,49 +385,34 @@ export class AgentTestCases {
   protected readonly limit = computed(() =>
     this.listed.hasValue() ? (this.listed.value()?.limit ?? 0) : 0,
   );
-  protected readonly full = computed(() => this.cases().length >= this.limit());
+  protected readonly full = computed(
+    () => this.listed.hasValue() && this.cases().length >= this.limit(),
+  );
   /** In the list's order, and only those that are still in it. */
   protected readonly picked = computed(() =>
     this.cases()
       .filter((c) => this.pickedIds().has(c.id))
       .map((c) => c.id),
   );
-  protected readonly runLabel = computed(() => {
-    const count = this.picked().length;
-    if (count === 0) return 'Run';
-    return count === 1 ? 'Run 1 case' : `Run ${count} cases`;
-  });
+  /** In the editor: what of its change a test takes, as the rest decides nothing of a turn. */
   protected readonly runsOn = computed(() => {
     const parts = partsText(partsOf(this.change()));
-    if (parts)
-      return `Runs on your unsaved change of the ${parts}, over version ${this.version()}.`;
-    return `Runs on ${this.agentName()} as it is saved, version ${this.version()}.`;
+    return parts
+      ? `Runs your unsaved change of the ${parts}. Nothing is saved, and nothing is written outside Tinfirm.`
+      : `Nothing you changed is part of a test: it runs version ${this.version()}, and writes nothing outside Tinfirm.`;
   });
 
-  protected readonly sourceOf = caseSourceText;
-  protected readonly stateOf = testStateText;
-  protected readonly endedOf = (t: AgentTest) => testEnded(t.state);
-  protected readonly markOf = (t: AgentTest) => (t.mark ? TEST_MARK_LABELS[t.mark] : '');
-  protected readonly ranOf = (t: AgentTest) => testedText(t.version, t.changed);
+  protected readonly standOf = caseStand;
+  protected readonly sourceOf = (c: AgentTestCase) => {
+    const text = caseSourceText(c);
+    return text.charAt(0).toLowerCase() + text.slice(1);
+  };
 
   constructor() {
     pollWhileVisible(() => {
       const waits = this.cases().some((c) => c.latestTest && !testEnded(c.latestTest.state));
       if (waits && !this.listed.isLoading()) this.listed.reload();
     }, POLL_MS);
-  }
-
-  protected toneOf(t: AgentTest): string {
-    switch (t.state) {
-      case 'RUNNING':
-        return 'bg-primary/10 text-primary';
-      case 'WAITING':
-        return t.mine ? 'bg-human-soft text-human' : 'bg-muted text-muted-foreground';
-      case 'FAILED':
-        return 'bg-destructive/10 text-destructive';
-      default:
-        return 'bg-muted text-muted-foreground';
-    }
   }
 
   protected isPicked(id: string): boolean {
@@ -469,8 +432,34 @@ export class AgentTestCases {
     this.pickedIds.set(new Set(on ? this.cases().map((c) => c.id) : []));
   }
 
-  protected async run(): Promise<void> {
-    const caseIds = this.picked();
+  /** Opens a case, or none, and says so in the address; beside the list they take each other's place. */
+  protected open(caseId: string | null): void {
+    this.at.set({ caseId, testId: null });
+    void this.router.navigate([], {
+      queryParams: { caseId, testId: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: this.beside(),
+    });
+  }
+
+  protected onAction(action: TestCaseAction): void {
+    const testCase = this.openCase();
+    if (!testCase) return;
+    switch (action) {
+      case 'run-test-case':
+        void this.run([testCase.id]);
+        break;
+      case 'edit-test-case':
+        this.edit.set({ kind: 'change', testCase });
+        break;
+      case 'delete-test-case':
+        this.deleteError.set(null);
+        this.deleting.set(testCase);
+        break;
+    }
+  }
+
+  protected async run(caseIds: readonly string[]): Promise<void> {
     if (this.starting() || caseIds.length === 0) return;
     this.startError.set(null);
     if (this.check()?.() === false) return;
@@ -479,7 +468,7 @@ export class AgentTestCases {
       const batch = await this.api.invoke(startAgentTests, {
         companyId: this.companyId(),
         agentId: this.agentId(),
-        body: { caseIds, change: this.change() },
+        body: { caseIds: [...caseIds], change: this.change() },
       });
       const started = new Map(batch.tests.map((t) => [t.caseId, t]));
       this.listed.update((list) =>
@@ -494,19 +483,21 @@ export class AgentTestCases {
           : list,
       );
       this.pickedIds.set(new Set());
+      // An older test that is open gives way to the one just started.
+      const open = this.openCase();
+      if (open && this.at().testId && started.has(open.id)) this.open(open.id);
     } catch (error) {
-      this.startError.set(`Nothing was started. ${problemMessage(error)}`);
+      // On a narrow screen an open case covers the list, whose foot says it else.
+      if (this.opened() && !this.beside()) this.notify.error('Nothing was started', error);
+      else this.startError.set(`Nothing was started. ${problemMessage(error)}`);
     } finally {
       this.starting.set(false);
     }
   }
 
-  protected onSaved(): void {
-    this.listed.reload();
-  }
-
-  /** What the comparison read or judged, on its case. */
+  /** What the open case read or judged, on its row. */
   protected onTest(test: AgentTest): void {
+    if (test.id === this.at().testId) this.caseOfTest.set(test.caseId);
     this.listed.update((list) =>
       list
         ? {
@@ -517,16 +508,6 @@ export class AgentTestCases {
           }
         : list,
     );
-  }
-
-  protected close(): void {
-    this.shown.set(null);
-    this.testClosed.emit();
-  }
-
-  protected askDelete(testCase: AgentTestCase): void {
-    this.deleteError.set(null);
-    this.deleting.set(testCase);
   }
 
   protected async remove(): Promise<void> {
@@ -543,6 +524,7 @@ export class AgentTestCases {
       this.deleting.set(null);
       this.pick(testCase.id, false);
       this.notify.success(`${testCase.name} deleted`);
+      this.open(null);
       this.listed.reload();
     } catch (error) {
       this.deleteError.set(problemMessage(error));
