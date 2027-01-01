@@ -735,16 +735,17 @@ export class SystemPage {
     if (system.paused) return this.canPause() ? ['resume-system'] : [];
     const first = this.shown() === this.tabs()[0];
     if (first && system.chat && !system.chat.botSet) return ['set-bot'];
-    if (first && this.failure() && this.testable() && !this.feed()) return ['test-again'];
+    const again: Action[] =
+      first && this.failure() && this.testable() && !this.feed() ? ['test-again'] : [];
     switch (this.shown()) {
       case 'accounts':
-        return takesToken(system) || takesSignIn(system) ? ['add-credential'] : [];
+        return takesToken(system) || takesSignIn(system) ? [...again, 'add-credential'] : again;
       case 'repositories':
         return ['add-repository'];
       case 'mapping':
         return ['mapping-try-open', 'mapping-save'];
       default:
-        return [];
+        return again;
     }
   });
 

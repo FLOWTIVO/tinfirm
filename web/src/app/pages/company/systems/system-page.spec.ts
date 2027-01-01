@@ -303,7 +303,7 @@ describe('SystemPage', () => {
       expect(note).toContain('The last test failed');
       expect(note).toContain('Agents and triggers cannot work with it until it answers.');
       expect(words(by('system-last-error'))).toBe('The system answered 502.');
-      expect(buttons()).toEqual(['test-again']);
+      expect(buttons()).toEqual(['test-again', 'add-credential']);
       // It is said on the first part only; the others keep what they can do.
       await openTab('repositories');
       expect(by('system-unreachable-note')).toBeNull();
