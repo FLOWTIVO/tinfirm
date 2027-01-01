@@ -526,6 +526,8 @@ export class SpendView {
 
   protected setFirst(value: string): void {
     this.first.set(value as SpendDimension);
+    // The same grouping twice is none, and it stays so when the first one changes again.
+    this.scope.update((scope) => (scope.then === value ? { ...scope, then: '' } : scope));
   }
 
   protected setBucket(value: string): void {

@@ -209,6 +209,18 @@ describe('the spend', () => {
     expect(weekly.every((r) => r.request.params.get('bucket') === 'WEEK')).toBe(true);
   });
 
+  it('forgets the second grouping once it is the first', async () => {
+    await open(aSpendReport({ rows: [] }));
+    await click('[data-testid=spend-then]');
+    pick('select#spend-then', 'agent');
+    await show();
+    expect(words(by('spend-then'))).toBe('Then by agent');
+    await click('#spend-group-agent');
+    expect(words(by('spend-then'))).toBe('Then by');
+    await click('#spend-group-model');
+    expect(words(by('spend-then'))).toBe('Then by');
+  });
+
   /** Presses "Show", with an answer by what is grouped. */
   async function serveShow(reports: Record<string, SpendReport>): Promise<TestRequest[]> {
     submitForm($('#spend-filter-form'));
