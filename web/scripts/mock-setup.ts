@@ -24,7 +24,18 @@ import {
 } from '../src/app/testing/fixtures';
 
 /** What the mocked API answers on the company's setup pages: models and spend, and people. */
-export type Answer = readonly [RegExp, (url: URL) => unknown];
+/** What answers a path: a pattern, or the path itself, where `*` stands for one part of it. */
+export type Answer = readonly [RegExp | string, (url: URL) => unknown];
+
+/** Whether an answer's path is the one asked for. */
+export function answersPath(asked: RegExp | string, pathname: string): boolean {
+  if (typeof asked !== 'string') return asked.test(pathname);
+  const parts = pathname.split('/');
+  const wanted = asked.split('/');
+  return (
+    wanted.length === parts.length && wanted.every((part, i) => part === '*' || part === parts[i])
+  );
+}
 
 /** The day of the week a figure rises and falls with, so that a chart has a shape. */
 const WEEK = [38.4, 31.1, 29.6, 22.8, 17.5, 3.2, 1.1];
@@ -253,10 +264,11 @@ const HOSTING: ModelHostingList = {
 };
 
 export function setupAnswers(company: string): Answer[] {
-  const at = (path: string) => new RegExp(`^${company}/${path}$`);
+  const at = (path: string) => `${company}/${path}`;
   const last = (url: URL, back = 1) => url.pathname.split('/').at(-back) ?? '';
   return [
     // Models and spend.
+    [at('triggers'), () => ({ items: [] })],
     [at('spend'), spendOf],
     [
       at('model-settings'),
@@ -283,12 +295,12 @@ export function setupAnswers(company: string): Answer[] {
       () => ({ items: [{ model: 'bge-m3', allowedAt: AT.start, allowedByName: 'Bob Svoboda' }] }),
     ],
     [at('model-settings/hosting'), () => HOSTING],
-    [at('principals/[^/]+/model-access'), (url) => accessOf(last(url, 2))],
+    [at('principals/*/model-access'), (url) => accessOf(last(url, 2))],
     // People.
     [at('members'), () => ({ items: MEMBERS })],
-    [at('members/[^/]+/accounts'), (url) => ({ items: accountsOf(last(url, 2)) })],
+    [at('members/*/accounts'), (url) => ({ items: accountsOf(last(url, 2)) })],
     [
-      at('members/[^/]+/departure'),
+      at('members/*/departure'),
       (url) => ({
         userId: last(url, 2),
         principalId: 'p-tom',
@@ -301,11 +313,8 @@ export function setupAnswers(company: string): Answer[] {
       }),
     ],
     [at('groups'), () => ({ items: GROUPS.map(({ group }) => summaryOf(group)) })],
-    [at('groups/[^/]+'), (url) => GROUPS.find(({ group }) => group.id === last(url))?.group],
-    [
-      at('groups/[^/]+/usage'),
-      (url) => GROUPS.find(({ group }) => group.id === last(url, 2))?.usage,
-    ],
+    [at('groups/*'), (url) => GROUPS.find(({ group }) => group.id === last(url))?.group],
+    [at('groups/*/usage'), (url) => GROUPS.find(({ group }) => group.id === last(url, 2))?.usage],
     [
       at('departures'),
       () => ({
