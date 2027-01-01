@@ -9,7 +9,7 @@ describe('ThemeService', () => {
     vi.restoreAllMocks();
   });
 
-  it('applies the stored theme and persists toggles', async () => {
+  it('applies the stored theme, and keeps what the user picks', async () => {
     localStorage.setItem(THEME_STORAGE_KEY, 'dark');
     const bar = document.head.appendChild(document.createElement('meta'));
     bar.name = 'theme-color';
@@ -21,13 +21,18 @@ describe('ThemeService', () => {
     const dark = bar.content;
     expect(dark).toMatch(/^#/);
 
-    theme.toggle();
+    theme.set('light');
     TestBed.tick();
     expect(html.classList.contains('dark')).toBe(false);
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
     // The browser's bar, or the phone's above the installed app, goes with it.
     expect(bar.content).not.toBe(dark);
     bar.remove();
+
+    // Back to what the device says: nothing is kept.
+    theme.set(null);
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
+    expect(theme.preference()).toBeNull();
   });
 
   it('keeps working when storage throws', () => {
@@ -38,7 +43,7 @@ describe('ThemeService', () => {
       throw new Error('denied');
     });
     const theme = TestBed.inject(ThemeService);
-    expect(() => theme.toggle()).not.toThrow();
+    expect(() => theme.set('dark')).not.toThrow();
     expect(theme.theme()).toBe('dark');
   });
 });

@@ -15,7 +15,7 @@ export function draftsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   return { consumed: segments, posParams: draftId ? { draftId } : {} };
 }
 
-/** The pages under `/c/:companyId` (plan §3); the sidebar's items are in `shell/navigation.ts`. */
+/** The pages under `/c/:companyId` (plan §3); the menu's places are in `core/places.ts`. */
 export const companyRoutes: Routes = [
   { path: '', pathMatch: 'full', redirectTo: 'inbox' },
 

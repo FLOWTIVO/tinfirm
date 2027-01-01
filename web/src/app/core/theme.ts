@@ -14,9 +14,10 @@ export function readStoredTheme(): Theme | null {
   }
 }
 
-function writeStoredTheme(theme: Theme): void {
+function writeStoredTheme(theme: Theme | null): void {
   try {
-    globalThis.localStorage?.setItem(THEME_STORAGE_KEY, theme);
+    if (theme) globalThis.localStorage?.setItem(THEME_STORAGE_KEY, theme);
+    else globalThis.localStorage?.removeItem(THEME_STORAGE_KEY);
   } catch {
     // Storage can be disabled (private mode, policies). The choice then lasts for this tab only.
   }
@@ -49,14 +50,16 @@ export function applyInitialTheme(): void {
 }
 
 /**
- * Light/dark theme. Follows the OS setting until the user picks one with `toggle()`; the pick is
- * kept in localStorage.
+ * Light/dark theme. Follows the OS setting until the user picks one; the pick is kept in
+ * localStorage.
  */
 @Injectable({ providedIn: 'root' })
 export class ThemeService {
   private readonly document = inject(DOCUMENT);
   private readonly systemDark = signal(systemPrefersDark());
-  private readonly preference = signal<Theme | null>(readStoredTheme());
+  private readonly picked = signal<Theme | null>(readStoredTheme());
+  /** The user's pick; null while the theme follows the device. */
+  readonly preference = this.picked.asReadonly();
 
   readonly theme = computed<Theme>(
     () => this.preference() ?? (this.systemDark() ? 'dark' : 'light'),
@@ -74,12 +77,8 @@ export class ThemeService {
     }
   }
 
-  toggle(): void {
-    this.set(this.isDark() ? 'light' : 'dark');
-  }
-
-  set(theme: Theme): void {
-    this.preference.set(theme);
+  set(theme: Theme | null): void {
+    this.picked.set(theme);
     writeStoredTheme(theme);
   }
 }
