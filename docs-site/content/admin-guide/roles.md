@@ -1,13 +1,13 @@
 # Roles
 
-Each member of a company has one of four roles in it. The **Members** page describes them so:
+Each member of a company has one of four roles in it. Tinfirm describes them so:
 
 | Role | In one line |
 |---|---|
-| **Owner** | Everything an admin does, and the company's retention and who else is an owner. |
-| **Admin** | Sets the company up: systems and their credentials, service accounts, groups, budgets, runner hosts and the model gateway. |
-| **Member** | Talks to agents, defines agents and triggers, and connects their own accounts and runner host. |
-| **Viewer** | Reads the conversations and results shared with their groups and sees their inbox, but starts no work and answers nothing. Holds no seat. |
+| **Owner** | Everything an admin does, and retention and who else is an owner. |
+| **Admin** | Sets the company up: systems, groups, budgets, runner hosts, models. |
+| **Member** | Talks to agents, writes agents and triggers, connects own accounts. |
+| **Viewer** | Reads what their groups share. Starts nothing, holds no seat. |
 
 A role belongs to one company. The same person can be an Owner in one company and a Member in another.
 
@@ -75,14 +75,14 @@ These never hold a seat: Viewers, service accounts, members who left, and the pe
 - **Seats count people across the instance.** When one instance holds several companies, they share one pool of seats, and a person who holds a seat role in two companies takes one seat. Deactivated users take none.
 - **Community, and Enterprise without a seat count**, have the same roles, and count nothing.
 
-The **Members** page shows the seats under its tabs, for example **12 of 20 seats used on this instance**, and says when every seat is taken that new people join as Viewers until one is free. The **Licence** section of the company's **Settings** shows them too. [Editions and prices](editions.md) says what a seat costs.
+**Members** shows the seats above the list, for example **12 of 20 seats used**, and says when every seat is taken that new people join as Viewers until one is free. The **Licence** section of the company's **Settings** shows them too. [Editions and prices](editions.md) says what a seat costs.
 
 ## Roles from your identity provider
 
 Your operator can let the company's identity provider decide its members' roles, from a claim such as Entra ID's app roles or a list of groups. Then:
 
 - **The role follows the identity provider, at every sign-in.** Someone your IT team moves into the admins' group becomes an Admin the next time they sign in; someone moved out becomes what the provider says then. Each change is in the company's audit log, made by the system, naming the provider.
-- **Members shows the role as "managed by" the provider**, for example **managed by Microsoft**, and Owners and Admins cannot change it there. Ask whoever runs the identity provider instead.
+- **Members shows who decides the role**, for example **Microsoft decides this role at their next sign-in**, and Owners and Admins cannot change it there. Ask whoever runs the identity provider instead.
 - **Owner stays yours.** The provider never makes anyone an Owner and never changes or refuses an Owner. An Owner can make a managed member an Owner; their role is then Tinfirm's while they are one. An Owner made an Admin again becomes the provider's at their next sign-in.
 - **A person the provider gives no role cannot sign in** through it: they see **No role for you in this sign-in**. Their account, membership and work stay. To take someone's access away for good, remove them on **Members**.
 - **Seats still count**, as above: without a free seat, a seat role waits as Viewer until a later sign-in finds one.

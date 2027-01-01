@@ -64,6 +64,7 @@ The first release with new features since 1.0.0. An agent can now earn trust bef
 
 ### Changed
 
+- **Models and spend, and People, are new pages** ([ADR-0146](docs/adr/0146-nine-places-in-the-menu.md)). **Spend** starts with the total and a column for each day, and a row leads to its own spend. **Budgets** lists who is near their limit first, and **Models** the models that need an admin; the gateway has a page of its own. A member, a group and a person who left each have a page, beside the list on a wide screen, with the rare actions behind three dots; **Left** keeps everyone whose work still needs someone. The old addresses lead to the new pages.
 - **The menu has nine places instead of up to 22 pages** ([ADR-0146](docs/adr/0146-nine-places-in-the-menu.md)). Work: Inbox, Conversations, Agents, Triggers. Company: Systems, Models and spend, People, Security, Settings. Pages that belong together are tabs of one place: Skills and Templates are with the agents, Service accounts and Runner hosts with the systems, and Findings, the Audit log and the Kill switches are Security. Your accounts, notifications and profile are under your name, and so are the theme and **Log out**. The menu folds to its icons, and on a phone **More** says what is in each place. The Setup assistant starts from the Agents page. Every address stays.
 
 ### Fixed

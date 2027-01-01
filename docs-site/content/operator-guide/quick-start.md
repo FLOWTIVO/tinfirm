@@ -76,11 +76,11 @@ Claude Code also asks for a small, fast model for background work: add one too. 
 
 Until the company's gateway passes a test, every conversation is refused with **An admin must set up model access first**. As the bootstrap admin:
 
-1. Open **Models and spend** in the menu, then **Budgets and models**.
-2. Under **Which model gateway**, choose **Bundled**: the LiteLLM of the Compose stack. Nothing to enter.
-3. Choose **Set up model access** in the bar at the bottom, then **Test**. When it passes, the page says **The gateway answered and serves** the models you added, and **Turns paid by a budget may start**.
+1. Open **Models and spend** in the menu, then **Models**.
+2. Choose **The LiteLLM of this deployment**: the one of the Compose stack. Nothing to enter.
+3. Choose **Save and test**. When it passes, **Model gateway** is **Ready**, and the models you added stand under it.
 
-The default budget, the members' budgets and the spend are on the same page: [Model access and budgets](../admin-guide/model-access.md).
+What everyone may spend is on **Budgets** beside it, and what they spent on **Spend**: [Model access and budgets](../admin-guide/model-access.md).
 
 ## 5. Connect a runner host
 

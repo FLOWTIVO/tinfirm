@@ -10,14 +10,14 @@ SCIM works once whoever runs your instance allows it for your company. Then your
 |---|---|
 | Assigns a person to the app | Makes them a member of your company, with the role the provider sends, or the default role. A person who has no Tinfirm account yet gets one; they sign in later through your company's sign-in. |
 | Changes their name or email | Changes them, if your company's SCIM created the person and no other company of the instance has them. |
-| Changes their role | Changes it at once, and the role is no longer changed in Tinfirm: **Members** shows it as **managed by SCIM**. |
+| Changes their role | Changes it at once, and the role is no longer changed in Tinfirm: **Members** says that SCIM decides it. |
 | Deactivates them | Suspends them in your company at once: their sessions, tokens and connected apps stop working there, and their running turns stop. A person who is in no other company is deactivated at the instance too. Their conversations, agents, triggers and files stay. |
 | Reactivates them | Lifts the suspension SCIM set, and only that one. A suspension an Owner or Admin set stays. |
 | Deletes them | Removes them from your company, as when an Admin removes a member: the departure's checklist for the agents and triggers they own, and their content kept. |
 
 SCIM never erases anyone's content. An Owner erases a person's content on **Retention**, as for anyone.
 
-SCIM provisions people, not groups. Tinfirm's groups stay yours to make and fill in **Members**, **Groups**: they decide who uses which agents and credentials, which an identity provider's groups were never meant to decide. Your identity provider sends each person's role instead.
+SCIM provisions people, not groups. Tinfirm's groups stay yours to make and fill in **People**, **Groups**: they decide who uses which agents and credentials, which an identity provider's groups were never meant to decide. Your identity provider sends each person's role instead.
 
 ## Roles
 
