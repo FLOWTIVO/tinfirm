@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import manifest from '../../../public/manifest.json';
 import { InstallApp } from './install-app';
 
 /** Chrome's offer to install, as the page receives it. */
@@ -44,5 +45,16 @@ describe('InstallApp', () => {
   ])('on an iPhone, standalone %s: %s', (standalone, way) => {
     Object.defineProperty(navigator, 'standalone', { value: standalone, configurable: true });
     expect(TestBed.inject(InstallApp).way()).toBe(way);
+  });
+});
+
+describe('The web manifest', () => {
+  it('names what an install needs, and no colour for the strip behind a phone’s gesture bar', () => {
+    expect(manifest).toMatchObject({ name: 'Tinfirm', start_url: '/', display: 'standalone' });
+    expect(manifest.icons.map((icon) => icon.sizes)).toEqual(
+      expect.arrayContaining(['192x192', '512x512']),
+    );
+    // Chrome would paint that one colour there in both themes; the page cannot change it.
+    expect(manifest).not.toHaveProperty('theme_color');
   });
 });
