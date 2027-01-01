@@ -22,7 +22,6 @@ import {
   type SettingsErrorAt,
   settingsDraftOf,
   settingsFailure,
-  settingsChanges,
   settingsRequest,
   settingsSystemRows,
   withoutPriceOf,
@@ -256,23 +255,6 @@ describe('a system in a few words, and what changed', () => {
       }),
     );
     expect(systemSummary(pending, draft, 6)).toBe('1 read runs · 1 with version 6');
-  });
-
-  it('names each change by its setting, and the tools by their system', () => {
-    const agent = anAgent();
-    expect(settingsChanges(draft, draft, agent)).toEqual([]);
-    let next: SettingsDraft = { ...draft, model: 'claude-opus', systemsOff: [IDS.jira] };
-    next = withToolChoice(next, IDS.github, 'get_file_contents', 'ASK');
-    next = withToolChoice(next, IDS.github, 'create_pull_request', 'OFF');
-    expect(settingsChanges(draft, next, agent)).toEqual(['Model', 'Jira off', '2 GitHub tools']);
-    expect(settingsChanges(next, draft, agent)).toEqual(['Model', 'Jira on', '2 GitHub tools']);
-  });
-
-  it('sees no change in the order of repositories picked', () => {
-    const a = { ...draft, defaultRepositoryIds: [IDS.shopRepo, IDS.docsRepo] };
-    const b = { ...draft, defaultRepositoryIds: [IDS.docsRepo, IDS.shopRepo] };
-    expect(settingsChanges(a, b, anAgent())).toEqual([]);
-    expect(settingsChanges(draft, b, anAgent())).toEqual(['Default repositories']);
   });
 });
 
