@@ -106,8 +106,9 @@ const POLL_MS = 5_000;
         </a>
         <div class="min-w-0 flex-1">
           <h1
-            class="truncate text-base leading-[1.375rem] font-bold tracking-tight lg:text-[1.0625rem]"
+            class="truncate text-base leading-[1.375rem] font-bold tracking-tight outline-none lg:text-[1.0625rem]"
             id="test-cases-title"
+            tabindex="-1"
           >
             Test cases
           </h1>

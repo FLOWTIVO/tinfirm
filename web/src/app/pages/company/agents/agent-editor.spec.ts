@@ -461,6 +461,7 @@ describe('AgentEditor', () => {
       queryParamsHandling: 'merge',
       replaceUrl: false,
     });
+    expect(document.activeElement?.id).toBe('test-cases-title');
     expect(el.querySelector('[data-testid=test-runs-on]')?.textContent).toContain(
       'Runs your unsaved change of the instructions. Nothing is saved',
     );

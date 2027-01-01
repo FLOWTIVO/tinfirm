@@ -679,8 +679,9 @@ export class AgentEditor {
       queryParamsHandling: 'merge',
       replaceUrl: this.wide() && section !== 'tests',
     });
-    // The index goes: the focus moves to what came in its place.
-    if (onPhone && section) this.focus(`${section}-title`);
+    // The test cases take the editor's place, and on a phone a section the index's: the focus follows.
+    if (section === 'tests') this.focus('test-cases-title');
+    else if (onPhone && section) this.focus(`${section}-title`);
   }
 
   protected removeSystem(systemId: string): void {
