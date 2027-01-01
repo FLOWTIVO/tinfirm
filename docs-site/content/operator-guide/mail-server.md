@@ -78,7 +78,7 @@ Your mail provider gives the records. Use an address of its own for Tinfirm, so 
 ## Check it
 
 1. As an Owner or Admin, open **Settings**, **Notifications**, and switch **Email** on.
-2. Choose your name at the foot of the menu, then **Notifications**, and choose **Send a test** beside **Email**.
+2. Choose your name at the foot of the menu, then **Notifications**, switch **Email** on, and choose **Send a test**.
 
 When it fails, the page says why. The usual reasons:
 

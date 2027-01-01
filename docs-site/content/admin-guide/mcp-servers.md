@@ -178,7 +178,7 @@ Any member may add an MCP server of their own, under **Accounts**, **Your MCP se
 - **It must be on a public address.** It never reaches a private address, whatever your operator allows, and internal hosts do not apply to it.
 - **Its tools reach only its owner's conversations**, through **My settings** of each agent, under **Your own MCP servers** ([My settings for an agent](../user-guide/my-settings.md)), never through an agent's definition. A trigger may add its author's own servers only while it acts with the author's own accounts everywhere.
 
-The company decides whether members may do this, under **Settings**, **General**, **Members**: **Their own MCP servers**, on by default ([Company settings](settings.md)). Turning it off asks first: *The servers members registered stay, but no conversation uses them, and nobody can register a new one until you turn this on again.* **Kill switches** then shows *Members' own MCP servers are off*, and a conversation that needs such a server says it is switched off.
+The company decides whether members may do this, under **Settings**, **General**, **Members**: **Their own MCP servers**, on by default ([Company settings](settings.md)). Turning it off asks first: *The servers members registered stay, but no conversation uses them, and nobody can register a new one until you turn this on again.* **Kill switches** then shows **Members’ own MCP servers**, *Off for everyone*, and a conversation that needs such a server says it is switched off.
 
 ## Keep it safe
 

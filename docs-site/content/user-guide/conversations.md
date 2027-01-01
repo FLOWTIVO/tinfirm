@@ -49,7 +49,7 @@ Your message is Markdown, up to 100,000 characters. Its first line that is not b
 
 **Start** sends the message once. If the network fails, choose **Start** again: the conversation is still started only once.
 
-While an Admin has stopped the company's runs, no conversation starts; messages you write in open conversations are kept, and their turns wait. See [Kill switches](../admin-guide/kill-switches.md).
+While an Admin has stopped every agent, no conversation starts; messages you write in open conversations are kept, and their turns wait. See [Kill switches](../admin-guide/kill-switches.md).
 
 The first message takes no files. Add them once the conversation is open ([below](#add-files)). An AI client, the Outlook add-in and the Gmail add-on can hand files to a new conversation from its start.
 

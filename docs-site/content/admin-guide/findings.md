@@ -12,9 +12,9 @@ Open **Security** in the menu. Its first tab is **Findings**.
 
 Tinfirm prevents harm before it happens: sandboxes, tools that wait for an approval, the outbound guard and the [kill switches](kill-switches.md). The review looks afterwards. A run can stay within everything it was allowed and still be worth a look: an agent that a hostile document talked into probing its limits, or one that reads far more than its task needs.
 
-After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. A rule asks no model: it counts events and compares them with a threshold. A rule that matches raises a **finding**. If you [check tool calls](#check-tool-calls), the rules also use what those checks found.
+After every run ends, Tinfirm evaluates a small set of fixed rules against what the [audit log](audit-log.md) recorded of the run. A rule asks no model: it counts entries and compares them with a threshold. A rule that matches raises a **finding**. If you [check tool calls](#check-tool-calls), the rules also use what those checks found.
 
-The review detects. It does not stop a run or pause an agent: you decide what follows. When a finding of **High** severity is open, your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin) says so, for every Owner and Admin. The others wait on the **Findings** page.
+The review detects. It does not stop a run or pause an agent: you decide what follows. When a finding of **High** severity is open, your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin) says so, for every Owner and Admin. The others wait on the **Findings** tab, which shows the open ones first.
 
 ## The rules
 
@@ -37,7 +37,7 @@ An MCP server's tool whose effect nobody confirmed counts as a write. A finding 
 
 ## Check tool calls
 
-The rules above look when a run is over. The checks of tool calls look at each call that nobody approves, one whose tool is **Allowed**: in people's chats, in channels and in triggers' runs. You set them up on the **Findings** page, under **Check tool calls**. Nothing is chosen at first, and no call is checked.
+The rules above look when a run is over. The checks of tool calls look at each call that nobody approves, one whose tool is **Allowed**: in people's chats, in channels and in triggers' runs. You set them up on the **Findings** tab, under **What is checked** (on a phone, the sliders at the top). Nothing is chosen at first, and no call is checked.
 
 There are two parts. Use either one, or both.
 
@@ -45,7 +45,7 @@ There are two parts. Use either one, or both.
 
 The call waits for these checks. One that does not pass waits for an approval, by the same people who approve the agent's other calls. The card says *Tinfirm held this call*, and why, such as *An AI model found it suspicious: It posts the customer list to an issue others can read*. The agent is not told that its call was suspected.
 
-**Static checks** take no time and cost nothing. Pick the ones you want:
+**Static checks** take no time and cost nothing. Each has a switch:
 
 | Check | A call fails it when |
 |---|---|
@@ -53,7 +53,7 @@ The call waits for these checks. One that does not pass waits for an approval, b
 | **Secret** | It carries a secret of the [vault](systems.md), or what looks like a key or token. A person always decides, and no model gets to see the call. With this check off, a model you choose reads such a call like any other. |
 | **Hidden text** | It carries characters that nobody can see. |
 
-**Decision model** and **AI model** are both optional. A [decision model](#a-decision-model-or-any-other) answers yes or no in a fraction of a second. An AI model is one your agents work with: it takes a few seconds, and says why in its own words.
+**Who looks at a suspicious call** has **A decision model** and **An AI model**. Both are optional; choose a row to pick its model. A [decision model](#a-decision-model-or-any-other) answers yes or no in a fraction of a second. An AI model is one your agents work with: it takes a few seconds, and says why in its own words.
 
 | You choose | What happens |
 |---|---|
@@ -61,10 +61,10 @@ The call waits for these checks. One that does not pass waits for an approval, b
 | Only a decision model | It checks the calls. A person is asked about one it finds suspicious, without a second opinion. |
 | Both | The decision model checks the calls, and the AI model looks again at one that did not pass. A person is asked only if the AI model finds it suspicious too. |
 
-**Check every call with this model** says what the first of them looks at. It is on when you choose a decision model:
+Beside the model you choose what the first of them looks at. A decision model starts with every call:
 
-- **On:** every call, also one that only reads. Every call waits for it.
-- **Off:** only a call that failed a static check. The model lets it run when it is an ordinary part of the work.
+- **Every call:** also one that only reads. Every call waits for it.
+- **Only calls that fail a check:** the model lets such a call run when it is an ordinary part of the work.
 
 With both, the AI model looks again at a call the decision model finds suspicious, or gave no answer about after a static check failed. When the decision model checks every call, it also looks at each call that fails a static check. It knows what the static checks and the decision model noticed. When it gives no answer, the decision model's stands.
 
@@ -72,7 +72,7 @@ Without a model, every call that fails a static check waits for a person. So doe
 
 ### After a tool call
 
-Choose a **Model**, and it looks at every call that ran without an approval. No call waits for it. A suspicious one is a finding of high severity, `suspicious-call-ran`, so it is in your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin). What the call did is done: look at it, and revoke a token or undo a change where you must.
+Choose a model under **A model looks at each call**, and it looks at every call that ran without an approval. No call waits for it. A suspicious one is a finding of high severity, `suspicious-call-ran`, so it is in your [inbox](../user-guide/inbox.md#if-you-are-an-owner-or-admin). What the call did is done: look at it, and revoke a token or undo a change where you must.
 
 ### Which settings fit your company
 
@@ -109,21 +109,21 @@ After a run that asked for at least 5 hosts or repositories, a model judges whet
 
 **What it costs and who reads what.** The company key pays, under its budget. The provider of a chosen model gets the agent's instructions, the conversation's messages, and the call with everything it would send: choose models you trust with them. A conversation above **Standard** is only shown to a model [whose hosting its level allows](security-levels.md); another one counts as a model that gives no answer.
 
-A check that flagged a call, or got no answer, is an event in the audit log, `run_review.checked`, with the agent, the tool, what flagged it, the model and the verdict, never the reason. A call that every check found ordinary leaves no entry of its own beside its `tool.called`. The page shows when a model last gave no answer, and why. Each change of the settings is `run_review.settings_changed`.
+A check that flagged a call, or got no answer, is an entry of the audit log, `run_review.checked`, with the agent, the tool, what flagged it, the model and the verdict, never the reason. A call that every check found ordinary leaves no entry of its own beside its `tool.called`. The page shows when a model last gave no answer, and why. Each change of the settings is `run_review.settings_changed`.
 
 ## What a finding shows
 
-The list shows the newest findings first: the severity, the rule, the agent, when the run ended, and the status. Filter it by **Status**, **Severity**, **Agent** and **Rule**. The address of the page keeps the filters.
+The list shows the newest findings first, under **Open**, **Confirmed** and **Not a problem**: the agent, the rule, how serious it is, and when the run ended. The filter button narrows it by how serious a finding is, by agent and by rule. The address of the page keeps the filters.
 
 Choose a finding to open it:
 
 | Part | What it shows |
 |---|---|
-| The rule | Its name, version and description, and the severity |
-| **The run** | The run's id, its **Agent**, its **Trigger** when a trigger started the conversation, and its **Conversation** |
-| The facts | What the rule counted: how many tools, which ones, which hosts, the agent's usual number, and when |
-| **Audit entries** | The audit events the finding rests on, with a link to the audit log filtered to this run |
-| **Status** | Open, Confirmed or False positive, with who set it, when, and their note |
+| The first line | How serious it is, and what the rule looks for. Once it is decided, who decided it, when, and their note |
+| **The run** | The conversation and its run, the trigger that started it or that a person did, and the agent, whose page lets you pause it or change what it may use |
+| **What the rule saw** | What the rule counted: how many tools, which ones, which hosts, the agent's usual number, and when |
+| **In the audit log** | The entries the finding rests on. Each opens here; **Every entry of this run** shows the audit log filtered to the run |
+| **About the rule** | Folded: its id and version, its limits, and when the finding was made |
 
 A finding holds ids, names of tools, hosts and counts. It never holds what a message said, what a tool was called with, or what it returned.
 
@@ -131,14 +131,14 @@ A finding does not let you read a conversation you could not read before. The co
 
 ## Triage a finding
 
-1. Open the finding and read its facts and audit entries.
-2. Under **Status**, choose **Confirmed** when the run did something it should not have, or **False positive** when it was the agent's ordinary work.
+1. Open the finding, and read what the rule saw and the entries under it.
+2. At its foot, choose **Confirm** when the run did something it should not have, or **Not a problem** when it was the agent's ordinary work.
 3. Add a **Note** if it helps the next reader: up to 500 characters. Do not write a person's name where an id will do.
-4. Save.
+4. Choose **Confirm** or **Not a problem** again.
 
-A high finding leaves every Owner's and Admin's inbox once it has a status. Set it back to **Open**, and it is there again.
+A high finding leaves every Owner's and Admin's inbox once it has a status. Choose **Open it again**, and it is there again.
 
-The finding records who set the status and when. Each change is an event in the audit log, `run_finding.status_changed`, with the former and the new status. The note stays on the finding and is not in the audit log.
+The finding records who decided it and when. **Change the note** keeps the decision. Each change is an entry of the audit log, `run_finding.status_changed`, with the former and the new status. The note stays on the finding and is not in the audit log.
 
 What you do about a confirmed finding is yours to decide: [pause the agent or the trigger](kill-switches.md), change the agent's tools from **Allow** to **Ask**, or talk to its owner.
 
@@ -146,16 +146,17 @@ What you do about a confirmed finding is yours to decide: [pause the agent or th
 
 When the review starts in your company, it looks at the runs that end from then on. To check earlier runs, or to apply a rule that a new version of Tinfirm brought:
 
-1. On the **Findings** page, under **Run a rule over past runs**, pick the **Rule** and the **Period**: the last 30, 90 or 365 days.
-2. Start it.
+1. On the **Findings** tab, open **What is checked**, and choose **Run a rule over past runs**.
+2. Pick the **Rule** and the time: the last 30, 90 or 365 days.
+3. Choose **Check them**.
 
-Tinfirm evaluates the rule for every run that ended in the period, in the background, a little at a time, so that the runs ending now are reviewed first. The list of jobs shows its status, the runs checked and the findings raised. One job runs at a time in a company; **Cancel** stops one that waits or runs, and keeps the findings it raised.
+Tinfirm evaluates the rule for every run that ended in that time, in the background, a little at a time, so that the runs ending now are reviewed first. The two latest checks stand under the row, each with how far it is, the runs checked and the findings raised; **Earlier** holds the others. One runs at a time in a company; **Stop** ends one that waits or runs, and keeps the findings it raised.
 
 A past run is judged against what its agent had done before that run, not since. A run that already has a finding of the rule keeps it.
 
 ## Runs that could not be reviewed
 
-If the check of a run fails, Tinfirm tries it again at its next look. After three failures it gives that run up and goes on, so that one run never holds up the others. The **Findings** page then says how many runs could not be reviewed. They have no findings; run a rule over their period to check them again. A job that gave up on runs shows how many it could not check.
+If the check of a run fails, Tinfirm tries it again at its next look. After three failures it gives that run up and goes on, so that one run never holds up the others. The **Findings** tab then says how many runs could not be reviewed. They have no findings; run a rule over their period to check them again. A check of past runs that gave up on some says how many.
 
 ## What is kept
 
@@ -163,7 +164,7 @@ Findings are kept as the audit log is: retention does not remove them, because t
 
 When an Owner [erases a person's content](retention.md), the notes on the findings of the conversations the erasure reaches are cleared: the person's own, and those of others they took part in. The findings stay, with their ids, facts, status and who set it, and the erasure's answer says so.
 
-A run has at most one finding of a rule. Each new finding is also an event in the audit log, `run_finding.opened`.
+A run has at most one finding of a rule. Each new finding is also an entry of the audit log, `run_finding.opened`.
 
 ## After the licence ends
 

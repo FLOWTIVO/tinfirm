@@ -18,11 +18,11 @@ Choose your name at the foot of the menu (on a phone, at the top of **More**), t
 |---|---|---|
 | **Inbox** | Nothing; it is always on | You |
 | **Email** | Nothing: it goes to your account's address and is on until you switch it off | You, and whoever runs the mail servers on the way |
-| **This browser** | Your permission in each browser | You: the message is encrypted for your browser |
+| **This browser**, on a phone **This phone** | Your permission in each browser | You: the message is encrypted for your browser |
 | **Slack** or **Teams** | Your chat account, linked once; on until you switch it off | You, Slack or Microsoft, and whoever may export your company's chat |
 | **Telegram** | Your Telegram account, connected once | You, and Telegram |
 
-A channel your company has not switched on is not in the list; the page says which ones. **Send a test** beside a channel sends you a message at once.
+A channel your company has not switched on is not in the list; the foot of the page says which ones. **Send a test** sends you a message at once on every channel that is on, and says on which it did not go.
 
 ### Email
 
@@ -31,12 +31,12 @@ Each email names the agent, says what it wrote, and links to the conversation. D
 ### This browser, on a computer or a phone
 
 1. Open **Notifications** in the browser you want the messages on.
-2. Switch **This browser** on, and allow notifications when the browser asks.
+2. Switch **This browser** on, or **This phone** on a phone, and allow notifications when the browser asks.
 3. Choose **Send a test**.
 
-Messages then show on that device, also while Tinfirm is closed, as long as the browser may run. Choose one to open its conversation. Each browser is a switch of its own: **Your other browsers** lists the rest and stops any of them. You can have ten.
+Messages then show on that device, also while Tinfirm is closed, as long as the browser may run. Choose one to open its conversation. Each browser has a switch of its own. **Your other browsers** lists the rest, and **Remove** stops one of them. You can have ten.
 
-On an **iPhone or iPad**, Safari takes notifications only for a web app on the Home Screen: open Tinfirm in Safari, choose **Share**, then **Add to Home Screen**, open Tinfirm from there, and switch **This browser** on. It needs iOS 16.4 or newer.
+On an **iPhone or iPad**, Safari takes notifications only for a web app on the Home Screen: open Tinfirm in Safari, choose **Share**, then **Add to Home Screen**, open Tinfirm from there, and switch **This phone** on. It needs iOS 16.4 or newer.
 
 If the browser says that notifications are blocked, allow them for Tinfirm's address in the browser's own site settings, then switch **This browser** on again. On a computer, the system's settings can hold a browser's notifications back too.
 
@@ -46,7 +46,7 @@ If the browser says that notifications are blocked, allow them for Tinfirm's add
 
 These are direct messages from the same Tinfirm bot you [talk to agents](chats.md) with, so they need nothing new once your chat account is linked:
 
-1. If the page says **Link your Slack user first**, send the Tinfirm bot any direct message in Slack. It answers with a link; open it and confirm. Teams works the same, and may link you by itself. With more than one workspace linked, the messages go to the one where you last wrote to the bot.
+1. If the page says **Not linked**, send the Tinfirm bot any direct message in Slack. It answers with a link; open it and confirm. Teams works the same, and may link you by itself. With more than one workspace linked, the messages go to the one where you last wrote to the bot.
 2. Back on **Notifications**, choose **Send a test**.
 
 **Open in Tinfirm** in a message takes you to its conversation. Answer there: the agent does not read what you reply under the message in Slack, and the bot tells you so. In Teams, a message you write to the bot is a new request to an agent, as always.
@@ -55,9 +55,9 @@ Switch **Slack** or **Teams** off to stop these messages; you can still talk to 
 
 ### Telegram
 
-1. Choose **Connect** beside **Telegram**. The page gives you a link to your company's bot. It works once, for 15 minutes; keep it to yourself, since whoever opens it gets your messages.
+1. Choose **Connect** beside **Telegram**. It opens with a link to your company's bot. The link works once, for 15 minutes; keep it to yourself, since whoever opens it gets your messages.
 2. Choose **Open Telegram**, then **Start** in the chat with the bot.
-3. The bot answers with your company's and your name, and the page shows your Telegram account.
+3. The bot answers with your company's and your name, and the page shows your Telegram account by itself.
 
 **Disconnect** ends it at once. If you block the bot in Telegram, the page says so, and **Connect again** starts over. The bot reads nothing you write to it but the code of your link: talk to agents in Tinfirm or in [Slack and Teams](chats.md).
 

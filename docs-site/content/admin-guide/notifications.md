@@ -89,7 +89,7 @@ A message that reached a mailbox, a chat or a phone stays there. Erasing a perso
 | *The mail server could not be reached* | The operator checks the host, the port and the network rules |
 | Email is on but a member gets none | Ask them to look in the spam folder and to choose **Send a test**. The sender's domain needs SPF and DKIM for your mail server |
 | *Telegram does not know this bot's token* | The token was revoked at BotFather: choose **Replace token** |
-| A member's **This browser** cannot be switched on | They allow notifications for Tinfirm in the browser's settings; on an iPhone, Tinfirm must be on the Home Screen |
+| A member's **This browser** or **This phone** cannot be switched on | They allow notifications for Tinfirm in the browser's settings; on an iPhone, Tinfirm must be on the Home Screen |
 | **No Slack system with a working Tinfirm bot**, or no Teams one | Connect it and set its bot under **Systems**, or resume the system |
 | *Teams does not let the bot write there* | The member removed or blocked the Tinfirm app in Teams. Once they add it again, the next message arrives |
 | *The chat's bot cannot be used now* | The bot's token or its service account stopped working: open the system under **Systems** and set the bot again |

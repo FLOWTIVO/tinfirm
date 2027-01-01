@@ -3171,7 +3171,7 @@ A `FEED` system names an RSS 2.0, RSS 1.0, Atom 1.0 or JSON Feed 1.x document by
 
 [ADR-0142](adr/0142-checks-of-tool-calls.md): a company may have the tool calls that nobody approves checked, before they run by static checks and one or two models, and after it by a model. Before, a suspicious call waits for a person; after, it is a finding. A model also judges a run's many requests for access after the run. Pro and Enterprise (`RUN_REVIEW`, §15.24). Migration `V123__run_review_settings.sql` (§7).
 
-- **The settings** (`GET /run-review/settings`: `VIEW_AUDIT`; `PUT`, all of them at once: `MANAGE_MODEL_ACCESS`; `RunReviewSettingsStore`), in two parts, on the web app's Findings page. Without a row nothing is chosen, and no call is checked:
+- **The settings** (`GET /run-review/settings`: `VIEW_AUDIT`; `PUT`, all of them at once: `MANAGE_MODEL_ACCESS`; `RunReviewSettingsStore`), in two parts, on the web app's page "What is checked" of the Findings. Without a row nothing is chosen, and no call is checked:
 
   | Setting | Values |
   |---|---|

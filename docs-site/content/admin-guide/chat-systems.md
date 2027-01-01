@@ -161,7 +161,7 @@ When Slack or Microsoft refuses the bot's token twice, the system turns **Unreac
 | Suspend the bot's service account | As removing the bot, until it is resumed |
 | Pause a channel trigger | Mentions in its channels get **… is paused here** |
 | Pause an agent | A message that would start a conversation with it gets **… is paused**; its open conversations wait |
-| **Stop every run** | Nothing starts: **Tinfirm is stopped in … by an admin; nothing was started.** A message to an open conversation waits for the lift. **Approve** buttons are refused meanwhile |
+| **Stop every agent** | Nothing starts: **Tinfirm is stopped in … by an admin; nothing was started.** A message to an open conversation waits for the lift. **Approve** buttons are refused meanwhile |
 | Suspend a member | Their chat user is refused: **Your Tinfirm account is suspended in ….** |
 | Remove the system | Its bot, secrets and links go; its open direct-message conversations end; its channel triggers are deleted. Any other trigger with an account on it pauses until its author resumes it |
 
@@ -193,7 +193,7 @@ When the bot answers nothing:
 |---|---|
 | **Bot: not set** on the system's page, or its service account suspended | Set or replace the bot; resume the service account |
 | The system is paused | **Resume** it |
-| The company's runs are stopped, on **Kill switches** | Lift the stop |
+| Every agent of the company is stopped, on **Kill switches** | Lift the stop |
 | A channel without a trigger: the bot answers **No agent answers in this channel.** | Add a channel trigger, or make one the channel's default |
 | A channel message that names only an agent | Mention the bot itself, then the agent's handle |
 | Slack's events refused (Events API) | Store the app's current signing secret |
