@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, model, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
@@ -17,7 +18,6 @@ import type {
   ModelSubscription,
   SystemKind,
 } from '../api/generated/models';
-import { SettingRow } from '../pages/company/settings/setting-row';
 import {
   ALL_PRICED,
   askOnEveryWrite,
@@ -26,7 +26,6 @@ import {
   type OwnServerOption,
   ownServerTools,
   ownToolMode,
-  ONE_APPROVER_TOOL,
   OWN_TOOL_CHOICES,
   payerOptions,
   payerValue,
@@ -45,8 +44,7 @@ import {
   subscriptionGone,
   systemSummary,
   toolChoice,
-  TOOL_CHOICES,
-  TRIGGER_TOOL_CHOICES,
+  toolChoices,
   withPayer,
   type WithoutPrice,
   withToolChoice,
@@ -58,6 +56,7 @@ import {
   SYSTEM_KIND_LABELS,
   TOOL_EFFECT_LABELS,
 } from './labels';
+import { Choice } from './place/choice';
 import { Segmented } from './segmented';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from './security-levels';
 import { capitalised } from './words';
@@ -91,12 +90,9 @@ interface Words {
   readonly ownServers: string;
   readonly fixed: string;
   readonly nextTurn: string;
-  readonly defaultsTitle: string;
   readonly payerHelp: string;
   readonly budgetNeedsModel: string;
   readonly systemOff: string;
-  readonly asks: string;
-  readonly askFirst: string;
   readonly openConversations: string;
   readonly budgetWas: string;
   readonly pending: (version: number | string) => string;
@@ -107,7 +103,6 @@ interface Words {
   readonly autoRetry: string;
   readonly autoRetryOn: string;
   readonly skillOff: string;
-  readonly skillOn: string;
 }
 
 const WORDS: Record<SettingsSubject, Words> = {
@@ -118,14 +113,11 @@ const WORDS: Record<SettingsSubject, Words> = {
     fixed:
       'Fixed when a conversation starts: your open conversations keep the ones they started with.',
     nextTurn: 'Saved changes reach your open conversations too, from their next turn.',
-    defaultsTitle: 'Model, instructions and defaults',
     payerHelp:
       'Your budget pays through the company’s model gateway. A subscription of yours pays only on its host.',
     budgetNeedsModel:
       'Your budget pays through the company’s model gateway, so a model is required.',
     systemOff: 'Off for your conversations',
-    asks: 'asks you',
-    askFirst: 'ask you first',
     openConversations: 'Open conversations',
     budgetWas: 'your budget',
     pending: (v) => `yours after you accept version ${v}`,
@@ -135,7 +127,6 @@ const WORDS: Record<SettingsSubject, Words> = {
     autoRetry: 'your conversations',
     autoRetryOn: 'Retry your failed turns by themselves',
     skillOff: 'Off for your conversations',
-    skillOn: 'Read when a task fits',
   },
   trigger: {
     you: 'the trigger',
@@ -144,13 +135,10 @@ const WORDS: Record<SettingsSubject, Words> = {
     fixed:
       'Fixed when a conversation starts: the trigger’s open conversations keep the ones they started with.',
     nextTurn: 'Saved changes reach the trigger’s open conversations too, from their next turn.',
-    defaultsTitle: 'Model and defaults',
     payerHelp:
       'A budget pays through the company’s model gateway. A subscription pays only on its host.',
     budgetNeedsModel: 'A budget pays through the company’s model gateway, so a model is required.',
     systemOff: 'Off for the trigger’s conversations',
-    asks: 'asks first',
-    askFirst: 'ask first',
     openConversations: 'The trigger’s open conversations',
     budgetWas: 'the payer’s budget',
     pending: (v) => `after you accept version ${v}`,
@@ -160,24 +148,34 @@ const WORDS: Record<SettingsSubject, Words> = {
     autoRetry: 'the trigger’s conversations',
     autoRetryOn: 'Retry the trigger’s failed turns by themselves',
     skillOff: 'Off for the trigger’s conversations',
-    skillOn: 'Read when a task fits',
   },
 };
 
 let nextId = 0;
 
+/** The parts of the settings, each of which a page may show alone. */
+export type SettingsPart =
+  | 'model'
+  | 'payer'
+  | 'instructions'
+  | 'systems'
+  | 'skills'
+  | 'start'
+  | 'servers'
+  | 'memory'
+  | 'retries';
+
 /**
- * The settings of one agent (plan §4.4), shared by the settings page and the trigger editor
- * (package 4, with `subject="trigger"`), as three sheets of setting rows, and a fourth for the
- * agent's skills when it has any. The runtime and who pays, which open conversations keep from
- * their start; the model, effort, added instructions (a
- * person's only: a trigger has its own instruction), default repositories and projects; and the
- * systems and tools, which apply from each conversation's next turn: each of the agent's systems
- * on or off, its tools behind a chevron, each "As the agent says", "Ask me" or "Off" (never
- * "Allowed": settings narrow, I4), and one's own MCP servers with each tool "Allowed" or "Needs
- * your approval"; and the agent's skills, each on or off (ADR-0064), which apply from each
- * conversation's next turn. What a version not accepted yet adds is shown, disabled. It edits
- * `draft` only; the page saves it and maps a failed save to `errors`.
+ * The settings of one agent (plan §4.4), shared by the agent's page and the trigger editor
+ * (`subject="trigger"`), which show one `part` of them at a time, or all as sheets. Who pays and
+ * the runtime, which open conversations keep from their start; the rest applies from each
+ * conversation's next turn: the model and effort; added instructions (a person's only: a trigger
+ * has its own instruction); each of the agent's systems on or off and its tools, each as the agent
+ * says, asking first, or off (never "Allowed" where the agent asks: settings narrow, I4); the
+ * agent's skills, each on or off (ADR-0064); the repositories and projects a conversation starts
+ * with; one's own MCP servers with each tool "Allowed" or "Asks first"; memory and retries. What a
+ * version not accepted yet adds is shown, disabled. It edits `draft` only; the page saves it and
+ * maps a failed save to `errors`.
  */
 @Component({
   selector: 'app-agent-settings-form',
@@ -190,7 +188,8 @@ let nextId = 0;
     HlmSwitch,
     HlmTextarea,
     Segmented,
-    SettingRow,
+    Choice,
+    NgTemplateOutlet,
   ],
   providers: [provideIcons({ lucideChevronDown, lucideClock, lucideInfo, lucideServer })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -201,132 +200,119 @@ let nextId = 0;
     @let a = agent();
     @let was = saved();
     <fieldset class="m-0 flex min-w-0 flex-col gap-5 border-0 p-0" [disabled]="disabled()">
-      <!-- Runtime and who pays: fixed when a conversation starts. -->
-      <section class="bg-card min-w-0 rounded-xl border" [attr.aria-labelledby]="id + '-start'">
-        <div class="px-4 pt-4 pb-3.5 sm:px-5">
-          <div
-            role="heading"
-            class="text-base font-bold"
-            [attr.aria-level]="headingLevel()"
-            [id]="id + '-start'"
-          >
-            Runtime and who pays
-          </div>
-          <p class="text-muted-foreground mt-0.5 text-sm text-pretty" data-testid="fixed-note">
-            {{ w.fixed }}
-          </p>
-        </div>
-
-        <app-setting-row [rowId]="id + '-runtime'" label="Runtime" data-field="runtime">
-          <span help>What runs {{ a.name }}’s turns.</span>
-          @if (a.runtimes.length > 1) {
-            <app-segmented
-              [inputId]="id + '-runtime-choice'"
-              [labelledBy]="id + '-runtime-label'"
-              [options]="runtimes()"
-              [value]="runtime()"
-              [disabled]="disabled()"
-              (valueChange)="setRuntime($event)"
-            />
-          } @else {
-            <p class="pt-px text-sm" data-testid="only-runtime">
-              {{ runtimeLabels[runtime()] }}
-              <span class="text-muted-foreground">· {{ a.name }}’s only runtime</span>
-            </p>
-          }
-          @if (errors().runtime; as message) {
-            <p class="text-destructive text-sm" role="alert" data-error="runtime">{{ message }}</p>
-          }
-        </app-setting-row>
-
-        <app-setting-row [rowId]="id + '-payer'" label="Who pays" data-field="payer">
-          <span help>{{ w.payerHelp }}</span>
-          <div
-            class="flex w-full min-w-0 flex-col gap-2"
-            role="radiogroup"
-            [attr.aria-labelledby]="id + '-payer-label'"
-          >
-            @for (option of payers(); track option.value) {
-              <label
-                class="has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-ring/50 flex min-h-11 cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-disabled:cursor-not-allowed has-disabled:opacity-70 has-focus-visible:ring-3 sm:min-h-0"
-                [attr.data-payer]="option.value"
-              >
-                <input
-                  type="radio"
-                  class="accent-primary mt-0.5 size-4 shrink-0"
-                  [name]="id + '-payer'"
-                  [value]="option.value"
-                  [checked]="payer() === option.value"
-                  [disabled]="disabled() || option.disabled"
-                  (change)="setPayer(option.value)"
-                />
-                <span class="flex min-w-0 flex-col">
-                  <span class="text-sm font-semibold">{{ option.label }}</span>
-                  @if (option.detail) {
-                    <span class="text-muted-foreground text-xs break-words">{{
-                      option.detail
-                    }}</span>
-                  }
-                </span>
-              </label>
-            }
-            @if (payerWas(); as text) {
-              <span class="text-muted-foreground text-xs" data-testid="payer-was"
-                >was {{ text }}</span
-              >
-            }
-          </div>
-          @if (gone()) {
-            <p
-              class="text-warning flex items-start gap-1.5 text-xs"
-              data-testid="subscription-gone"
+      @if (shows('payer')) {
+        <!-- Fixed when a conversation starts. -->
+        <section [class]="frame()" [attr.aria-labelledby]="part() ? null : id + '-start'">
+          @if (!part()) {
+            <div
+              role="heading"
+              [class]="title"
+              [attr.aria-level]="headingLevel()"
+              [id]="id + '-start'"
             >
-              <ng-icon name="lucideClock" size="14" class="mt-px shrink-0" aria-hidden="true" />
-              The subscription in these settings cannot pay now: new conversations are refused until
-              you pick another, or your budget.
-            </p>
+              Who pays and runtime
+            </div>
           }
-          @if (!allowSubscriptions()) {
-            <p class="text-muted-foreground text-xs" data-testid="subscriptions-note">
-              {{ subscriptionsNote() ?? 'A subscription can pay only when you are the payer.' }}
-            </p>
-          }
-          @if (errors().payer; as message) {
-            <p class="text-destructive text-sm" role="alert" data-error="payer">{{ message }}</p>
-          }
-        </app-setting-row>
-      </section>
-
-      <!-- Model, instructions and defaults: from each open conversation's next turn. -->
-      <section class="bg-card min-w-0 rounded-xl border" [attr.aria-labelledby]="id + '-turn'">
-        <div class="px-4 pt-4 pb-3.5 sm:px-5">
-          <div
-            role="heading"
-            class="text-base font-bold"
-            [attr.aria-level]="headingLevel()"
-            [id]="id + '-turn'"
-          >
-            {{ w.defaultsTitle }}
-          </div>
-          <p class="text-muted-foreground mt-0.5 text-sm text-pretty">{{ w.nextTurn }}</p>
-        </div>
-
-        <app-setting-row
-          [rowId]="id + '-model-row'"
-          label="Model"
-          [for]="id + '-model'"
-          data-field="model"
-        >
-          <span help>
-            Among the models your model access allows.
-            @if (d.modelAccess !== 'SUBSCRIPTION') {
-              {{ w.budgetNeedsModel }}
+          <div class="flex min-w-0 flex-col gap-2" data-field="payer">
+            <div class="text-sm font-semibold" [id]="id + '-payer-label'">Who pays</div>
+            <div
+              class="flex w-full min-w-0 flex-col gap-2"
+              role="radiogroup"
+              [attr.aria-labelledby]="id + '-payer-label'"
+            >
+              @for (option of payers(); track option.value) {
+                <label
+                  class="has-checked:border-primary has-focus-visible:ring-ring/50 flex min-h-13 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-2.5 has-disabled:cursor-not-allowed has-disabled:opacity-70 has-focus-visible:ring-3"
+                  [attr.data-payer]="option.value"
+                >
+                  <input
+                    type="radio"
+                    class="accent-primary mt-0.5 size-4.5 shrink-0"
+                    [name]="id + '-payer'"
+                    [value]="option.value"
+                    [checked]="payer() === option.value"
+                    [disabled]="disabled() || option.disabled"
+                    (change)="setPayer(option.value)"
+                  />
+                  <span class="flex min-w-0 flex-col">
+                    <span class="text-sm font-semibold">{{ option.label }}</span>
+                    @if (option.detail) {
+                      <span class="text-muted-foreground text-[0.8125rem] wrap-anywhere">{{
+                        option.detail
+                      }}</span>
+                    }
+                  </span>
+                </label>
+              }
+              @if (payerWas(); as text) {
+                <span [class]="hint" data-testid="payer-was">was {{ text }}</span>
+              }
+            </div>
+            <p [class]="hint">{{ w.payerHelp }}</p>
+            @if (gone()) {
+              <p
+                class="text-warning flex items-start gap-1.5 text-xs"
+                data-testid="subscription-gone"
+              >
+                <ng-icon name="lucideClock" size="14" class="mt-px shrink-0" aria-hidden="true" />
+                The subscription in these settings cannot pay now: new conversations are refused
+                until you pick another, or your budget.
+              </p>
             }
-          </span>
-          <div class="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+            @if (!allowSubscriptions()) {
+              <p [class]="hint" data-testid="subscriptions-note">
+                {{ subscriptionsNote() ?? 'A subscription can pay only when you are the payer.' }}
+              </p>
+            }
+            @if (errors().payer; as message) {
+              <p class="text-destructive text-sm" role="alert" data-error="payer">{{ message }}</p>
+            }
+          </div>
+          <div class="flex min-w-0 flex-col gap-2" data-field="runtime">
+            <div class="text-sm font-semibold" [id]="id + '-runtime-label'">Runtime</div>
+            @if (a.runtimes.length > 1) {
+              <app-segmented
+                class="self-start"
+                [inputId]="id + '-runtime-choice'"
+                [labelledBy]="id + '-runtime-label'"
+                [options]="runtimes()"
+                [value]="runtime()"
+                [disabled]="disabled()"
+                (valueChange)="setRuntime($event)"
+              />
+            } @else {
+              <p class="text-sm" data-testid="only-runtime">
+                {{ runtimeLabels[runtime()] }}
+                <span class="text-muted-foreground">· {{ a.name }}’s only runtime</span>
+              </p>
+            }
+            @if (errors().runtime; as message) {
+              <p class="text-destructive text-sm" role="alert" data-error="runtime">
+                {{ message }}
+              </p>
+            }
+          </div>
+          <p [class]="hint" data-testid="fixed-note">{{ w.fixed }}</p>
+        </section>
+      }
+
+      @if (shows('model')) {
+        <!-- From each open conversation's next turn, like all that follows. -->
+        <section [class]="frame()" [attr.aria-labelledby]="part() ? null : id + '-turn'">
+          @if (!part()) {
+            <div
+              role="heading"
+              [class]="title"
+              [attr.aria-level]="headingLevel()"
+              [id]="id + '-turn'"
+            >
+              Model
+            </div>
+          }
+          <div class="flex min-w-0 flex-col gap-1.5" data-field="model">
+            <label class="text-sm font-semibold" [for]="id + '-model'">Model</label>
             <hlm-native-select
-              class="w-full sm:max-w-sm"
-              selectClass="max-sm:h-11"
+              class="w-full"
               [selectId]="id + '-model'"
               [value]="d.model"
               [disabled]="disabled() || modelsUnavailable() !== null"
@@ -342,7 +328,7 @@ let nextId = 0;
               }
             </hlm-native-select>
             @if (was && was.model !== d.model) {
-              <span class="text-muted-foreground text-xs" data-testid="model-was"
+              <span [class]="hint" data-testid="model-was"
                 >was
                 @if (was.model) {
                   <span class="font-mono">{{ was.model }}</span>
@@ -351,41 +337,32 @@ let nextId = 0;
                 }
               </span>
             }
+            <p [class]="hint">
+              Among the models your model access allows.
+              @if (d.modelAccess !== 'SUBSCRIPTION') {
+                {{ w.budgetNeedsModel }}
+              }
+            </p>
+            @if (levelNote(); as note) {
+              <p class="flex items-start gap-1.5" [class]="hint" data-testid="model-level-note">
+                <ng-icon name="lucideInfo" size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                {{ note }}
+              </p>
+            }
+            @if (modelsUnavailable(); as reason) {
+              <p class="flex items-start gap-1.5" [class]="hint" data-testid="models-unavailable">
+                <ng-icon name="lucideInfo" size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
+                {{ reason }}
+              </p>
+            }
+            @if (errors().model; as message) {
+              <p class="text-destructive text-sm" role="alert" data-error="model">{{ message }}</p>
+            }
           </div>
-          @if (levelNote(); as note) {
-            <p
-              class="text-muted-foreground flex items-start gap-1.5 text-[0.8125rem] leading-normal"
-              data-testid="model-level-note"
-            >
-              <ng-icon name="lucideInfo" size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-              {{ note }}
-            </p>
-          }
-          @if (modelsUnavailable(); as reason) {
-            <p
-              class="text-muted-foreground flex items-start gap-1.5 text-[0.8125rem] leading-normal"
-              data-testid="models-unavailable"
-            >
-              <ng-icon name="lucideInfo" size="14" class="mt-0.5 shrink-0" aria-hidden="true" />
-              {{ reason }}
-            </p>
-          }
-          @if (errors().model; as message) {
-            <p class="text-destructive text-sm" role="alert" data-error="model">{{ message }}</p>
-          }
-        </app-setting-row>
-
-        <app-setting-row
-          [rowId]="id + '-effort-row'"
-          label="Effort"
-          [for]="id + '-effort'"
-          data-field="effort"
-        >
-          <span help>How much the runtime thinks before it acts.</span>
-          <div class="flex w-full min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+          <div class="flex min-w-0 flex-col gap-1.5" data-field="effort">
+            <label class="text-sm font-semibold" [for]="id + '-effort'">Effort</label>
             <hlm-native-select
-              class="w-full sm:max-w-sm"
-              selectClass="max-sm:h-11"
+              class="w-full"
               [selectId]="id + '-effort'"
               [value]="d.effort"
               [disabled]="disabled()"
@@ -396,146 +373,310 @@ let nextId = 0;
               }
             </hlm-native-select>
             @if (was && was.effort !== d.effort) {
-              <span class="text-muted-foreground text-xs" data-testid="effort-was"
+              <span [class]="hint" data-testid="effort-was"
                 >was
                 {{
                   was.effort === 'DEFAULT' ? 'the runtime’s default' : effortLabels[was.effort]
                 }}</span
               >
             }
+            <p [class]="hint">How much the runtime thinks before it acts.</p>
           </div>
-        </app-setting-row>
+          <p [class]="hint" data-testid="next-turn">{{ w.nextTurn }}</p>
+        </section>
+      }
 
-        @if (subject() === 'person') {
-          <app-setting-row
-            [rowId]="id + '-instructions-row'"
-            label="Added instructions"
-            [for]="id + '-instructions'"
-            data-field="instructions"
-          >
-            <span help>Added after {{ a.name }}’s own instructions.</span>
+      @if (subject() === 'person' && shows('instructions')) {
+        <section [class]="frame()" data-field="instructions">
+          <div class="flex min-w-0 flex-col gap-1.5">
+            <label class="text-sm font-semibold" [for]="id + '-instructions'">{{
+              part() ? 'Added after its own instructions' : 'Added instructions'
+            }}</label>
             <textarea
               hlmTextarea
-              rows="3"
-              class="min-h-21 w-full [field-sizing:content]"
+              rows="5"
+              class="min-h-32 w-full [field-sizing:content]"
               [id]="id + '-instructions'"
               [value]="d.instructions"
-              [attr.aria-describedby]="id + '-instructions-row-help'"
+              [attr.aria-describedby]="id + '-instructions-help'"
               placeholder="Answer in German. Keep briefs under a page."
               (input)="patch({ instructions: $any($event.target).value })"
             ></textarea>
-          </app-setting-row>
-        }
+            <p [class]="hint" [id]="id + '-instructions-help'">{{ w.nextTurn }}</p>
+          </div>
+        </section>
+      }
 
-        <app-setting-row
-          [rowId]="id + '-memory-row'"
-          label="Memory"
-          kind="switch"
-          data-field="memory"
+      @if (shows('systems')) {
+        <!-- What the agent may do, narrowed. -->
+        <section
+          data-field="systems"
+          [class]="frame()"
+          [attr.aria-labelledby]="part() ? null : id + '-tools'"
         >
-          <span help data-testid="memory-hint">
-            @if (!memoryAllowed()) {
-              {{ a.name }}’s editor does not allow memory, so none is read or written.
-              @if (d.memory) {
-                The notes it kept stay until they are deleted.
-              }
-            } @else {
-              {{ a.name }} {{ w.memory }} Off keeps the notes, unread and unwritten.
-            }
-          </span>
-          <hlm-switch
-            data-testid="memory-switch"
-            [inputId]="id + '-memory'"
-            [checked]="d.memory"
-            [disabled]="disabled() || !memoryAllowed()"
-            [aria-label]="w.memoryOn"
-            [aria-describedby]="id + '-memory-row-help'"
-            (checkedChange)="patch({ memory: $event })"
-          />
-        </app-setting-row>
-
-        <app-setting-row
-          [rowId]="id + '-auto-retry-row'"
-          label="Automatic retries"
-          kind="switch"
-          data-field="autoRetry"
-        >
-          <span help data-testid="auto-retry-hint">
-            A turn of {{ w.autoRetry }} that fails because the model’s provider is overloaded or
-            unavailable, or its runner host was lost, is retried by itself up to three times, after
-            1, 2 and 4 minutes. Each retry is paid as the turn was.
-          </span>
-          <hlm-switch
-            data-testid="auto-retry-switch"
-            [inputId]="id + '-auto-retry'"
-            [checked]="d.autoRetry"
-            [disabled]="disabled()"
-            [aria-label]="w.autoRetryOn"
-            [aria-describedby]="id + '-auto-retry-row-help'"
-            (checkedChange)="patch({ autoRetry: $event })"
-          />
-        </app-setting-row>
-
-        @if (a.repositories.length > 0) {
-          <app-setting-row
-            [rowId]="id + '-repositories'"
-            label="Default repositories"
-            data-field="repositories"
-          >
-            <span help
-              >A new conversation’s workspace. None picked: every repository of {{ a.name }}.</span
-            >
+          @if (!part()) {
             <div
-              class="flex w-full min-w-0 flex-col gap-0.5"
-              role="group"
-              [attr.aria-labelledby]="id + '-repositories-label'"
+              role="heading"
+              [class]="title"
+              [attr.aria-level]="headingLevel()"
+              [id]="id + '-tools'"
             >
-              @for (r of a.repositories; track r.repositoryId) {
-                @let pending = repositoryPending(r);
-                <label
-                  class="flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 text-sm has-disabled:cursor-not-allowed sm:min-h-8"
-                  [attr.data-repository]="r.repositoryId"
-                >
-                  <input
-                    type="checkbox"
-                    class="accent-primary size-4 shrink-0"
-                    [checked]="d.defaultRepositoryIds.includes(r.repositoryId)"
-                    [disabled]="disabled() || pending === 'new'"
-                    (change)="toggleRepository(r.repositoryId, $any($event.target).checked)"
+              Systems and tools
+            </div>
+          }
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p class="min-w-0 flex-[1_1_12rem]" [class]="hint">
+              You can only make it stricter. {{ w.openConversations }} take this at their next turn.
+            </p>
+            @if (askEveryWriteShown() && systemRows().length > 0) {
+              <button
+                hlmBtn
+                variant="outline"
+                size="sm"
+                type="button"
+                class="shrink-0"
+                data-testid="settings-ask-every-write"
+                [disabled]="disabled() || !askEveryWriteChanges()"
+                (click)="askEveryWrite()"
+              >
+                Ask before every write
+              </button>
+            }
+          </div>
+          <div class="divide-y border-y">
+            @for (s of systemRows(); track s.systemId) {
+              @let off = d.systemsOff.includes(s.systemId);
+              @let open = isOpen(s.systemId, $first) && !off && s.tools.length > 0;
+              <div
+                class="min-w-0"
+                role="group"
+                [attr.aria-labelledby]="id + '-sys-' + s.systemId"
+                [attr.data-system]="s.systemId"
+              >
+                <div class="flex min-h-14 items-center gap-3 py-2">
+                  <ng-template #named>
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span class="text-[0.9375rem] leading-5">
+                        <span class="font-semibold" [id]="id + '-sys-' + s.systemId">{{
+                          s.name
+                        }}</span>
+                        @if (kindLabel(s); as kind) {
+                          <span class="text-muted-foreground ms-1.5 text-[0.8125rem]">{{
+                            kind
+                          }}</span>
+                        }
+                      </span>
+                      <span [class]="hint" data-summary>{{ summaryOf(s, off) }}</span>
+                    </span>
+                  </ng-template>
+                  @if (s.tools.length > 0) {
+                    <button
+                      type="button"
+                      class="focus-visible:ring-ring/50 flex min-h-10 min-w-0 flex-1 items-center gap-2 rounded-lg text-start outline-none focus-visible:ring-3 disabled:cursor-default"
+                      [attr.aria-expanded]="open"
+                      [attr.aria-controls]="open ? id + '-tools-' + s.systemId : null"
+                      [attr.data-testid]="'system-expand-' + s.systemId"
+                      [disabled]="off"
+                      (click)="toggleOpen(s.systemId, $first)"
+                    >
+                      <ng-container [ngTemplateOutlet]="named" />
+                      @if (!off) {
+                        <ng-icon
+                          name="lucideChevronDown"
+                          class="text-muted-foreground shrink-0 transition-transform motion-reduce:transition-none"
+                          [class.rotate-180]="open"
+                          aria-hidden="true"
+                        />
+                      }
+                    </button>
+                  } @else {
+                    <ng-container [ngTemplateOutlet]="named" />
+                  }
+                  <hlm-switch
+                    [checked]="!off"
+                    [disabled]="disabled() || s.pending"
+                    [attr.data-testid]="'system-switch-' + s.systemId"
+                    [aria-label]="(off ? 'Switch on ' : 'Switch off ') + s.name"
+                    (checkedChange)="toggleSystem(s.systemId, $event)"
                   />
-                  <span class="truncate font-mono text-[0.8125rem]">{{ r.name }}</span>
-                  <span class="text-muted-foreground min-w-0 text-[0.8125rem]">{{
-                    repositoryAccess(r, pending)
-                  }}</span>
-                </label>
+                </div>
+                @if (open) {
+                  <ul
+                    class="m-0 list-none divide-y border-t p-0 ps-4"
+                    [id]="id + '-tools-' + s.systemId"
+                  >
+                    @for (t of s.tools; track t.name) {
+                      @let choice = choiceOf(t);
+                      <li
+                        class="flex min-h-14 min-w-0 items-center gap-3 py-2"
+                        [attr.data-tool]="t.name"
+                        [attr.data-agent-mode]="t.agentMode"
+                        [attr.data-choice]="choice"
+                      >
+                        <span class="flex min-w-0 flex-1 flex-col">
+                          <span class="text-sm leading-5 font-medium wrap-anywhere">{{
+                            t.title
+                          }}</span>
+                          <span [class]="hint"
+                            >{{ toolLine(t) }}
+                            @if (choice !== '' && !t.pending) {
+                              <span data-testid="narrowed">· {{ narrowedText(choice) }}</span>
+                            }
+                          </span>
+                        </span>
+                        <app-choice
+                          [inputId]="id + '-tool-' + s.systemId + '-' + t.name"
+                          [label]="t.title + ' on ' + s.name"
+                          [options]="choicesOf(t, choice)"
+                          [value]="choice"
+                          [disabled]="disabled() || t.pending"
+                          (valueChange)="setTool(s.systemId, t.name, $any($event))"
+                        />
+                      </li>
+                    }
+                  </ul>
+                }
+                @if (pointedAt('system', s.systemId); as message) {
+                  <p
+                    class="text-destructive border-t py-2 text-sm"
+                    role="alert"
+                    data-error-at
+                    data-error="systems"
+                  >
+                    {{ message }}
+                  </p>
+                }
+              </div>
+            } @empty {
+              <p class="text-muted-foreground py-3 text-sm">{{ a.name }} uses no system.</p>
+            }
+          </div>
+          @if (errors().systems ?? pointedAt('section'); as message) {
+            <p class="text-destructive text-sm" role="alert" data-error="systems">{{ message }}</p>
+          }
+        </section>
+      }
+
+      @if (skills().length > 0 && shows('skills')) {
+        <!-- The agent's know-how, each switched on or off (ADR-0064). -->
+        <section
+          data-testid="settings-skills"
+          [class]="frame()"
+          [attr.aria-labelledby]="part() ? null : id + '-skills'"
+        >
+          @if (!part()) {
+            <div
+              role="heading"
+              [class]="title"
+              [attr.aria-level]="headingLevel()"
+              [id]="id + '-skills'"
+            >
+              Skills
+            </div>
+          }
+          <ul class="m-0 flex list-none flex-col divide-y p-0" data-field="skills">
+            @for (k of skills(); track k.skillId) {
+              @let off = d.skillsOff.includes(k.skillId);
+              <li
+                class="flex min-h-14 min-w-0 items-center gap-3 py-2"
+                [attr.data-skill]="k.skillId"
+              >
+                <div class="flex min-w-0 flex-1 flex-col">
+                  <span class="min-w-0 text-[0.9375rem] leading-5">
+                    <span class="font-semibold" [id]="id + '-skill-' + k.skillId">{{
+                      k.name
+                    }}</span>
+                    <span class="text-muted-foreground ms-1.5 font-mono text-xs"
+                      >v{{ k.version }}</span
+                    >
+                  </span>
+                  <span [class]="hint">{{ k.description }}</span>
+                  @if (off) {
+                    <span [class]="hint" data-summary>{{ w.skillOff }}</span>
+                  }
+                </div>
+                <hlm-switch
+                  [checked]="!off"
+                  [disabled]="disabled()"
+                  [attr.data-testid]="'skill-switch-' + k.skillId"
+                  [aria-label]="(off ? 'Switch on ' : 'Switch off ') + k.name"
+                  (checkedChange)="toggleSkill(k.skillId, $event)"
+                />
+              </li>
+            }
+          </ul>
+          <p [class]="hint">
+            It reads a skill when a task fits. {{ w.openConversations }} take this at their next
+            turn.
+          </p>
+          @if (errors().skills; as message) {
+            <p class="text-destructive text-sm" role="alert" data-error="skills">{{ message }}</p>
+          }
+        </section>
+      }
+
+      @if (startsSomewhere() && shows('start')) {
+        <section [class]="frame()" [attr.aria-labelledby]="part() ? null : id + '-where'">
+          @if (!part()) {
+            <div
+              role="heading"
+              [class]="title"
+              [attr.aria-level]="headingLevel()"
+              [id]="id + '-where'"
+            >
+              Repositories and projects
+            </div>
+          }
+          @if (a.repositories.length > 0) {
+            <div class="flex min-w-0 flex-col gap-1.5" data-field="repositories">
+              <div class="text-sm font-semibold" [id]="id + '-repositories-label'">
+                Repositories
+              </div>
+              <div
+                class="flex w-full min-w-0 flex-col divide-y"
+                role="group"
+                [attr.aria-labelledby]="id + '-repositories-label'"
+              >
+                @for (r of a.repositories; track r.repositoryId) {
+                  @let pending = repositoryPending(r);
+                  <label
+                    class="flex min-h-12 min-w-0 cursor-pointer items-center gap-3 py-1.5 has-disabled:cursor-not-allowed"
+                    [attr.data-repository]="r.repositoryId"
+                  >
+                    <input
+                      type="checkbox"
+                      class="accent-primary size-4.5 shrink-0"
+                      [checked]="d.defaultRepositoryIds.includes(r.repositoryId)"
+                      [disabled]="disabled() || pending === 'new'"
+                      (change)="toggleRepository(r.repositoryId, $any($event.target).checked)"
+                    />
+                    <span class="flex min-w-0 flex-col">
+                      <span class="truncate font-mono text-[0.8125rem]">{{ r.name }}</span>
+                      <span [class]="hint">{{ repositoryAccess(r, pending) }}</span>
+                    </span>
+                  </label>
+                }
+              </div>
+              <p [class]="hint">
+                A new conversation’s workspace. None picked: every repository of {{ a.name }}.
+              </p>
+              @if (errors().repositories; as message) {
+                <p class="text-destructive text-sm" role="alert" data-error="repositories">
+                  {{ message }}
+                </p>
               }
             </div>
-            @if (errors().repositories; as message) {
-              <p class="text-destructive text-sm" role="alert" data-error="repositories">
-                {{ message }}
-              </p>
-            }
-          </app-setting-row>
-        }
-
-        @if (projectSystems().length > 0) {
-          <app-setting-row
-            [rowId]="id + '-projects'"
-            label="Default projects"
-            data-field="projects"
-          >
-            <span help>Where a new conversation looks first. Separate them with commas.</span>
-            <div class="flex w-full min-w-0 flex-col gap-3">
+          }
+          @if (projectSystems().length > 0) {
+            <div class="flex min-w-0 flex-col gap-3" data-field="projects">
               @for (s of projectSystems(); track s.systemId) {
-                <div class="flex min-w-0 flex-col gap-1">
-                  <label
-                    class="text-muted-foreground text-xs font-semibold"
-                    [for]="id + '-projects-' + s.systemId"
-                    >{{ s.name }}</label
+                <div class="flex min-w-0 flex-col gap-1.5">
+                  <label class="text-sm font-semibold" [for]="id + '-projects-' + s.systemId"
+                    >Projects in {{ s.name }}</label
                   >
                   <input
                     hlmInput
-                    class="font-mono max-sm:h-11 sm:max-w-sm"
+                    class="w-full font-mono"
                     autocomplete="off"
                     [id]="id + '-projects-' + s.systemId"
                     [value]="projectsText(s.systemId)"
@@ -544,257 +685,102 @@ let nextId = 0;
                   />
                 </div>
               }
+              <p [class]="hint">Where a new conversation looks first. Separate them with commas.</p>
             </div>
-          </app-setting-row>
-        }
-      </section>
+          }
+        </section>
+      }
 
-      <!-- Systems and tools: what the agent may do, narrowed. -->
-      <section class="bg-card min-w-0 rounded-xl border" [attr.aria-labelledby]="id + '-tools'">
-        <div class="px-4 pt-4 pb-3.5 sm:px-5">
-          <div
-            role="heading"
-            class="text-base font-bold"
-            [attr.aria-level]="headingLevel()"
-            [id]="id + '-tools'"
-          >
-            Systems and tools
-          </div>
-          <p class="text-muted-foreground mt-0.5 text-sm text-pretty">
-            Narrow what {{ a.name }} may do for {{ w.you }}: switch a system off, or make a tool
-            {{ w.askFirst }}. {{ w.openConversations }} take this at their next turn.
+      @if (shows('servers')) {
+        <section [class]="frame()" data-field="own-servers">
+          @if (!part()) {
+            <div role="heading" [class]="title" [attr.aria-level]="headingLevel()">
+              {{ w.ownServers }}
+            </div>
+          }
+          <p [class]="hint">
+            Add an MCP server of your own: only you see it, and its tools act with your account.
           </p>
-        </div>
-
-        <div class="flex flex-col gap-3 border-t px-4 pt-4 pb-5 sm:px-5" data-field="systems">
-          @if (askEveryWriteShown() && systemRows().length > 0) {
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button
-                hlmBtn
-                variant="outline"
-                size="sm"
-                type="button"
-                class="max-sm:h-11"
-                data-testid="settings-ask-every-write"
-                [disabled]="disabled() || !askEveryWriteChanges()"
-                (click)="askEveryWrite()"
-              >
-                Ask before every write
-              </button>
-              <span class="text-muted-foreground text-xs">
-                Settings never let a tool run that the agent asks for.
-              </span>
-            </div>
-          }
-
-          @for (s of systemRows(); track s.systemId) {
-            @let off = d.systemsOff.includes(s.systemId);
-            @let open = isOpen(s.systemId) && !off && s.tools.length > 0;
-            <div
-              class="flex min-w-0 flex-col rounded-lg border"
-              role="group"
-              [attr.aria-labelledby]="id + '-sys-' + s.systemId"
-              [attr.data-system]="s.systemId"
-            >
-              <div class="flex min-h-13 items-center gap-1 py-1 ps-3.5 pe-1 sm:gap-2.5 sm:pe-2">
-                <div
-                  class="flex min-w-0 flex-1 flex-col sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2.5"
-                >
-                  <span class="min-w-0 text-sm leading-snug">
-                    <span class="font-semibold" [id]="id + '-sys-' + s.systemId">{{ s.name }}</span>
-                    @if (kindLabel(s); as kind) {
-                      <span class="text-muted-foreground ms-1.5 text-[0.8125rem]">{{ kind }}</span>
-                    }
-                  </span>
-                  <span
-                    class="text-muted-foreground text-[0.8125rem] leading-snug sm:ms-auto"
-                    data-summary
-                    >{{ summaryOf(s, off) }}</span
-                  >
-                </div>
-                <span
-                  class="flex h-11 w-13 shrink-0 items-center justify-center sm:h-auto sm:w-auto [&_button]:relative [&_button]:after:absolute [&_button]:after:-inset-x-2.5 [&_button]:after:-inset-y-3.5 sm:[&_button]:after:-inset-2"
-                >
-                  <hlm-switch
-                    [checked]="!off"
-                    [disabled]="disabled() || s.pending"
-                    [attr.data-testid]="'system-switch-' + s.systemId"
-                    [aria-label]="(off ? 'Switch on ' : 'Switch off ') + s.name"
-                    (checkedChange)="toggleSystem(s.systemId, $event)"
-                  />
-                </span>
-                @if (s.tools.length > 0) {
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="icon-sm"
-                    type="button"
-                    class="text-muted-foreground max-sm:size-11"
-                    [attr.aria-expanded]="open"
-                    [attr.aria-controls]="open ? id + '-tools-' + s.systemId : null"
-                    [attr.aria-label]="(open ? 'Hide ' : 'Show ') + s.name + ' tools'"
-                    [attr.data-testid]="'system-expand-' + s.systemId"
-                    [disabled]="off"
-                    (click)="toggleOpen(s.systemId)"
-                  >
-                    <ng-icon
-                      name="lucideChevronDown"
-                      class="transition-transform motion-reduce:transition-none"
-                      [class.rotate-180]="open"
-                      aria-hidden="true"
-                    />
-                  </button>
-                }
-              </div>
-              @if (open) {
-                <ul
-                  class="m-0 flex list-none flex-col divide-y border-t p-0"
-                  [id]="id + '-tools-' + s.systemId"
-                >
-                  @for (t of s.tools; track t.name) {
-                    @let choice = choiceOf(t);
-                    <li
-                      class="flex min-w-0 flex-col gap-2 py-2.5 ps-3.5 pe-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4"
-                      [attr.data-tool]="t.name"
-                      [attr.data-agent-mode]="t.agentMode"
-                      [attr.data-choice]="choice"
-                    >
-                      <div class="flex min-w-0 flex-col">
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span class="text-sm">{{ t.title }}</span>
-                          @if (choice !== '' && !t.pending) {
-                            <span
-                              class="bg-secondary text-muted-foreground inline-flex h-5 items-center rounded-full px-2 text-xs leading-none font-semibold"
-                              data-testid="narrowed"
-                              >Narrowed</span
-                            >
-                          }
-                        </div>
-                        <span class="text-muted-foreground text-xs">{{ toolLine(t) }}</span>
-                      </div>
-                      <app-segmented
-                        class="max-sm:[&_label]:h-10"
-                        [inputId]="id + '-tool-' + s.systemId + '-' + t.name + '-choice'"
-                        [label]="t.title + ': how it goes for ' + w.you"
-                        [options]="
-                          t.name === oneApproverTool ? oneApproverChoices() : toolChoices()
-                        "
-                        [value]="choice"
-                        [disabled]="disabled() || t.pending"
-                        (valueChange)="setTool(s.systemId, t.name, $any($event))"
-                      />
-                    </li>
-                  }
-                </ul>
-              }
-              @if (pointedAt('system', s.systemId); as message) {
-                <p
-                  class="text-destructive border-t px-3.5 py-2 text-sm"
-                  role="alert"
-                  data-error-at
-                  data-error="systems"
-                >
-                  {{ message }}
-                </p>
-              }
-            </div>
-          } @empty {
-            <p class="text-muted-foreground text-sm">{{ a.name }} uses no system.</p>
-          }
-          @if (errors().systems ?? pointedAt('section'); as message) {
-            <p class="text-destructive text-sm" role="alert" data-error="systems">{{ message }}</p>
-          }
-        </div>
-
-        <div class="flex flex-col gap-2.5 border-t px-4 pt-4 pb-5 sm:px-5" data-field="own-servers">
-          <div>
-            <div class="text-sm font-semibold">{{ w.ownServers }}</div>
-            <p class="text-muted-foreground mt-0.5 text-[0.8125rem] leading-normal text-pretty">
-              Add an MCP server of your own: only you see it, and its tools act with your account.
-            </p>
-          </div>
           @if (!ownServersAllowed()) {
-            <p class="text-muted-foreground text-[0.8125rem]" data-testid="own-servers-not-allowed">
+            <p [class]="hint" data-testid="own-servers-not-allowed">
               {{ ownServersNote() ?? 'Your own MCP servers cannot be added here.' }}
             </p>
           } @else {
-            @for (o of ownServers(); track o.system.id) {
-              @let added = ownServerOf(o.system.id);
-              <div
-                class="flex min-w-0 flex-col rounded-lg border"
-                role="group"
-                [attr.aria-labelledby]="id + '-own-' + o.system.id"
-                [attr.data-own-server]="o.system.id"
-              >
+            <div class="divide-y border-y empty:hidden">
+              @for (o of ownServers(); track o.system.id) {
+                @let added = ownServerOf(o.system.id);
                 <div
-                  class="flex min-h-13 items-center justify-between gap-3 py-1 ps-3.5 pe-1 sm:pe-3"
+                  class="min-w-0"
+                  role="group"
+                  [attr.aria-labelledby]="id + '-own-' + o.system.id"
+                  [attr.data-own-server]="o.system.id"
                 >
-                  <span
-                    class="min-w-0 truncate text-sm font-semibold"
-                    [id]="id + '-own-' + o.system.id"
-                    >{{ o.system.name }}</span
-                  >
-                  <span
-                    class="flex h-11 w-13 shrink-0 items-center justify-center sm:h-auto sm:w-auto [&_button]:relative [&_button]:after:absolute [&_button]:after:-inset-x-2.5 [&_button]:after:-inset-y-3.5 sm:[&_button]:after:-inset-2"
-                  >
+                  <div class="flex min-h-14 items-center justify-between gap-3 py-2">
+                    <span
+                      class="min-w-0 truncate text-[0.9375rem] font-semibold"
+                      [id]="id + '-own-' + o.system.id"
+                      >{{ o.system.name }}</span
+                    >
                     <hlm-switch
                       [checked]="!!added"
                       [disabled]="disabled()"
                       [aria-label]="(added ? 'Remove ' : 'Add ') + o.system.name"
                       (checkedChange)="toggleOwnServer(o, $event)"
                     />
-                  </span>
-                </div>
-                @if (added?.tools; as tools) {
-                  <ul class="m-0 flex list-none flex-col divide-y border-t p-0">
-                    @for (t of tools; track t.name) {
-                      <li
-                        class="flex min-w-0 flex-col gap-2 py-2.5 ps-3.5 pe-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-4"
-                        [attr.data-tool]="t.name"
-                      >
-                        <div class="flex min-w-0 flex-col">
-                          <span class="text-sm">{{ ownToolTitle(o, t.name) }}</span>
-                          <span class="text-muted-foreground text-xs"
-                            >{{ ownToolEffect(o, t.name) }}
-                            @if (ownAsksSinceItWrites(o, t)) {
-                              <span data-testid="own-asks-since-it-writes"
-                                >· needs approval: it was allowed while it read, and now writes.
-                                Pick “Allowed” to allow it for writes too; one save does it.</span
-                              >
-                            }
+                  </div>
+                  @if (added?.tools; as tools) {
+                    <ul class="m-0 list-none divide-y border-t p-0 ps-4">
+                      @for (t of tools; track t.name) {
+                        <li
+                          class="flex min-h-14 min-w-0 items-center gap-3 py-2"
+                          [attr.data-tool]="t.name"
+                        >
+                          <span class="flex min-w-0 flex-1 flex-col">
+                            <span class="text-sm leading-5 font-medium wrap-anywhere">{{
+                              ownToolTitle(o, t.name)
+                            }}</span>
+                            <span [class]="hint"
+                              >{{ ownToolEffect(o, t.name) }}
+                              @if (ownAsksSinceItWrites(o, t)) {
+                                <span data-testid="own-asks-since-it-writes"
+                                  >· asks first: it was allowed while it read, and now writes. Pick
+                                  “Allowed” to allow it for writes too.</span
+                                >
+                              }
+                            </span>
                           </span>
-                        </div>
-                        <app-segmented
-                          class="max-sm:[&_label]:h-10"
-                          [inputId]="id + '-own-' + o.system.id + '-' + t.name"
-                          [label]="ownToolTitle(o, t.name) + ': allowed or needs your approval'"
-                          [options]="ownChoices"
-                          [value]="ownModeOf(o, t)"
-                          [disabled]="disabled()"
-                          (valueChange)="setOwnTool(o, t.name, $any($event))"
-                        />
-                      </li>
-                    }
-                  </ul>
-                } @else if (added) {
-                  <p class="text-muted-foreground border-t px-3.5 py-2 text-xs">
-                    Its reads are allowed and its writes need your approval, as it serves them.
-                  </p>
-                }
-                @if (pointedAt('own', o.system.id); as message) {
-                  <p
-                    class="text-destructive border-t px-3.5 py-2 text-sm"
-                    role="alert"
-                    data-error-at
-                    data-error="ownServers"
-                  >
-                    {{ message }}
-                  </p>
-                }
-              </div>
-            } @empty {
+                          <app-choice
+                            [inputId]="id + '-own-' + o.system.id + '-' + t.name"
+                            [label]="ownToolTitle(o, t.name) + ' on ' + o.system.name"
+                            [options]="ownChoices"
+                            [value]="ownModeOf(o, t)"
+                            [disabled]="disabled()"
+                            (valueChange)="setOwnTool(o, t.name, $any($event))"
+                          />
+                        </li>
+                      }
+                    </ul>
+                  } @else if (added) {
+                    <p class="border-t py-2" [class]="hint">
+                      Its reads are allowed and its writes ask first, as it serves them.
+                    </p>
+                  }
+                  @if (pointedAt('own', o.system.id); as message) {
+                    <p
+                      class="text-destructive border-t py-2 text-sm"
+                      role="alert"
+                      data-error-at
+                      data-error="ownServers"
+                    >
+                      {{ message }}
+                    </p>
+                  }
+                </div>
+              }
+            </div>
+            @if (ownServers().length === 0) {
               <p
-                class="border-input text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-dashed px-3.5 py-3 text-[0.8125rem]"
+                class="border-input text-muted-foreground flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl border border-dashed px-3.5 py-3 text-[0.8125rem]"
                 data-testid="no-own-servers"
               >
                 <ng-icon name="lucideServer" class="shrink-0" aria-hidden="true" />
@@ -816,80 +802,62 @@ let nextId = 0;
               {{ message }}
             </p>
           }
-        </div>
-      </section>
+        </section>
+      }
 
-      <!-- Skills: the agent's know-how, each switched on or off (ADR-0064). -->
-      @if (skills().length > 0) {
+      @if (shows('memory') || shows('retries')) {
         <section
-          class="bg-card min-w-0 rounded-xl border"
-          data-testid="settings-skills"
-          [attr.aria-labelledby]="id + '-skills'"
+          class="flex flex-col divide-y"
+          [class]="part() ? '' : 'bg-card rounded-xl border px-4 sm:px-5'"
         >
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <div
-              role="heading"
-              class="text-base font-bold"
-              [attr.aria-level]="headingLevel()"
-              [id]="id + '-skills'"
-            >
-              Skills
-            </div>
-            <p class="text-muted-foreground mt-0.5 text-sm text-pretty">
-              What {{ a.name }} knows how to do, from the company’s library: it reads a skill when a
-              task fits. Switch one off for {{ w.you }}. {{ w.openConversations }} take this at
-              their next turn.
-            </p>
-          </div>
-          <ul
-            class="m-0 flex list-none flex-col divide-y border-t p-0"
-            data-field="skills"
-            [attr.aria-labelledby]="id + '-skills'"
-          >
-            @for (k of skills(); track k.skillId) {
-              @let off = d.skillsOff.includes(k.skillId);
-              <li
-                class="flex min-h-13 min-w-0 items-center gap-2.5 py-2 ps-4 pe-2 sm:ps-5 sm:pe-4"
-                [attr.data-skill]="k.skillId"
-              >
-                <div class="flex min-w-0 flex-1 flex-col">
-                  <span class="min-w-0 text-sm leading-snug">
-                    <span class="font-mono font-semibold" [id]="id + '-skill-' + k.skillId">{{
-                      k.name
-                    }}</span>
-                    <span class="text-muted-foreground ms-1.5 font-mono text-xs"
-                      >v{{ k.version }}</span
-                    >
-                  </span>
-                  <span class="text-muted-foreground text-[0.8125rem] leading-snug text-pretty">{{
-                    k.description
-                  }}</span>
-                  <span class="text-muted-foreground text-xs" data-summary>{{
-                    off ? w.skillOff : w.skillOn
-                  }}</span>
-                </div>
-                <span
-                  class="flex h-11 w-13 shrink-0 items-center justify-center sm:h-auto sm:w-auto [&_button]:relative [&_button]:after:absolute [&_button]:after:-inset-x-2.5 [&_button]:after:-inset-y-3.5 sm:[&_button]:after:-inset-2"
-                >
-                  <hlm-switch
-                    [checked]="!off"
-                    [disabled]="disabled()"
-                    [attr.data-testid]="'skill-switch-' + k.skillId"
-                    [aria-label]="(off ? 'Switch on ' : 'Switch off ') + k.name"
-                    (checkedChange)="toggleSkill(k.skillId, $event)"
-                  />
+          @if (shows('memory')) {
+            <div class="flex items-center gap-3.5 py-2.5" data-field="memory">
+              <div class="flex min-w-0 flex-1 flex-col">
+                <span class="text-[0.9375rem] leading-5 font-semibold">{{
+                  part() ? w.memoryOn : 'Memory'
+                }}</span>
+                <span [class]="hint" data-testid="memory-hint" [id]="id + '-memory-help'">
+                  @if (!memoryAllowed()) {
+                    {{ a.name }}’s editor does not allow memory, so none is read or written.
+                    @if (d.memory) {
+                      The notes it kept stay until they are deleted.
+                    }
+                  } @else {
+                    {{ a.name }} {{ w.memory }} Off keeps the notes, unread and unwritten.
+                  }
                 </span>
-              </li>
-            }
-          </ul>
-          @if (errors().skills; as message) {
-            <p
-              class="text-destructive border-t px-4 py-2 text-sm sm:px-5"
-              role="alert"
-              data-error="skills"
-            >
-              {{ message }}
-            </p>
+              </div>
+              <hlm-switch
+                data-testid="memory-switch"
+                [inputId]="id + '-memory'"
+                [checked]="d.memory"
+                [disabled]="disabled() || !memoryAllowed()"
+                [aria-label]="w.memoryOn"
+                [aria-describedby]="id + '-memory-help'"
+                (checkedChange)="patch({ memory: $event })"
+              />
+            </div>
+          }
+          @if (shows('retries')) {
+            <div class="flex items-center gap-3.5 py-2.5" data-field="autoRetry">
+              <div class="flex min-w-0 flex-1 flex-col">
+                <span class="text-[0.9375rem] leading-5 font-semibold">Retry failed turns</span>
+                <span [class]="hint" data-testid="auto-retry-hint" [id]="id + '-auto-retry-help'">
+                  A turn of {{ w.autoRetry }} that fails because the model’s provider is overloaded
+                  or unavailable, or its runner host was lost, is tried again by itself up to three
+                  times, after 1, 2 and 4 minutes. Each retry is paid as the turn was.
+                </span>
+              </div>
+              <hlm-switch
+                data-testid="auto-retry-switch"
+                [inputId]="id + '-auto-retry'"
+                [checked]="d.autoRetry"
+                [disabled]="disabled()"
+                [aria-label]="w.autoRetryOn"
+                [aria-describedby]="id + '-auto-retry-help'"
+                (checkedChange)="patch({ autoRetry: $event })"
+              />
+            </div>
           }
         </section>
       }
@@ -901,6 +869,8 @@ export class AgentSettingsForm {
   /** What a version the reader has not accepted adds: its tools and systems are not theirs yet. */
   readonly widening = input<AgentWidening | null>(null);
   readonly draft = model.required<SettingsDraft>();
+  /** The one part to show, without a sheet or a heading of its own; none shows all of them. */
+  readonly part = input<SettingsPart | null>(null);
 
   /** The reader's subscriptions on their own runner hosts (`getMyModelAccess`). */
   readonly subscriptions = input<readonly ModelSubscription[]>([]);
@@ -958,14 +928,16 @@ export class AgentSettingsForm {
   protected readonly memoryAllowed = computed(() => this.agent().memoryAllowed !== false);
   /** A person's page names its sheets under its h1; the trigger editor, under its own h2. */
   protected readonly headingLevel = computed(() => (this.subject() === 'trigger' ? 3 : 2));
-  protected readonly toolChoices = computed(() =>
-    this.subject() === 'trigger' ? TRIGGER_TOOL_CHOICES : TOOL_CHOICES,
+  protected readonly title = 'text-base font-bold';
+  protected readonly hint = 'text-muted-foreground text-[0.8125rem] leading-[1.125rem] text-pretty';
+  protected readonly frame = computed(() =>
+    this.part()
+      ? 'flex min-w-0 flex-col gap-4'
+      : 'bg-card flex min-w-0 flex-col gap-4 rounded-xl border p-4 sm:p-5',
   );
-  /** The choices of the tool Tinfirm calls itself: no "Two approvers" (ADR-0124). */
-  protected readonly oneApproverChoices = computed(() =>
-    this.toolChoices().filter((choice) => choice.value !== 'ASK_TWO'),
-  );
-  protected readonly oneApproverTool = ONE_APPROVER_TOOL;
+  protected shows(part: SettingsPart): boolean {
+    return !this.part() || this.part() === part;
+  }
   protected readonly askEveryWriteShown = computed(
     () => this.offerAskEveryWrite() ?? this.subject() === 'person',
   );
@@ -1034,6 +1006,10 @@ export class AgentSettingsForm {
   protected readonly projectSystems = computed(() =>
     this.agent().systems.filter((s) => PROJECT_KINDS.has(s.kind)),
   );
+  /** The agent has repositories or projects a conversation may start with. */
+  protected readonly startsSomewhere = computed(
+    () => this.agent().repositories.length > 0 || this.projectSystems().length > 0,
+  );
   /** The version whose additions wait, as the rows name it. */
   private readonly pendingVersion = computed(() => this.widening()?.currentVersion ?? null);
   /** Whether "Ask before every write" would change anything. */
@@ -1046,12 +1022,17 @@ export class AgentSettingsForm {
   /** The systems the reader opened or closed; the rest follow `systemsExpanded`. */
   private readonly toggled = signal<Readonly<Record<string, boolean>>>({});
 
-  protected isOpen(systemId: string): boolean {
-    return this.toggled()[systemId] ?? this.systemsExpanded() ?? this.subject() === 'trigger';
+  /** Alone on the page, the first system shows its tools; among the others it follows the page. */
+  protected isOpen(systemId: string, first: boolean): boolean {
+    return (
+      this.toggled()[systemId] ??
+      this.systemsExpanded() ??
+      (this.part() ? first : this.subject() === 'trigger')
+    );
   }
 
-  protected toggleOpen(systemId: string): void {
-    const open = this.isOpen(systemId);
+  protected toggleOpen(systemId: string, first: boolean): void {
+    const open = this.isOpen(systemId, first);
     this.toggled.update((t) => ({ ...t, [systemId]: !open }));
   }
 
@@ -1071,18 +1052,24 @@ export class AgentSettingsForm {
     return systemSummary(row, this.draft(), this.pendingVersion());
   }
 
-  /** "Writes · Analyst asks you", and when a version not accepted yet brings it. */
+  /** "Writes", and when a version not accepted yet brings it. */
   protected toolLine(row: SettingsToolRow): string {
-    const w = this.words();
     return [
       row.effectLabel,
-      `${this.agent().name} ${
-        row.agentMode !== 'ASK' ? 'runs it' : row.agentTwoApprovers ? 'asks two approvers' : w.asks
-      }`,
-      row.pending ? w.pending(this.pendingVersion() ?? 'not accepted yet') : '',
+      row.pending ? this.words().pending(this.pendingVersion() ?? 'not accepted yet') : '',
     ]
       .filter(Boolean)
       .join(' · ');
+  }
+
+  /** Who made it stricter than the agent: the reader, or whoever set the trigger up. */
+  protected narrowedText(choice: SettingsToolChoice): string {
+    const does = choice === 'OFF' ? 'off' : choice === 'ASK' ? 'asks' : 'asks two approvers';
+    return this.subject() === 'trigger' ? `${does} for the trigger` : `${does} for you`;
+  }
+
+  protected choicesOf(row: SettingsToolRow, choice: SettingsToolChoice) {
+    return toolChoices(row, choice);
   }
 
   /** How a version not accepted yet changes a repository: `new`, `widened`, or not at all. */
@@ -1181,7 +1168,7 @@ export class AgentSettingsForm {
   }
 
   protected setTool(systemId: string, tool: string, choice: SettingsToolChoice): void {
-    // Only the choices of TOOL_CHOICES reach here; anything else is never stored.
+    // Only the choices of `toolChoices` reach here; anything else is never stored.
     if (choice !== '' && choice !== 'ASK' && choice !== 'ASK_TWO' && choice !== 'OFF') return;
     this.draft.update((d) => withToolChoice(d, systemId, tool, choice));
   }

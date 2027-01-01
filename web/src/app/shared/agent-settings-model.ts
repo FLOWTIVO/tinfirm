@@ -181,32 +181,13 @@ export function sameSettings(a: SettingsDraft, b: SettingsDraft): boolean {
 
 // --- The agent's tools, as the reader has them --------------------------------------------------
 
-/**
- * The choices on a tool of the agent. Never "Allowed": settings narrow (I4). "Two approvers"
- * (ADR-0124): each call waits for two people other than the person who started the conversation.
- */
-export const TOOL_CHOICES: readonly SegmentedOption[] = [
-  { value: '', label: 'As the agent says' },
-  { value: 'ASK', label: 'Ask me' },
-  { value: 'ASK_TWO', label: 'Two approvers' },
-  { value: 'OFF', label: 'Off' },
-];
-
-/** The same for a trigger, whose writes ask its team rather than "me". */
-export const TRIGGER_TOOL_CHOICES: readonly SegmentedOption[] = [
-  { value: '', label: 'As the agent says' },
-  { value: 'ASK', label: 'Ask' },
-  { value: 'ASK_TWO', label: 'Two approvers' },
-  { value: 'OFF', label: 'Off' },
-];
-
 /** The tool Tinfirm calls itself after a turn that pushed: it takes one approver (ADR-0124). */
 export const ONE_APPROVER_TOOL = 'open_change_request';
 
 /** The two choices on a tool of one's own MCP server. */
 export const OWN_TOOL_CHOICES: readonly SegmentedOption[] = [
   { value: 'ALLOW', label: 'Allowed' },
-  { value: 'ASK', label: 'Needs your approval' },
+  { value: 'ASK', label: 'Asks first' },
 ];
 
 export interface SettingsToolRow {
@@ -221,8 +202,6 @@ export interface SettingsToolRow {
   readonly agentTwoApprovers: boolean;
   /** The tool comes with a version the reader has not accepted: not theirs until they do. */
   readonly pending: boolean;
-  /** The choices offered; never "Allowed". */
-  readonly options: readonly SegmentedOption[];
 }
 
 export interface SettingsSystemRow {
@@ -279,7 +258,6 @@ export function settingsSystemRows(
               widened?.was === 'ASK_TWO_APPROVERS' ||
               (agentMode === 'ASK' && tool.mode === 'ASK' && tool.twoApprovers === true),
             pending: systemPending || (widened !== undefined && !widened.was),
-            options: TOOL_CHOICES,
           };
         }),
     };
@@ -295,6 +273,28 @@ export function toolChoice(
   const stored = draft.toolModes.find((t) => t.systemId === systemId && t.tool === tool);
   if (!stored) return '';
   return stored.mode === 'ASK' && stored.twoApprovers ? 'ASK_TWO' : stored.mode;
+}
+
+/**
+ * The choices on a tool of the agent, each by what the tool then does. The first stores nothing: it
+ * goes as the agent says, also once the agent changes. The others only narrow that (I4), so
+ * "Allowed" is never offered where the agent asks. "Two approvers" (ADR-0124): each call waits for
+ * two people other than the person who started the conversation; not for the one tool Tinfirm calls
+ * itself. A stored choice that narrows nothing now is still shown.
+ */
+export function toolChoices(row: SettingsToolRow, chosen: SettingsToolChoice): SegmentedOption[] {
+  const two = row.agentMode === 'ASK' && row.agentTwoApprovers;
+  const asks = row.agentMode === 'ASK';
+  const options: SegmentedOption[] = [
+    { value: '', label: two ? 'Two approvers' : asks ? 'Asks first' : 'Allowed' },
+  ];
+  if (!asks || chosen === 'ASK') {
+    options.push({ value: 'ASK', label: asks ? 'Always asks first' : 'Asks first' });
+  }
+  if ((!two && row.name !== ONE_APPROVER_TOOL) || chosen === 'ASK_TWO') {
+    options.push({ value: 'ASK_TWO', label: two ? 'Always two approvers' : 'Two approvers' });
+  }
+  return [...options, { value: 'OFF', label: 'Off' }];
 }
 
 /** The draft with a tool's choice set; "As the agent says" stores nothing. */
