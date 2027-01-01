@@ -58,6 +58,8 @@ export class RowGroup {
  * what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
  * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns.
  *
+ * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
+ *
  * What acts on the row without opening it stands after it in its `<li class="flex items-center">`.
  */
 @Component({
@@ -67,7 +69,8 @@ export class RowGroup {
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class:
-      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:items-center @2xl:px-4.5 @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]',
+      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:items-center @2xl:px-4.5',
+    '[class]': 'stacked() ? STACKED : COLUMNS',
     '[class.bg-accent!]': 'selected()',
     '[attr.aria-current]': "selected() ? 'page' : null",
   },
@@ -103,6 +106,13 @@ export class Row {
   readonly selected = input(false);
   /** Of something that is off, paused or ended. */
   readonly off = input(false, { transform: booleanAttribute });
+  /** The note says what the thing is, rather than how it stands: it stays under the name. */
+  readonly stacked = input(false, { transform: booleanAttribute });
+
+  protected readonly COLUMNS =
+    '@2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]';
+  protected readonly STACKED =
+    '@2xl:grid-cols-[auto_minmax(0,1fr)_auto] @2xl:[grid-template-areas:"lead_title_time"_"lead_note_time"]';
 }
 
 /**
