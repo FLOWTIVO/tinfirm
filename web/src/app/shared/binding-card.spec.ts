@@ -409,6 +409,8 @@ describe('BindingCard', () => {
     q('binding-paste-token')!.click();
     await fixture.whenStable();
     expect(document.activeElement).toBe(q('binding-token'));
+    const hint = q('binding-token')?.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(hint)?.textContent).toContain('Tinfirm checks it with');
     typeInto(q('binding-token'), 'jira-token');
     await fixture.whenStable();
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
