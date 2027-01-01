@@ -15,7 +15,8 @@ import { HlmInput } from '@spartan-ng/helm/input';
 
 /**
  * The field that finds a row of a page (the `pageBar` of `app-place-page`). In a narrow list a
- * magnifier opens it (`app-find-button`, in `pageActions`), so that it takes no room until then.
+ * magnifier opens it (`app-find-button`, in `pageActions`), so that it takes no room until then;
+ * `shown` where the bar holds nothing else.
  */
 @Component({
   selector: 'app-find',
@@ -24,7 +25,7 @@ import { HlmInput } from '@spartan-ng/helm/input';
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class: 'relative min-w-0 @2xl:ms-auto @2xl:block @2xl:w-64',
-    '[class]': "open() || q() ? 'w-full' : 'hidden'",
+    '[class]': "shown() || open() || q() ? 'w-full' : 'hidden'",
   },
   template: `
     <ng-icon
@@ -50,6 +51,8 @@ export class Find {
   /** What it finds: "Find an agent". */
   readonly label = input.required<string>();
   readonly open = input(false);
+  /** It shows in a narrow list too. */
+  readonly shown = input(false);
   readonly q = model('');
 
   private readonly field = viewChild.required<ElementRef<HTMLInputElement>>('field');
