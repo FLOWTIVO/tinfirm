@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It goes through the company's **Settings**: its name, what members may bring and what triggers may pay with, the Outlook and Gmail add-ons, the limits on what arrives from chats and webhooks, the channels on which agents notify people, which AI apps see confidential conversations, how agents' memories are tidied, the Setup assistant, the secrets in the company's vault, provisioning by SCIM, and the licence.
 
-Open **Settings** in the sidebar's **Company** section. Its sections are **General**, **Chats and webhooks**, **Notifications**, **Memory**, **Setup assistant**, **AI apps**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
+Open **Settings** in the menu. Its sections are **General**, **Chats and webhooks**, **Notifications**, **Memory**, **Setup assistant**, **AI apps**, **Secrets**, **Sign-in** and **Licence**. A change to a field waits in a bar at the foot of the page, which names what changed, until you save or discard it; a switch saves at once.
 
 How the company's people sign in is the deployment's configuration, not a setting: [Declare companies and how their people sign in](../operator-guide/sign-in.md). **Sign-in** shows the identity providers that fill your company, as their own company or through their claim ([One provider for several companies](../operator-guide/sign-in.md#one-provider-for-several-companies)), with the claim's values that give each role here, and holds SCIM provisioning, which the deployment allows.
 

@@ -1,6 +1,6 @@
 # Company runner hosts
 
-This page is for a company's Owners and Admins. Agents' turns run on runner hosts, machines with Docker that run each turn in a sandbox of its own, never on the Tinfirm server. On **Runner hosts**, in the sidebar's **Company** section, you register the company's hosts, watch how they stand, and set how many turns each runs at a time. Without a company host, no turn paid by a budget runs.
+This page is for a company's Owners and Admins. Agents' turns run on runner hosts, machines with Docker that run each turn in a sandbox of its own, never on the Tinfirm server. On **Systems**, **Runner hosts**, you register the company's hosts, watch how they stand, and set how many turns each runs at a time. Without a company host, no turn paid by a budget runs.
 
 Installing the host on its machine, its sandboxes and its upgrades are in the Operator guide: [Install and run runner hosts](../operator-guide/runner-hosts.md).
 

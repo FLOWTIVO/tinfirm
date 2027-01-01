@@ -97,6 +97,7 @@ export class Shell {
   private readonly places = inject(Menu);
   protected readonly menu = this.places.groups;
   protected readonly youLink = this.places.youLink;
+  protected readonly youNote = this.places.youNote;
 
   constructor() {
     pollWhileVisible(() => {

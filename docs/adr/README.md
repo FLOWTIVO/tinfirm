@@ -143,6 +143,7 @@ The design as a whole is in [PLATFORM.md](../PLATFORM.md), the redesign of 2026-
 | [0143](0143-lombok-on-the-server.md) | Lombok writes the server's plain Java: constructors that only assign their fields, loggers, plain getters and the copies of records; never `equals` or behaviour, and it is not in the jar | Accepted | 2026-12-31 |
 | [0144](0144-commonmark-java-reads-our-markdown.md) | commonmark-java reads the Markdown we convert for Jira, Slack and Teams, in one place; each target only writes its own markup | Accepted | 2026-12-31 |
 | [0145](0145-a-conversation-is-a-screen.md) | The conversations list and a conversation are screens of their own: they keep their place, open at the newest answer, and have Conversation, Files and Details as tabs on a phone; a bar at the bottom replaces the phone's sidebar, each row says what was said last, and the app offers to be installed | Accepted | 2027-01-01 |
+| [0146](0146-nine-places-in-the-menu.md) | The menu has nine places in place of up to 22 pages, and a place with more pages has tabs; the reader's own pages are under their name, where theme and log out are too; the Setup assistant is the first choice where something new is made; and every page is made of the same few parts | Accepted | 2027-01-01 |
 
 ADR numbers 0053 to 0057, 0067, 0068 and 0078 are not used.
 
