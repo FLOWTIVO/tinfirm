@@ -9810,6 +9810,12 @@ components:
             For whoever manages an MCP server (ADR-0134): how many of its tools have no confirmed effect. Each counts as
             `WRITE` until someone confirms what it does; Tinfirm's own reads of the server find new and changed ones. Null
             for anyone else and for any other kind
+        agents:
+          type: integer
+          nullable: true
+          description: |
+            For whoever manages a company system: how many of the company's agents may use it (ADR-0146). Null for
+            anyone else and for a personal MCP server
         receivesData:
           type: boolean
           description: |

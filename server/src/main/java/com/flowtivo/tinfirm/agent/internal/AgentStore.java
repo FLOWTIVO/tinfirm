@@ -465,6 +465,20 @@ class AgentStore {
 
     // ---- the ceiling -----------------------------------------------------------------------------------------------
 
+    /** How many agents have each system in their ceiling, by system; none for a system no agent has. */
+    Map<UUID, Integer> countBySystem(UUID companyId, Set<UUID> systemIds) {
+        Map<UUID, Integer> counts = new HashMap<>();
+        jdbc.sql("""
+                SELECT s.system_id, count(*) AS agents FROM agent_system s JOIN agent a ON a.id = s.agent_id
+                 WHERE s.company_id = :companyId AND s.system_id IN (:ids) AND a.deleted_at IS NULL
+                 GROUP BY s.system_id""")
+            .param("companyId", companyId)
+            .param("ids", systemIds)
+            .query((rs, row) -> counts.put(rs.getObject("system_id", UUID.class), rs.getInt("agents")))
+            .list();
+        return counts;
+    }
+
     /** The agent's current definition, as its tables hold it. */
     AgentDefinition definition(UUID companyId, UUID agentId) {
         Map<UUID, List<AgentDefinition.ToolEntry>> tools = new LinkedHashMap<>();
