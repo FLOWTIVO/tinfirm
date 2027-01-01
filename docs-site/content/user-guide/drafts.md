@@ -4,13 +4,13 @@ A draft is a change to your setup that something proposed to you and that waits 
 
 ## Where your drafts are
 
-- **Your inbox** has a row under **Needs you** for each AI client, and for each conversation with the Setup assistant, whose drafts wait, such as *Claude Code drafted 2 changes*. Agents you imported and have not decided yet have a row too. **Review** opens the first.
-- **The Drafts page** has all of them. **All drafts** at the top of your inbox goes there, and so does the link your AI client gives you.
+- **Your inbox** has a row under **Needs you** for each AI client, and for each conversation with the Setup assistant, whose drafts wait, such as *Drafted 2 changes* of Claude Code. Agents you imported and have not decided yet have a row too. The row opens the first.
+- **The Drafts page** has all of them. **All drafts**, the button with the list at the top of your inbox, goes there, and so does the link your AI client gives you.
 - **A conversation with the Setup assistant** lists its own drafts under the thread. Choose one to review it beside the conversation.
 
-![The Drafts page: at the left the drafts of Claude Code, a new agent and a new trigger; beside them the review of the agent, with why it was drafted, what it may do and its instructions, and the buttons Create agent, Edit first and Discard](../assets/images/user-guide/drafts.png){ width="960" }
+![The Drafts page on a computer: at the left the drafts by who made them, with Apply all; beside them the review of a new agent, with why it was drafted, what it is, what it may do and its instructions, and the buttons Discard, Edit first and Apply](../assets/images/user-guide/drafts.png){ width="960" }
 
-The page groups the drafts by who proposed them, with what you imported from files under **Your imports**. Those that wait come first, and the ones you decided are folded under **Decided**. Only you see your drafts: no Owner or Admin can read, apply or discard them. Tinfirm deletes a draft 30 days after it was proposed; what you applied stays.
+The page lists the drafts that wait by who proposed them, with what you imported from files under **Your imports**. All you decided are folded under **Decided** at the end. On a wide screen the open draft stands beside the list; on a phone each has a screen of its own. Only you see your drafts: no Owner or Admin can read, apply or discard them. Tinfirm deletes a draft 30 days after it was proposed; what you applied stays.
 
 ## What a draft can be
 
@@ -20,28 +20,29 @@ The page groups the drafts by who proposed them, with what you imported from fil
 | **New trigger** | Writes the trigger, as **New trigger** does: [Write a trigger](triggers.md) |
 | **Your own MCP server** | Registers an MCP server that only you use, as **Add your MCP server** under **Accounts** does. You then sign in to it there, if it needs an account: [Your accounts](accounts.md) |
 | **Connect your account** | Nothing by itself: you connect your account on the system under **Accounts** |
-| **Change an agent** | Changes its name, handle, description, instructions, runtimes, where its turns run, its time limit or whether it may keep memory |
-| **Change an agent’s systems and tools** | Changes its systems and each tool's mode: **Allowed**, **Needs your approval**, two approvers |
-| **Change an agent’s network hosts** | Changes the hosts its runs may reach |
-| **Change an agent, from a file** | Changes everything the file says otherwise than the agent is now, at once: its settings, instructions, systems and tools, repositories, network hosts and skills. The name and the handle stay |
-| **Change a trigger** | Changes its name, instruction, schedule, events, conditions, scope, team, results or how often it may fire |
+| **Changes an agent** | Changes its name, handle, description, instructions, runtimes, where its turns run, its time limit or whether it may keep memory |
+| **Changes the tools of an agent** | Changes its systems and each tool's mode: **Allowed**, **Needs your approval**, two approvers |
+| **Changes the network hosts of an agent** | Changes the hosts its runs may reach |
+| **Changes an agent, from a file** | Changes everything the file says otherwise than the agent is now, at once: its settings, instructions, systems and tools, repositories, network hosts and skills. The name and the handle stay |
+| **Changes a trigger** | Changes its name, instruction, schedule, events, conditions, scope, team, results or how often it may fire |
 
 ## Read a draft
 
 A review says what matters first:
 
 - **Why**, in the words of whoever proposed it. These are an AI's words: read what follows before you believe them. An import has **What to know first** in its place: what Tinfirm left out because your company does not have it, and what the file asks you to do.
+- **What it is**: its name, what it does, whom it is shared with and what runs it; for a trigger which agent it starts, its events or its schedule in words, and its team.
 - **What it may do**, for an agent: each system with its tools, sorted into **Reads freely**, **Asks you first**, **Asks two approvers** and, in orange, **Writes without asking**; its repositories, and the network hosts it may reach.
-- **When it fires, and what then**, for a trigger: its events or its schedule in words; what the agent is told each time; and, as the trigger editor shows it, whose accounts its runs act with, who pays, and the next times it fires.
-- **What changes**, for a change: each field as it is now, struck through, and as it would be, and the instructions line by line, the added lines with **+** and the removed ones with **−**. What the change lets the agent do that it cannot do now is listed under *It lets … do more than it does now*. The people who use a shared agent keep the version they accepted until they accept the new one: [Change an agent](agents.md#change-an-agent-versions-widening-and-narrowing).
-- **The request it sends, as it is**, folded at the end, holds everything the draft sends.
+- **What a trigger's runs do**: what the agent is told each time and, as the trigger editor shows it, whose accounts its runs act with, who pays, and the next times it fires.
+- **What changes**, for a change: each field as it is now, with **−**, and as it would be, with **+**, and the instructions line by line in the same way. **What it may do afterwards** is the whole of what the agent could reach then. What the change lets the agent do that it cannot do now is listed under *It lets … do more than it does now*. The people who use a shared agent keep the version they accepted until they accept the new one: [Change an agent](agents.md#change-an-agent-versions-widening-and-narrowing).
+- **The request as it is sent**, folded at the end, holds everything the draft sends.
 
 ## Apply, adjust or discard
 
-- **Create agent**, **Create trigger**, **Add server** or **Apply change** applies the draft, exactly as if you had filled in the form and saved it. Every rule of that form applies: what you may not do in the editor, you may not do with a draft either, and the review says why. Then **Review next** goes on to the next draft, and **Open the agent** or **Open the trigger** shows what came of it.
+- **Apply** applies the draft, exactly as if you had filled in the form and saved it. Every rule of that form applies: what you may not do in the editor, you may not do with a draft either, and the review says why. The review then says what you have now and what to do next: connect an account the agent needs, try it in a conversation, or open it. **Next draft** goes on to the next one.
 - **Edit first** opens the agent's or trigger's editor filled in with the draft. Correct what you like and save: that applies the draft as you left it. **Back to the draft** leaves the editor without saving anything.
-- **Discard** drops the draft. Changed your mind? **Restore** brings it back. A draft that the assistant or your AI client withdrew itself stays withdrawn.
-- **Apply all**, or **Apply 2 new** when the group holds something else too, applies the new agents, triggers and servers of one group, in order, and stops at the first one that is refused. It leaves out an account to connect, anything that needs an account you have not connected yet, and every change of an agent or a trigger that you have already: you read and apply each of those on its own.
+- **Discard**, on a phone the bin, drops the draft. Changed your mind? **Restore** brings it back. A draft that the assistant or your AI client withdrew itself stays withdrawn.
+- **Apply all 3**, or **Apply 2 new** when the group holds something else too, applies the new agents, triggers and servers of one group. It first lists them in their order and says which start at once; **Apply 3** then applies them and stops at the first one that is refused. It leaves out an account to connect, anything that needs an account you have not connected yet, and every change of an agent or a trigger that you have already: you read and apply each of those on its own.
 
 A draft never changes once it is proposed. To have it corrected for you, ask for a new one.
 
@@ -62,7 +63,7 @@ A change of something you may not edit, of something that was deleted, or that w
 
 ### Connect an account
 
-No draft holds a password, a token or a key, and neither the assistant nor your AI client ever needs one from you. A draft that needs your account on a system is **Connect your account**: **Connect on Accounts** opens that system on your **Accounts** page, where you sign in or paste a token as usual. Then **I connected it** checks that your account works and marks the draft applied.
+No draft holds a password, a token or a key, and neither the assistant nor your AI client ever needs one from you. A draft that needs your account on a system is **Connect your account**: **Connect it** opens that system on your **Accounts** page, where you sign in or paste a token as usual. Then **I connected it** checks that your account works and marks the draft applied.
 
 ## What is recorded
 
