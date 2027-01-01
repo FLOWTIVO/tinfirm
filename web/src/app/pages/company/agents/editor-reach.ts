@@ -115,10 +115,11 @@ import { EditorSystem } from './editor-system';
           @for (s of d.systems; track s.systemId) {
             @let isOpen = open().includes(s.systemId);
             <app-sheet [attr.data-system]="s.systemId">
-              <div class="flex items-center gap-1 pe-2">
+              <!-- The whole row opens the system, under the button that removes it. -->
+              <div class="relative flex items-center gap-1 pe-2">
                 <button
                   type="button"
-                  class="hover:bg-accent/50 focus-visible:ring-ring/50 flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start outline-none focus-visible:ring-3 focus-visible:ring-inset"
+                  class="hover:after:bg-accent/50 focus-visible:after:ring-ring/50 flex min-h-14 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-start outline-none after:absolute after:inset-0 after:rounded-[inherit] focus-visible:after:ring-3 focus-visible:after:ring-inset"
                   [id]="'system-toggle-' + s.systemId"
                   [attr.aria-expanded]="isOpen"
                   [attr.aria-controls]="isOpen ? 'system-body-' + s.systemId : null"
@@ -142,7 +143,7 @@ import { EditorSystem } from './editor-system';
                   variant="ghost"
                   size="icon"
                   type="button"
-                  class="text-muted-foreground shrink-0"
+                  class="text-muted-foreground relative shrink-0"
                   data-testid="remove-system"
                   [attr.aria-label]="'Remove ' + s.name"
                   [title]="'Remove ' + s.name"
@@ -150,22 +151,16 @@ import { EditorSystem } from './editor-system';
                 >
                   <ng-icon name="lucideTrash2" aria-hidden="true" />
                 </button>
-                <button
-                  hlmBtn
-                  variant="ghost"
-                  size="icon"
-                  type="button"
-                  class="text-muted-foreground shrink-0"
-                  tabindex="-1"
+                <span
+                  class="text-muted-foreground flex size-9 shrink-0 items-center justify-center"
                   aria-hidden="true"
-                  (click)="toggle(s.systemId)"
                 >
                   <ng-icon
                     name="lucideChevronDown"
                     class="text-lg transition-transform motion-reduce:transition-none"
                     [class.rotate-180]="isOpen"
                   />
-                </button>
+                </span>
               </div>
               @if (isOpen) {
                 <app-editor-system
