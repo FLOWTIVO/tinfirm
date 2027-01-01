@@ -6,10 +6,10 @@ An agent with memory keeps short notes of what it learns while it works for you,
 
 Memory is off until you turn it on, for each agent:
 
-1. Open the agent, then **My settings**.
-2. Switch on **Memory** (*Remember across your conversations*), then **Save**.
+1. Open the agent, then **My settings** and **Memory**.
+2. Switch on **Remember across your conversations**. It saves at once.
 
-Memory works only while the agent allows it. Its editor has **People and triggers may turn its memory on**, allowed unless its owner or an Admin turned it off; then the switch is off and says so. A trigger's author turns memory on for the trigger's conversations in the trigger's settings, under **Narrowed for its runs** (see [A trigger's memory](#a-triggers-memory)).
+Memory works only while the agent allows it. Its editor has a switch for it, **Memory** under **How it runs**, on unless its owner or an Admin turned it off; then your switch is off and says so. A trigger's author turns memory on for the trigger's conversations in the trigger's settings, under **Narrowed for its runs** (see [A trigger's memory](#a-triggers-memory)).
 
 Turning memory off keeps your notes: the agent neither reads nor writes them until you turn it on again. [My settings for an agent](my-settings.md) describes the other settings.
 
@@ -41,7 +41,7 @@ A turn that resumes its earlier session gets no notes again: it remembers what i
 
 ## Read and delete your notes
 
-Your notes are under **Memory** on your **My settings** page for the agent, which says whether memory is **On** or **Off**. Only you see them.
+Your notes are under **Memory** in your **My settings** of the agent, which says whether memory is **On** or **Off** and how many notes there are. Only you see them.
 
 - They are grouped as the agent reads them: **About you**, then **About {system}** and **About {repository}** for each one the agent uses.
 - Each note shows its number, such as `m12`, when it was last used, and **where it was learned**: a link to the conversation that saved it.

@@ -2,7 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { serve } from '../../../testing/serve';
-import { fakeCurrentCompany, provideTestHttp } from '../../../testing/test-helpers';
+import { fakeCurrentCompany, fakeNotify, provideTestHttp } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import { AgentTemplates } from './agent-templates';
 
@@ -10,7 +10,12 @@ describe('AgentTemplates', () => {
   it('offers each template as a new agent, with what it works with', async () => {
     TestBed.configureTestingModule({
       imports: [AgentTemplates],
-      providers: [provideRouter([]), ...provideTestHttp(), fakeCurrentCompany('MEMBER').provider],
+      providers: [
+        provideRouter([]),
+        ...provideTestHttp(),
+        fakeCurrentCompany('MEMBER').provider,
+        fakeNotify().provider,
+      ],
     });
     const el: HTMLElement = TestBed.createComponent(AgentTemplates).nativeElement;
     await serve(TestBed.inject(HttpTestingController), {
@@ -31,7 +36,7 @@ describe('AgentTemplates', () => {
       '/c/c1/agents/new?template=issue-triager',
     );
     expect(words(card.querySelector('[data-testid=template-systems]'))).toBe(
-      'Works with Linear, GitHub or GitLab',
+      'Works with Linear, GitHub or GitLab.',
     );
     expect(el.querySelector('[data-testid=template-weekly-brief]')?.textContent).toContain(
       'Needs no system',

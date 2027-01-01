@@ -8,7 +8,7 @@ Three people each hold a switch, and a message goes out only when all three are 
 
 | Who | Switch | At first |
 |---|---|---|
-| Whoever edits the agent | **It may notify the people it works for**, in the agent's editor under **Who it is** | Off, for every agent |
+| Whoever edits the agent | **Notifications**, in the agent's editor under **How it runs** | Off, for every agent |
 | An Owner or Admin | Each channel, under **Settings**, **Notifications** | Off |
 | Each member | Their own channels, under their name, **Notifications** | Email on, Slack and Teams on for those who linked their chat account, the others off |
 

@@ -647,10 +647,11 @@ describe('TriggerEditor', () => {
       payer.value = IDS.alice;
       payer.dispatchEvent(new Event('change'));
       await answer();
-      const off = el.querySelector<HTMLInputElement>(
-        `[data-system="${IDS.github}"] [data-tool="create_pull_request"] input[value=OFF]`,
+      const choice = el.querySelector<HTMLSelectElement>(
+        `[data-system="${IDS.github}"] [data-tool="create_pull_request"] select`,
       )!;
-      off.click();
+      choice.value = 'OFF';
+      choice.dispatchEvent(new Event('change'));
       await answer();
       vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       save().click();

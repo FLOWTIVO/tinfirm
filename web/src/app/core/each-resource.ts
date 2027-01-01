@@ -21,7 +21,8 @@ export interface EachResource<T> {
 
 /**
  * One read per row of a list, for what the list's endpoint leaves out: each row's once, a few at a
- * time, as the rows come in, and all of them again in another company. `undefined` params wait.
+ * time, as the rows come in, and all of them again in another company. `undefined` params wait, and
+ * forget what was read: the reader may no longer see it.
  * Must be called in an injection context.
  */
 export function eachResource<T>(options: {
@@ -54,13 +55,13 @@ export function eachResource<T>(options: {
 
   effect(() => {
     const params = options.params();
-    if (!params) return;
     untracked(() => {
-      if (params.companyId !== company) {
-        company = params.companyId;
+      if (params?.companyId !== company) {
+        company = params?.companyId;
         newest.clear();
         reads.set(new Map());
       }
+      if (!params) return;
       const fresh = params.ids.filter((id) => !reads().has(id));
       if (fresh.length) void read(params.companyId, fresh);
     });

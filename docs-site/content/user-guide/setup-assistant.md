@@ -4,7 +4,7 @@ The Setup assistant is an agent that comes with Tinfirm. It helps you set Tinfir
 
 ## Talk to it
 
-Choose **Setup assistant** on the **Agents** page. It starts a new conversation with it, as any agent's: say what you want to get done, in your own words. For example:
+On **Agents**, choose **New agent** and then **Describe it**. It starts a new conversation with it, as any agent's: say what you want to get done, in your own words. For example:
 
 - *I want an agent that writes our release notes from the merged pull requests.*
 - *Start that agent every Monday at 9 with last week's pull requests.*

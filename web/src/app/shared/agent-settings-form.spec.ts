@@ -11,7 +11,7 @@ import {
 } from '../testing/fixtures';
 import { problem, settle } from '../testing/test-helpers';
 import { HttpErrorResponse } from '@angular/common/http';
-import { AgentSettingsForm, type SettingsSubject } from './agent-settings-form';
+import { AgentSettingsForm, type SettingsPart, type SettingsSubject } from './agent-settings-form';
 import {
   askOnEveryWrite,
   modelAllowed,
@@ -22,7 +22,6 @@ import {
   type SettingsErrorAt,
   settingsDraftOf,
   settingsFailure,
-  settingsChanges,
   settingsRequest,
   settingsSystemRows,
   withoutPriceOf,
@@ -30,6 +29,7 @@ import {
   subscriptionGone,
   systemSummary,
   toolChoice,
+  toolChoices,
   toolOutcome,
   withToolChoice,
 } from './agent-settings-model';
@@ -97,13 +97,11 @@ describe('settingsSystemRows: what the agent does with each tool for the reader'
     (_, tool, widening) => {
       const [row] = settingsSystemRows(agentWith(tool), widening)[0].tools;
       expect(row.agentMode).toBe('ASK');
-      expect(row.options.map((o) => o.label)).toEqual([
-        'As the agent says',
-        'Ask me',
-        'Two approvers',
-        'Off',
+      expect(toolChoices(row, '')).toEqual([
+        { value: '', label: 'Asks first' },
+        { value: 'ASK_TWO', label: 'Two approvers' },
+        { value: 'OFF', label: 'Off' },
       ]);
-      expect(row.options.map((o) => o.value)).not.toContain('ALLOW');
       for (const choice of ['', 'ASK', 'ASK_TWO', 'OFF'] as const) {
         expect(toolOutcome(row, choice)).not.toBe('Allowed');
       }
@@ -116,12 +114,39 @@ describe('settingsSystemRows: what the agent does with each tool for the reader'
       null,
     )[0].tools;
     expect(row.agentMode).toBe('ALLOW');
-    expect(row.options.map((o) => o.value)).toEqual(['', 'ASK', 'ASK_TWO', 'OFF']);
+    expect(toolChoices(row, '').map((o) => [o.value, o.label])).toEqual([
+      ['', 'Allowed'],
+      ['ASK', 'Asks first'],
+      ['ASK_TWO', 'Two approvers'],
+      ['OFF', 'Off'],
+    ]);
     expect([toolOutcome(row, ''), toolOutcome(row, 'ASK'), toolOutcome(row, 'OFF')]).toEqual([
       'Allowed',
       'Needs your approval',
       'Off',
     ]);
+  });
+
+  it('keeps a stored choice that narrows nothing now, and never asks two for Tinfirm’s own call', () => {
+    const [asks] = settingsSystemRows(agentWith({ mode: 'ASK' }), null)[0].tools;
+    expect(toolChoices(asks, 'ASK').map((o) => o.label)).toEqual([
+      'Asks first',
+      'Always asks first',
+      'Two approvers',
+      'Off',
+    ]);
+    const [two] = settingsSystemRows(agentWith({ mode: 'ASK', twoApprovers: true }), null)[0].tools;
+    expect(toolChoices(two, '').map((o) => o.label)).toEqual(['Two approvers', 'Off']);
+    expect(toolChoices(two, 'ASK_TWO').map((o) => o.label)).toEqual([
+      'Two approvers',
+      'Always two approvers',
+      'Off',
+    ]);
+    const [own] = settingsSystemRows(
+      agentWith({ name: 'open_change_request', mode: 'ASK' }),
+      null,
+    )[0].tools;
+    expect(toolChoices(own, '').map((o) => o.label)).toEqual(['Asks first', 'Off']);
   });
 
   it('marks what a version the reader has not accepted adds, and leaves out tools no longer served', () => {
@@ -230,23 +255,6 @@ describe('a system in a few words, and what changed', () => {
       }),
     );
     expect(systemSummary(pending, draft, 6)).toBe('1 read runs · 1 with version 6');
-  });
-
-  it('names each change by its setting, and the tools by their system', () => {
-    const agent = anAgent();
-    expect(settingsChanges(draft, draft, agent)).toEqual([]);
-    let next: SettingsDraft = { ...draft, model: 'claude-opus', systemsOff: [IDS.jira] };
-    next = withToolChoice(next, IDS.github, 'get_file_contents', 'ASK');
-    next = withToolChoice(next, IDS.github, 'create_pull_request', 'OFF');
-    expect(settingsChanges(draft, next, agent)).toEqual(['Model', 'Jira off', '2 GitHub tools']);
-    expect(settingsChanges(next, draft, agent)).toEqual(['Model', 'Jira on', '2 GitHub tools']);
-  });
-
-  it('sees no change in the order of repositories picked', () => {
-    const a = { ...draft, defaultRepositoryIds: [IDS.shopRepo, IDS.docsRepo] };
-    const b = { ...draft, defaultRepositoryIds: [IDS.docsRepo, IDS.shopRepo] };
-    expect(settingsChanges(a, b, anAgent())).toEqual([]);
-    expect(settingsChanges(draft, b, anAgent())).toEqual(['Default repositories']);
   });
 });
 
@@ -379,6 +387,7 @@ describe('models and who pays', () => {
     [gatewayModels]="['claude-sonnet', 'claude-opus']"
     [errorAt]="errorAt()"
     [subject]="subject()"
+    [part]="part()"
   />`,
 })
 class Host {
@@ -391,6 +400,7 @@ class Host {
   readonly budgetUnavailable = signal<string | null>(null);
   readonly errorAt = signal<SettingsErrorAt | null>(null);
   readonly subject = signal<SettingsSubject>('person');
+  readonly part = signal<SettingsPart | null>(null);
   readonly subscriptions = [aSubscription()];
   readonly ownServers = signal<OwnServerOption[]>([
     {
@@ -427,36 +437,64 @@ describe('AgentSettingsForm', () => {
   const toolRow = (name: string) =>
     el.querySelector<HTMLElement>(`[data-system] [data-tool="${name}"]`)!;
   const labels = (row: Element) =>
-    [...row.querySelectorAll('app-segmented label')].map((l) => l.textContent?.trim());
+    [...row.querySelectorAll('select option')].map((o) => o.textContent?.trim());
+  /** Picks a choice of the one control of a tool. */
+  async function pick(row: Element, value: string): Promise<void> {
+    const select = row.querySelector('select')!;
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+    await settle();
+  }
   const words = (node: Element | null | undefined) =>
     node?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
   const text = (selector: string) => words(el.querySelector(selector));
   const headings = () =>
     [...el.querySelectorAll('[role=heading]')].map((h) => [words(h), h.getAttribute('aria-level')]);
 
-  it('is three sheets: what a conversation keeps from its start, its next turns, the tools', () => {
-    expect(el.querySelectorAll('section.bg-card')).toHaveLength(3);
+  it('shows every part as a sheet with its heading, or one part alone without', async () => {
     expect(headings()).toEqual([
-      ['Runtime and who pays', '2'],
-      ['Model, instructions and defaults', '2'],
+      ['Who pays and runtime', '2'],
+      ['Model', '2'],
       ['Systems and tools', '2'],
+      ['Repositories and projects', '2'],
+      ['Your own MCP servers', '2'],
     ]);
     expect(text('[data-testid=fixed-note]')).toBe(
       'Fixed when a conversation starts: your open conversations keep the ones they started with.',
     );
-    // Each setting is a row: its label names its control.
+    // A label names its control.
     const model = el.querySelector('[data-field=model] label');
     expect(model?.textContent?.trim()).toBe('Model');
     expect(el.querySelector(`#${model?.getAttribute('for')}`)?.tagName).toBe('SELECT');
+
+    host.part.set('model');
+    await settle();
+    expect(headings()).toEqual([]);
+    expect(el.querySelector('section.bg-card')).toBeNull();
+    expect(
+      [...el.querySelectorAll('[data-field]')].map((f) => f.getAttribute('data-field')),
+    ).toEqual(['model', 'effort']);
+    host.part.set('memory');
+    await settle();
+    expect(
+      [...el.querySelectorAll('[data-field]')].map((f) => f.getAttribute('data-field')),
+    ).toEqual(['memory']);
+  });
+
+  it('opens the first system where the systems stand alone', async () => {
+    host.part.set('systems');
+    await settle();
+    expect(expander(IDS.github).getAttribute('aria-expanded')).toBe('true');
+    expect(expander(IDS.jira).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('says it of the trigger’s conversations, under the editor’s heading, with its tools open', async () => {
     expect(el.querySelector('[data-field=instructions]')).not.toBeNull();
     host.subject.set('trigger');
     await settle();
-    expect(headings()).toEqual([
-      ['Runtime and who pays', '3'],
-      ['Model and defaults', '3'],
+    expect(headings().slice(0, 3)).toEqual([
+      ['Who pays and runtime', '3'],
+      ['Model', '3'],
       ['Systems and tools', '3'],
     ]);
     expect(text('[data-testid=fixed-note]')).toBe(
@@ -464,15 +502,12 @@ describe('AgentSettingsForm', () => {
     );
     // A trigger has its own instruction, in every turn.
     expect(el.querySelector('[data-field=instructions]')).toBeNull();
-    // Its tools are open as the editor had them, and ask its team rather than "me".
+    // Its tools are open as the editor had them.
     expect(expander(IDS.github).getAttribute('aria-expanded')).toBe('true');
-    expect(labels(toolRow('create_pull_request'))).toEqual([
-      'As the agent says',
-      'Ask',
-      'Two approvers',
-      'Off',
-    ]);
-    expect(words(toolRow('create_pull_request'))).toContain('Business analyst asks first');
+    const row = toolRow('create_pull_request');
+    expect(labels(row)).toEqual(['Asks first', 'Two approvers', 'Off']);
+    await pick(row, 'ASK_TWO');
+    expect(text('[data-testid=narrowed]')).toBe('· asks two approvers for the trigger');
     // The editor offers "Ask before every write" itself.
     expect(el.querySelector('[data-testid=settings-ask-every-write]')).toBeNull();
   });
@@ -485,22 +520,21 @@ describe('AgentSettingsForm', () => {
     expect(el.querySelectorAll('[data-payer]')).toHaveLength(1);
   });
 
-  it('keeps each system’s tools behind a chevron, with what they do in a few words', async () => {
+  it('keeps each system’s tools under its name, with what they do in a few words', async () => {
     expect(el.querySelector('[data-tool]')).toBeNull();
     expect(text(`[data-system="${IDS.github}"] [data-summary]`)).toBe('1 write asks · 1 read runs');
     expect(text(`[data-system="${IDS.jira}"] [data-summary]`)).toBe('1 write runs');
     expect(expander(IDS.github).getAttribute('aria-expanded')).toBe('false');
-    expect(expander(IDS.github).getAttribute('aria-label')).toBe('Show GitHub tools');
+    expect(words(expander(IDS.github))).toContain('GitHub');
 
     await openSystem(IDS.github);
     expect(expander(IDS.github).getAttribute('aria-expanded')).toBe('true');
-    expect(expander(IDS.github).getAttribute('aria-label')).toBe('Hide GitHub tools');
     const list = el.querySelector(`#${expander(IDS.github).getAttribute('aria-controls')}`);
     expect(list?.querySelectorAll('[data-tool]')).toHaveLength(2);
-    expect(words(toolRow('create_pull_request'))).toContain(
-      'Open a pull requestWrites · Business analyst asks you',
-    );
-    expect(words(toolRow('get_file_contents'))).toContain('Reads · Business analyst runs it');
+    expect(words(toolRow('create_pull_request'))).toContain('Open a pull requestWrites');
+    expect(labels(toolRow('create_pull_request'))).toEqual(['Asks first', 'Two approvers', 'Off']);
+    expect(words(toolRow('get_file_contents'))).toContain('Reads');
+    expect(labels(toolRow('get_file_contents'))[0]).toBe('Allowed');
     expect(system(IDS.jira).querySelector('[data-tool]')).toBeNull();
   });
 
@@ -511,28 +545,22 @@ describe('AgentSettingsForm', () => {
     await openSystem(IDS.jira);
     const row = toolRow('comment');
     expect(row.dataset['agentMode']).toBe('ASK');
-    expect(labels(row)).toEqual(['As the agent says', 'Ask me', 'Two approvers', 'Off']);
-    expect(words(row)).toContain('Business analyst asks you');
+    expect(labels(row)).toEqual(['Asks first', 'Two approvers', 'Off']);
     expect(text(`[data-system="${IDS.jira}"] [data-summary]`)).not.toContain('runs');
-    for (const input of row.querySelectorAll<HTMLInputElement>('input[type=radio]')) {
-      expect(input.value).not.toBe('ALLOW');
-    }
   });
 
   it('stores the reader’s choices on the agent’s tools, and only ASK and OFF', async () => {
     await openSystem(IDS.github);
     const row = toolRow('get_file_contents');
     expect(row.querySelector('[data-testid=narrowed]')).toBeNull();
-    row.querySelector<HTMLInputElement>('input[value=ASK]')!.click();
-    await settle();
+    await pick(row, 'ASK');
     expect(host.draft().toolModes).toEqual([
       { systemId: IDS.github, tool: 'get_file_contents', mode: 'ASK' },
     ]);
     expect(row.dataset['choice']).toBe('ASK');
-    expect(text('[data-testid=narrowed]')).toBe('Narrowed');
+    expect(text('[data-testid=narrowed]')).toBe('· asks for you');
     expect(text(`[data-system="${IDS.github}"] [data-summary]`)).toBe('1 write asks · 1 read asks');
-    row.querySelector<HTMLInputElement>('input[value=""]')!.click();
-    await settle();
+    await pick(row, '');
     expect(host.draft().toolModes).toEqual([]);
     expect(row.querySelector('[data-testid=narrowed]')).toBeNull();
   });
@@ -633,7 +661,7 @@ describe('AgentSettingsForm', () => {
     await openSystem(IDS.github);
     const pr = toolRow('create_pull_request');
     expect(words(pr)).toContain('yours after you accept version 6');
-    expect(pr.querySelector('app-segmented')?.getAttribute('aria-disabled')).toBe('true');
+    expect(pr.querySelector('select')?.disabled).toBe(true);
     expect(pr.querySelector('[data-testid=narrowed]')).toBeNull();
 
     const docs = el.querySelector(`[data-repository="${IDS.docsRepo}"]`)!;
@@ -658,7 +686,7 @@ describe('AgentSettingsForm', () => {
     expect(text('[data-testid=payer-was]')).toBe('was your budget');
   });
 
-  it('offers "Allowed" and "Needs your approval" on one’s own MCP server once added', async () => {
+  it('offers "Allowed" and "Asks first" on one’s own MCP server once added', async () => {
     const server = el.querySelector<HTMLElement>(`[data-own-server="${IDS.crm}"]`)!;
     expect(server.querySelector('[data-tool]')).toBeNull();
     server.querySelector<HTMLElement>('[role=switch]')!.click();
@@ -673,11 +701,10 @@ describe('AgentSettingsForm', () => {
       },
     ]);
     const update = server.querySelector<HTMLElement>('[data-tool=update_customer]')!;
-    expect(labels(update)).toEqual(['Allowed', 'Needs your approval']);
+    expect(labels(update)).toEqual(['Allowed', 'Asks first']);
 
     // The reader's pick carries the effect the row shows.
-    update.querySelector<HTMLInputElement>('input[value=ALLOW]')!.click();
-    await settle();
+    await pick(update, 'ALLOW');
     expect(settingsRequest(host.draft()).ownServers?.[0].tools).toEqual([
       { name: 'find_customer', mode: 'ALLOW' },
       { name: 'update_customer', mode: 'ALLOW', chosenForEffect: 'WRITE' },
@@ -718,13 +745,12 @@ describe('AgentSettingsForm', () => {
       `[data-own-server="${IDS.crm}"] [data-tool=find_customer]`,
     )!;
     expect(row.querySelector('[data-testid=own-asks-since-it-writes]')).not.toBeNull();
-    expect(row.querySelector<HTMLInputElement>('input[value=ASK]')?.checked).toBe(true);
+    expect(row.querySelector('select')?.value).toBe('ASK');
     // Saved as it is, nothing is chosen anew.
     expect(settingsRequest(host.draft()).ownServers?.[0].tools).toEqual([
       { name: 'find_customer', mode: 'ALLOW' },
     ]);
-    row.querySelector<HTMLInputElement>('input[value=ALLOW]')!.click();
-    await settle();
+    await pick(row, 'ALLOW');
     expect(settingsRequest(host.draft()).ownServers?.[0].tools).toEqual([
       { name: 'find_customer', mode: 'ALLOW', chosenForEffect: 'WRITE' },
     ]);

@@ -3,189 +3,227 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   inject,
   input,
   linkedSignal,
   resource,
+  signal,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideLibraryBig, lucidePlus, lucideSearch } from '@ng-icons/lucide';
+import { lucideChevronRight, lucideLibraryBig, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmInput } from '@spartan-ng/helm/input';
 import { Api } from '../../../api/generated/api';
 import { listGroups, listSkills } from '../../../api/generated/functions';
 import type { SkillSummary } from '../../../api/generated/models';
+import { CallerPrincipal } from '../../../core/caller-principal';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
+import { listAndPage } from '../../../core/list-and-page';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { pagedResource } from '../../../core/paged-resource';
 import { mayWork } from '../../../core/permissions';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { LoadMore } from '../../../shared/load-more';
-import { PageHeader } from '../../../shared/page-header';
-import { capitalised } from '../../../shared/words';
-import { ownerText, skillSharingText, usedByText } from './skill-labels';
+import { FIND } from '../../../shared/place/find';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { sharedWithText, usedByText } from './skill-labels';
 
 const PAGE_SIZE = 100;
 /** How long typing waits before the search runs. */
 const SEARCH_DELAY_MS = 300;
 
 /**
- * The company's library of skills (ADR-0064, the skills contract §6): the live skills the reader
- * sees, by name (their own, those shared with their groups or with them, and for OWNER and ADMIN
- * every skill), searched on name and description (`?q=`). Each row says its latest version, its
- * owner, whom it is shared with and, for whoever edits it, how many agents pin it. Every member
- * creates skills.
+ * The company's library of skills (ADR-0064, the skills contract §6), the Skills tab of Agents: the
+ * live skills the reader sees, by name (their own, those shared with their groups or with them, and
+ * for OWNER and ADMIN every skill), searched on name and description (`?q=`), with the open one
+ * beside them on a wide screen. Each row says its latest version, what it is for and, for whoever
+ * edits it, how many agents pin it; a wide list also whom it is shared with and its owner. Every
+ * member creates skills.
  */
 @Component({
   selector: 'app-skills',
   imports: [
     RouterLink,
+    RouterOutlet,
     NgIcon,
     HlmButton,
     HlmEmptyImports,
-    HlmInput,
     ErrorState,
+    ...FIND,
+    ListAndPageFrame,
     ListSkeleton,
     LoadMore,
-    PageHeader,
+    PlacePage,
+    ...ROWS,
   ],
-  providers: [provideIcons({ lucideLibraryBig, lucidePlus, lucideSearch })],
+  providers: [provideIcons({ lucideChevronRight, lucideLibraryBig, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
-    <div class="flex flex-col gap-5">
-      <app-page-header
-        title="Skills"
-        description="Know-how agents read when a task fits: a SKILL.md and the files it needs. An agent pins a version; a new version reaches no agent until its editors move the pin."
-      >
-        @if (member()) {
-          <a hlmBtn data-testid="new-skill" [routerLink]="['/c', companyId, 'skills', 'new']">
-            <ng-icon name="lucidePlus" aria-hidden="true" />
-            New skill
-          </a>
-        }
-      </app-page-header>
-
-      <form
-        class="relative sm:max-w-sm"
-        role="search"
-        data-testid="skills-search"
-        (submit)="$event.preventDefault(); search(typed())"
-      >
-        <ng-icon
-          name="lucideSearch"
-          class="text-faint pointer-events-none absolute start-3 top-1/2 -translate-y-1/2"
-          aria-hidden="true"
-        />
-        <input
-          hlmInput
-          id="skills-search"
-          class="w-full ps-9 max-sm:h-11 max-sm:text-base"
-          type="search"
-          autocomplete="off"
-          maxlength="100"
-          placeholder="Find a skill by name or description"
-          aria-label="Find a skill"
-          [value]="typed()"
-          (input)="onType($any($event.target).value)"
-        />
-      </form>
-
-      @if (skills.firstLoad()) {
-        <app-list-skeleton [rows]="3" />
-      } @else if (skills.failed()) {
-        <app-error-state
-          [error]="skills.error()"
-          heading="Couldn't load the skills"
-          (retry)="skills.retry()"
-        />
-      } @else if (skills.empty()) {
-        <div hlmEmpty class="border border-dashed" data-testid="skills-empty">
-          <div hlmEmptyHeader>
-            <div hlmEmptyMedia variant="icon">
-              <ng-icon name="lucideLibraryBig" aria-hidden="true" />
-            </div>
-            <div hlmEmptyTitle>{{ query() ? 'No skill matches' : 'No skills yet' }}</div>
-            <p hlmEmptyDescription>
-              @if (query()) {
-                No skill you see has “{{ query() }}” in its name or description.
-              } @else {
-                A skill is a procedure written once for every agent that needs it: its SKILL.md and
-                any scripts, references or templates. Yours stay private until you share them.
-              }
-            </p>
-          </div>
-          @if (query()) {
-            <div hlmEmptyContent>
-              <button hlmBtn variant="outline" size="sm" type="button" (click)="clear()">
-                Show every skill
-              </button>
-            </div>
-          } @else if (member()) {
-            <div hlmEmptyContent>
-              <a
-                hlmBtn
-                variant="outline"
-                size="sm"
-                [routerLink]="['/c', companyId, 'skills', 'new']"
-              >
-                <ng-icon name="lucidePlus" aria-hidden="true" />
-                Create a skill
-              </a>
-            </div>
+    @let companyId = current.id() ?? '';
+    @let beside = !!at.openId();
+    <app-list-and-page [at]="at">
+      <app-place-page list id="agents" [beside]="beside">
+        <ng-container pageActions>
+          @if (beside) {
+            <app-find-button
+              outlined
+              label="Find a skill"
+              [(open)]="finding"
+              [q]="typed()"
+              (qChange)="onType($event)"
+            />
           }
-        </div>
-      } @else {
-        <ul class="bg-card flex flex-col divide-y rounded-xl border" aria-label="Skills">
-          @for (skill of skills.items(); track skill.id) {
-            <li
-              class="flex min-w-0 flex-col gap-1 px-4 py-3.5"
-              [attr.data-testid]="'skill-' + skill.id"
+          @if (member()) {
+            <a
+              hlmBtn
+              data-testid="new-skill"
+              queryParamsHandling="preserve"
+              [variant]="phone() ? 'outline' : 'default'"
+              [size]="beside ? 'icon' : 'default'"
+              [attr.aria-label]="beside ? 'New skill' : null"
+              [routerLink]="['/c', companyId, 'skills', 'new']"
             >
-              <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <a
-                  class="focus-visible:ring-ring/50 rounded-sm font-mono text-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                  data-testid="skill-link"
-                  [routerLink]="['/c', companyId, 'skills', skill.id]"
-                  >{{ skill.name }}</a
-                >
-                <span
-                  class="bg-secondary text-muted-foreground inline-flex h-6 items-center rounded-full px-2.5 font-mono text-xs font-semibold"
-                  data-testid="skill-version"
-                  [attr.title]="'Its latest version is ' + skill.latestVersion"
-                  >v{{ skill.latestVersion }}</span
-                >
-              </div>
-              <p class="text-muted-foreground text-sm text-pretty">{{ skill.description }}</p>
-              <p class="text-muted-foreground text-xs" data-testid="skill-meta">
-                {{ meta(skill) }}
-              </p>
-            </li>
+              <ng-icon name="lucidePlus" aria-hidden="true" />
+              @if (!beside) {
+                {{ phone() ? 'New' : 'New skill' }}
+              }
+            </a>
           }
-        </ul>
+        </ng-container>
+        <ng-container pageBar>
+          @if (!beside) {
+            <p class="text-muted-foreground text-[0.8125rem] max-md:hidden">
+              A procedure written once, for every agent that needs it.
+            </p>
+          }
+          @if (!nothing() || typed()) {
+            <app-find
+              label="Find a skill"
+              [shown]="!beside"
+              [open]="finding()"
+              [q]="typed()"
+              (qChange)="onType($event)"
+            />
+          }
+        </ng-container>
 
-        @if (skills.moreFailed()) {
+        @if (skills.firstLoad()) {
+          <app-sheet><app-list-skeleton class="block p-4" [rows]="5" /></app-sheet>
+        } @else if (skills.failed()) {
           <app-error-state
+            class="block max-md:p-4"
             [error]="skills.error()"
-            heading="Couldn't load more"
+            heading="Couldn't load the skills"
             (retry)="skills.retry()"
           />
-        } @else if (skills.hasMore()) {
-          <div class="flex justify-center">
-            <app-load-more [list]="skills" />
+        } @else if (skills.empty()) {
+          <div hlmEmpty class="md:bg-card md:rounded-[14px] md:border" data-testid="skills-empty">
+            <div hlmEmptyHeader>
+              <div hlmEmptyMedia variant="icon">
+                <ng-icon name="lucideLibraryBig" aria-hidden="true" />
+              </div>
+              <div hlmEmptyTitle>{{ query() ? 'No skill matches' : 'No skills yet' }}</div>
+              <p hlmEmptyDescription>
+                @if (query()) {
+                  No skill you see has “{{ query() }}” in its name or in what it is for.
+                } @else {
+                  A skill is a procedure written once, for every agent that needs it: how you word a
+                  ticket, what your terms mean. Yours stays private until you share it.
+                }
+              </p>
+            </div>
+            <div hlmEmptyContent>
+              @if (query()) {
+                <button hlmBtn variant="outline" type="button" (click)="clear()">
+                  Show every skill
+                </button>
+              } @else if (member()) {
+                <a
+                  hlmBtn
+                  data-testid="first-skill"
+                  [routerLink]="['/c', companyId, 'skills', 'new']"
+                >
+                  <ng-icon name="lucidePlus" aria-hidden="true" />
+                  New skill
+                </a>
+              }
+            </div>
           </div>
+        } @else {
+          <app-sheet>
+            <app-row-group label="Skills">
+              @for (skill of skills.items(); track skill.id) {
+                <li [attr.data-testid]="'skill-' + skill.id">
+                  <a
+                    app-row
+                    stacked
+                    data-testid="skill-link"
+                    queryParamsHandling="preserve"
+                    [heading]="skill.name"
+                    [selected]="at.openId() === skill.id"
+                    [routerLink]="['/c', companyId, 'skills', skill.id]"
+                  >
+                    <span
+                      rowTag
+                      data-testid="skill-version"
+                      [attr.title]="'Its latest version is ' + skill.latestVersion"
+                      >v{{ skill.latestVersion }}</span
+                    >
+                    <span rowNote>{{ skill.description }}</span>
+                    @if (!beside) {
+                      <span rowEnd>{{ used(skill) }}</span>
+                    }
+                    <span
+                      rowMeta
+                      class="text-muted-foreground grid grid-cols-[5.5rem_9rem_8rem_1.125rem] items-center gap-4 text-start"
+                      data-testid="skill-meta"
+                    >
+                      <span class="truncate">{{ used(skill) }}</span>
+                      <span class="truncate" title="Whom it is shared with">{{
+                        sharing(skill)
+                      }}</span>
+                      <span class="truncate" title="Who owns it">{{ owner(skill) }}</span>
+                      <ng-icon name="lucideChevronRight" size="18" aria-hidden="true" />
+                    </span>
+                  </a>
+                </li>
+              }
+            </app-row-group>
+          </app-sheet>
+          @if (skills.moreFailed()) {
+            <app-error-state
+              class="block max-md:p-4"
+              [error]="skills.error()"
+              heading="Couldn't load more"
+              (retry)="skills.retry()"
+            />
+          } @else if (skills.hasMore()) {
+            <div class="flex justify-center p-4"><app-load-more [list]="skills" /></div>
+          }
         }
-      }
-    </div>
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
   `,
 })
 export class Skills {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly caller = inject(CallerPrincipal);
   protected readonly current = inject(CurrentCompany);
+
+  protected readonly at = listAndPage('skillId');
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  /** The search is open in the narrow list beside a skill. */
+  protected readonly finding = signal(false);
 
   /** `?q=` keeps the skills whose name or description holds it. */
   readonly q = input<string | undefined>(undefined);
@@ -211,6 +249,9 @@ export class Skills {
       }),
   });
 
+  /** There is nothing to search: the library itself is empty. */
+  protected readonly nothing = computed(() => this.skills.empty() && !this.query());
+
   /** The company's groups, to name those a skill is shared with. */
   private readonly groupsRes = resource({
     params: () => this.current.id(),
@@ -224,23 +265,29 @@ export class Skills {
 
   constructor() {
     inject(DestroyRef).onDestroy(() => clearTimeout(this.timer));
+    // A page beside the list changed a skill: the list reads itself again.
+    const changes = inject(ListChanges);
+    let known = changes.count('skills');
+    effect(() => {
+      const now = changes.count('skills');
+      if (now !== known) this.skills.refresh();
+      known = now;
+    });
   }
 
-  /** "Version 3 · owned by Bob Svoboda · shared with Analysts · used by 2 agents". */
-  protected meta(skill: SkillSummary): string {
+  protected used(skill: SkillSummary): string {
+    return usedByText(skill.agentCount);
+  }
+
+  protected sharing(skill: SkillSummary): string {
     const names = this.groupNames();
     const groups = skill.shareGroupIds.flatMap((id) => (names.has(id) ? [names.get(id)!] : []));
-    const sharing = skillSharingText(
-      groups,
-      skill.shareGroupIds.length,
-      [],
-      skill.sharePrincipalIds.length,
-    );
-    const parts = [ownerText(skill.ownerName), sharing.charAt(0).toLowerCase() + sharing.slice(1)];
-    const used = usedByText(skill.agentCount);
-    if (used) parts.push(used.charAt(0).toLowerCase() + used.slice(1));
-    const text = parts.join(' · ');
-    return capitalised(text);
+    return sharedWithText(groups, skill.shareGroupIds.length, [], skill.sharePrincipalIds.length);
+  }
+
+  protected owner(skill: SkillSummary): string {
+    const me = this.caller.id();
+    return me && me === skill.ownerPrincipalId ? 'You' : (skill.ownerName ?? 'The admins');
   }
 
   protected onType(value: string): void {

@@ -10,6 +10,7 @@ import {
   shoot,
   test,
 } from '../fixtures';
+import { openEditorSection } from '../agent-pages';
 
 /**
  * W9, notifications (ADR-0133): an agent whose editor allows it tells the person of its conversation something, which
@@ -76,12 +77,13 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
         await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
 
         await page.goto(appPath(`/agents/${agent.id}/edit`));
-        // A phone shows the sections first.
-        if (phone) await page.getByRole('tab', { name: 'Who it is' }).click();
-        const allowed = page.getByRole('switch', { name: 'It may notify the people it works for' });
+        const runs = await openEditorSection(page, 'runs');
+        const allowed = runs.getByRole('switch', { name: 'Notifications' });
         await expect(allowed).not.toBeChecked();
-        await allowed.click();
+        await runs.getByText('Notifications', { exact: true }).click();
+        await expect(allowed).toBeChecked();
         await page.getByTestId('save-agent').click();
+        await page.getByTestId('confirm-save').click();
         await expect
           .poll(async () => (await alice.get(apiPath(`/agents/${agent.id}`))).notificationsAllowed)
           .toBe(true);

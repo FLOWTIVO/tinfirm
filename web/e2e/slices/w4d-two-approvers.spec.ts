@@ -7,6 +7,7 @@ import {
   shoot,
   test,
 } from '../fixtures';
+import { editorSystem, openEditorSection } from '../agent-pages';
 
 /**
  * W4d, two approvers for a tool (ADR-0124), against the real server: Alice's own agent sets GitHub's comment to
@@ -74,27 +75,22 @@ test.describe('W4d: two approvers for a tool', { tag: ['@app', '@phone'] }, () =
     // Her settings of it name a model: her budget pays for nothing else (MODEL_REQUIRED).
     await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
     try {
-      // The editor shows the setting beside "Needs approval"; the agent's page says it in words.
-      await alicePage.goto(appPath(`/agents/${agent.id}`));
-      const comment = alicePage.locator(`[data-system="${github.id}"] [data-tool=comment]`);
-      await expect(comment.locator('[data-mode]')).toHaveText('Needs two approvers');
+      // The agent's page says it in words, and the editor has it as one of the tool's choices.
+      await alicePage.goto(appPath(`/agents/${agent.id}/access`));
+      await expect(alicePage.locator(`[data-item="TOOL:${github.id}:comment"]`)).toContainText(
+        'Two approvers',
+      );
       await alicePage.goto(appPath(`/agents/${agent.id}/edit`));
-      const sections = alicePage.getByRole('button', { name: 'All sections' });
-      if (await sections.isVisible()) await sections.click();
-      await alicePage
-        .getByRole('tab')
-        .filter({ has: alicePage.getByText('What it may use', { exact: true }) })
-        .click();
-      const expand = alicePage.locator(`[aria-controls="system-body-${github.id}"]`);
-      if ((await expand.getAttribute('aria-expanded')) !== 'true') await expand.click();
-      const row = alicePage.locator(`#system-body-${github.id} [data-tool=comment]`);
-      await expect(row.getByTestId('two-approvers')).toBeChecked();
+      await openEditorSection(alicePage, 'reach');
       await expect(alicePage.getByTestId('two-approvers-hint')).toContainText(
         'two people other than the person who started the conversation',
       );
-      await expect(
-        alicePage.locator(`#system-body-${github.id} [data-tool=get]`).getByTestId('two-approvers'),
-      ).toHaveCount(0);
+      const tools = await editorSystem(alicePage, github.id);
+      const row = tools.locator('[data-tool=comment]');
+      await expect(row.getByTestId('tool-choice')).toHaveText('Two approvers');
+      await expect(tools.locator('[data-tool=get]').getByTestId('tool-choice')).toHaveText(
+        'Allowed',
+      );
       await row.scrollIntoViewIfNeeded();
       await expectNoHorizontalOverflow(alicePage);
       await capture(alicePage, testInfo, 'editor-two-approvers');

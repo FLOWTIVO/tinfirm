@@ -2,7 +2,7 @@
 
 A skill is a procedure written once for every agent that needs it: a `SKILL.md` with the instructions, and any scripts, references or templates it uses. The company keeps its skills in one library, and each agent pins the version of a skill it reads. This page is for every member who writes skills, and for whoever edits agents that use them.
 
-The **Skills** page says it in one line: *Know-how agents read when a task fits: a SKILL.md and the files it needs. An agent pins a version; a new version reaches no agent until its editors move the pin.*
+The **Skills** page says it in one line: *A procedure written once, for every agent that needs it.*
 
 ## What a skill is
 
@@ -20,40 +20,50 @@ A skill adds no rights. Its scripts run in the agent's sandbox, with the agent's
 
 ## The Skills page
 
-**Skills**, a tab of **Agents** in the menu, lists the skills you see: yours, those shared with you or your groups, and for Owners and Admins every skill. **Find a skill by name or description** filters the list. Each row shows the skill's name, latest version and description, and a line such as **Owned by Alice Novak · shared with Analysts · used by 2 agents**.
+**Skills**, a tab of **Agents** in the menu, lists the skills you see: yours, those shared with you or your groups, and for Owners and Admins every skill. **Find a skill** looks in the names and descriptions. Each row shows the skill's name, its latest version, its description and how many agents use it; on a wide screen also whom it is shared with and who owns it.
+
+Choose a skill to open it. On a computer it opens beside the list; on a phone its text, its versions and whom it is shared with are three tabs: **Text**, **Versions** and **Shared with**.
 
 ## Create a skill
 
 1. On **Skills**, choose **New skill**.
-2. Under **Upload from**, pick one:
-    - **Write SKILL.md**: write it in the page. It starts with the front matter to fill in, and the page shows the name it reads. Up to 100,000 characters. This makes a skill of that one file.
+2. Pick how:
+    - **Write it**: fill in the fields, and Tinfirm makes the `SKILL.md` of them. This makes a skill of that one file, of up to 100,000 characters.
     - **Upload a zip**: **Choose a zip** of the skill's folder, with `SKILL.md` at its root or under its one top folder. At most 5 MiB, 200 files, and 5 MiB of files unpacked.
 3. Add a **Note** if you like, such as *First version* (up to 500 characters).
 4. Choose **Create skill**. It is version 1, private to you until you share it.
 
-Tinfirm checks every upload before it stores it: the format, the paths (relative, no `..`, `\` or `:`, no two differing only in case), the sizes, and a scan for credentials. A skill that holds a secret from the company's vault, or a value in a known credential format, is refused, and nothing is stored: *Remove it and upload again.* When a name is taken, the page says so: name the skill otherwise, or upload a new version of that skill from its page.
+| Field | What it takes |
+|---|---|
+| **Name** | Lower-case words with hyphens, such as `write-jira-ticket`. |
+| **When an agent should read it** | The skill's description. The agent reads only this until a task fits, so say what the skill is for and when to use it. |
+| **What it should do** | The instructions, in Markdown. |
+
+**Write the whole SKILL.md** shows the file itself, front matter included, for what the fields do not have, such as a `license`. **Fill in the fields** goes back; nothing you wrote is lost on the way.
+
+Tinfirm checks every upload before it stores it: the format, the paths (relative, no `..`, `\` or `:`, no two differing only in case), the sizes, and a scan for credentials. A skill that holds a secret from the company's vault, or a value in a known credential format, is refused: *It contains a credential. Nothing was stored.* When a name is taken, the page says so: name the skill otherwise, or add a version to that skill from its page.
 
 ## Add a new version
 
 Whoever edits a skill opens it and chooses **New version**. A version keeps the skill's name: the `name` in `SKILL.md` must stay the same.
 
-- **Write SKILL.md** starts from the latest version's `SKILL.md`. A version written this way holds that one file only: the page warns that the latest version's other files are left out. Upload a zip to keep them.
+- **Write it** starts from the latest version's text. A version written this way holds the `SKILL.md` only: when the latest version has other files, the page says how many are left out. Upload a zip to keep them.
 - **What changed** is the note for this version, such as *Adds the acceptance criteria*.
-- **Upload version** stores it. The same files as the latest version store nothing: **Nothing new to store**.
+- **Save version N** stores it. The same files as the latest version store nothing, and the page says so.
 
-*No agent moves to it by itself: their editors see that it is there, and move the pin when they choose.* A skill keeps at most 100 versions; past that, create a new skill.
+No agent moves to it by itself: their editors see that it is there, and move to it when they choose. A skill keeps at most 100 versions; past that, create a new skill.
 
 ## Read a skill's versions
 
-A skill's page shows **Versions**. Each version stays exactly as it was uploaded, with its note, who uploaded it, its files and its size. Open one to see its files and its `SKILL.md`, or download it as a zip named `{name}-v{version}.zip`.
+A skill's page shows its latest version: its text, and its other files. **Versions** lists all of them, each with its note, when it was saved and by whom. *A version never changes. Open one to read it.* An older one says that it is **Not the latest**. The menu under the three dots downloads the version you are reading as a zip, named `{name}-v{version}.zip`.
 
-The page also says how many agents use the skill: *Each agent pins a version. A new version reaches an agent when its editors move the pin; the agent's page tells them it is there.*
+The page also says how many agents use the skill. Each keeps the version it has: a newer one reaches an agent when its editors move it, on the agent's page.
 
 ## Share a skill
 
-A skill is private to its owner until shared, as an agent is. Under **Shared with**, its owner ticks **Groups** and picks **People**, then chooses **Save sharing**. Sharing a skill lets people *see it and add it to the agents they edit*; it does not let them change it.
+A skill is private to its owner until shared, as an agent is. Beside **Shared with**, its owner chooses **Change**, ticks groups and finds people by name or email, then chooses **Save sharing**. Sharing a skill lets people see it and add it to the agents they edit; it does not let them change it.
 
-Taking a share away takes the skill from no agent that already pins it.
+Taking a share away takes the skill from no agent that already has it.
 
 ## Who edits a skill
 
@@ -68,17 +78,17 @@ Any member can create skills and owns those they create. When an owner leaves th
 
 ## Give an agent a skill
 
-Whoever edits an agent chooses its skills, in the editor's **Skills** section (**Edit skills** on the agent's page opens it).
+Whoever edits an agent chooses its skills, in the editor's **Skills** section.
 
-1. Under **The company's library**, find the skill among those you see, and add it. It joins at its latest version.
-2. Under **Its skills**, **Pinned at** shows the version the agent reads. Pick another version to move the pin, back or forward.
+1. Under **Add from the library**, find the skill among those you see, and add it. It joins at its latest version.
+2. In the list of the agent's skills, the version is the one the agent reads. Pick another to move it, back or forward.
 3. Choose **Save**.
 
-An agent holds at most 20 skills, and no two with the same name. **Remove** takes a skill off the agent.
+An agent holds at most 20 skills, and no two with the same name. The cross takes a skill off the agent.
 
-When the library has a newer version than the one an agent pins, its editors see it: **Update to vN** in the editor, **Update to vN available** on the agent's page, and a chip such as **1 skill update** on **Agents**. The pin moves only when an editor moves it, so whoever edits a shared skill changes no agent they cannot edit.
+When the library has a newer version than the one an agent has, its editors see it: **Update to vN** in the editor and among the skills on the agent's page, and *1 skill update* in the list of **Agents**. An agent's version moves only when an editor moves it, so whoever edits a shared skill changes no agent they cannot edit.
 
-A change of an agent's skills makes a new version, as a change of its instructions does. When the agent can act (a tool **Allowed** for writes, a repository with read and write access, or a network host), a skill added or a pin moved waits until each person who uses it accepts it ([Make and share an agent](agents.md#change-an-agent-versions-widening-and-narrowing)); otherwise, and for a skill removed, everyone gets it at their next turn, and each conversation says so. People who see the agent can download the version of each skill it pins from the agent's page.
+A change of an agent's skills makes a new version, as a change of its instructions does. When the agent can act (a tool **Allowed** for writes, a repository with read and write access, or a network host), a skill added or moved waits until each person who uses it accepts it ([Make and share an agent](agents.md#change-an-agent-versions-widening-and-narrowing)); otherwise, and for a skill removed, everyone gets it at their next turn, and each conversation says so. People who see the agent can download the version of each skill it has: **Skills** on the agent's page.
 
 ## How a run gets its skills
 
@@ -88,11 +98,11 @@ A turn of an agent with skills runs only on a runner host that can deliver skill
 
 ## Switch a skill off for yourself
 
-In [My settings](my-settings.md#skills) for an agent, each of its skills is **Read when a task fits** or **Off for your conversations**. A trigger's author does the same for the trigger's runs.
+In [My settings](my-settings.md#skills) of an agent, a switch on each of its skills turns it off for your conversations. A trigger's author does the same for the trigger's runs.
 
 ## Delete a skill
 
-Its owner or an admin chooses **Delete** on the skill's page. The skill leaves the library: nobody can add it to an agent again or move a pin to another of its versions, and its name is free again. You can't undo it.
+Its owner or an admin chooses **Delete skill…** in the menu under the three dots of the skill's page. The skill leaves the library: nobody can add it to an agent again or move an agent to another of its versions, and its name is free again. You can't undo it.
 
-- By default, the agents that pin a version of it keep that version, and their runs still get it. The agent's editor sees **Deleted from the library**, and can remove it.
-- Tick **Also remove it from the N agents that pin it** to take it from them as well. *Their next turns run without it, agents you don't edit included. Each agent's change is recorded in its history and the audit log.*
+- By default, the agents that have it keep the version they have, and their runs still get it. The agent's editor sees **Deleted from the library**, and can remove it.
+- Tick **Also remove it from the N agents** to take it from them as well. They lose it at their next turn, agents you don't edit included. Each agent's change is recorded in its history and the audit log.

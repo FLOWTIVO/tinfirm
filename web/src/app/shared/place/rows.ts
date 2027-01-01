@@ -53,49 +53,62 @@ export class RowGroup {
 }
 
 /**
- * A row of a list (ADR-0146), a link or a button: what leads it (`rowLead`: an `app-tile`), a muted
- * line of who or what kind (`rowOver`) with the time at its end, its name, and one line of state and
- * what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
- * moves under the name, and state and time (or `rowMeta`, which shows only there) have columns. A
- * time that is not said as how long ago comes as `rowTime`.
+ * A row of a list (ADR-0146), a link or a button, or a `div` that opens nothing: what leads it
+ * (`rowLead`: an `app-tile`), a muted line of who or what kind (`rowOver`) with the time at its end,
+ * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
+ * moves under the name, and state and time have columns; before the time stands `rowMeta` (whose it
+ * is), which shows only there; `rowEnd` stands at the end of a narrow row's first line instead. A
+ * short word may follow the name (`rowTag`: a version, "(you)"), and a time that is not said as how
+ * long ago comes as `rowTime`.
+ *
+ * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
  *
  * What acts on the row without opening it stands after it in its `<li class="flex items-center">`.
  */
 @Component({
   // eslint-disable-next-line @angular-eslint/component-selector
-  selector: 'a[app-row], button[app-row]',
+  selector: 'a[app-row], button[app-row], div[app-row]',
   imports: [Time],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     class:
-      'hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:grid-rows-[1fr_auto] @2xl:items-center @2xl:px-4.5 @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]',
+      '[&:is(a,button)]:hover:bg-accent/50 focus-visible:ring-ring/50 grid w-full min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 px-4 py-3 text-start outline-none [grid-template-areas:"lead_over_time"_"lead_title_title"_"lead_note_note"] focus-visible:ring-3 focus-visible:ring-inset @max-2xl:has-[>[data-over]:empty]:[grid-template-areas:"lead_title_time"_"lead_note_note"] @2xl:items-center @2xl:px-4.5 has-[>[data-lead]:empty]:ps-1 @2xl:has-[>[data-lead]:empty]:ps-1.5',
+    '[class]': 'stacked() ? STACKED : COLUMNS',
     '[class.bg-accent!]': 'selected()',
     '[attr.aria-current]': "selected() ? 'page' : null",
   },
   template: `
-    <span class="self-center [grid-area:lead] empty:hidden"><ng-content select="[rowLead]" /></span>
+    <!-- Without one the row starts where its column would end: the gap after it is taken back. -->
+    <span class="self-center [grid-area:lead] empty:hidden" data-lead
+      ><ng-content select="[rowLead]"
+    /></span>
     <span
       class="text-muted-foreground truncate pb-0.5 text-[0.8125rem] leading-[1.125rem] [grid-area:over] empty:hidden @2xl:pt-0.5 @2xl:pb-0"
+      data-over
       ><ng-content select="[rowOver]"
     /></span>
     <span
       class="text-muted-foreground flex items-center justify-end gap-1.5 text-end text-xs leading-[1.125rem] whitespace-nowrap [grid-area:time] empty:hidden @2xl:text-[0.8125rem]"
     >
+      <span
+        class="hidden min-w-0 truncate empty:hidden! @2xl:inline"
+        [class]="time() ? 'flex-1 text-start' : ''"
+        ><ng-content select="[rowMeta]"
+      /></span>
+      <span class="empty:hidden @2xl:hidden"><ng-content select="[rowEnd]" /></span>
       @if (time(); as at) {
         <app-time mode="short" [value]="at" />
       }
-      <span class="hidden empty:hidden! @2xl:inline"><ng-content select="[rowMeta]" /></span>
       <ng-content select="[rowTime]" />
     </span>
     <span
       class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere [grid-area:title] @2xl:line-clamp-1"
       [class.text-muted-foreground]="off()"
       [class]="mono() ? 'font-mono text-sm font-medium!' : ''"
-      >{{ heading() }}
-      @if (after(); as text) {
-        <span class="text-muted-foreground font-normal">{{ text }}</span>
-      }
-    </span>
+      >{{ heading()
+      }}<span class="text-muted-foreground ms-1.5 text-[0.8125rem] font-normal empty:hidden"
+        ><ng-content select="[rowTag]" /></span
+    ></span>
     <span
       class="text-muted-foreground flex min-w-0 items-center gap-1.5 pt-0.5 text-[0.8125rem] leading-[1.1875rem] [grid-area:note] empty:hidden @2xl:pt-0 [&>*:not(app-state)]:truncate"
       ><ng-content select="[rowNote]"
@@ -104,8 +117,6 @@ export class RowGroup {
 })
 export class Row {
   readonly heading = input.required<string>();
-  /** A word after the name, which is not part of it: "(you)". */
-  readonly after = input('');
   /** When it happened last. */
   readonly time = input<string | null>();
   readonly selected = input(false);
@@ -113,6 +124,13 @@ export class Row {
   readonly mono = input(false, { transform: booleanAttribute });
   /** Of something that is off, paused or ended. */
   readonly off = input(false, { transform: booleanAttribute });
+  /** The note says what the thing is, rather than how it stands: it stays under the name. */
+  readonly stacked = input(false, { transform: booleanAttribute });
+
+  protected readonly COLUMNS =
+    '@2xl:grid-cols-[auto_minmax(0,1fr)_var(--row-note,17rem)_var(--row-meta,6.5rem)] @2xl:grid-rows-[1fr_auto] @2xl:[grid-template-areas:"lead_title_note_time"_"lead_over_note_time"]';
+  protected readonly STACKED =
+    '@2xl:grid-cols-[auto_minmax(0,1fr)_auto] @2xl:[grid-template-areas:"lead_title_time"_"lead_note_time"]';
 }
 
 /**

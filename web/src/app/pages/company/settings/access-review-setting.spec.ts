@@ -54,8 +54,8 @@ describe('AccessReviewSetting (ADR-0128)', () => {
     });
     const rows = [...page.find('access-reviews-due')!.querySelectorAll('a')];
     expect(rows.map((a) => a.getAttribute('href'))).toEqual([
-      `/c/c1/agents/${IDS.agent}#access-review`,
-      '/c/c1/agents/a-orphan#access-review',
+      `/c/c1/agents/${IDS.agent}/access`,
+      '/c/c1/agents/a-orphan/access',
     ]);
     expect(words(rows[0])).toMatch(/Business analyst.*Since.*Bob Svoboda · never reviewed/);
     expect(words(rows[1])).toMatch(/Tester.*no owner, the admins’ · last on/);

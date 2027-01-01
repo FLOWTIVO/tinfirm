@@ -94,10 +94,9 @@ const INTERVALS = [30, 60, 90, 180, 365];
                     <li>
                       <a
                         app-row
-                        fragment="access-review"
                         style="--row-note: minmax(0, 20rem); --row-meta: 0"
                         [heading]="item.agentName"
-                        [routerLink]="['/c', current.id(), 'agents', item.agentId]"
+                        [routerLink]="['/c', current.id(), 'agents', item.agentId, 'access']"
                       >
                         <app-tile rowLead [agent]="item.agentName" />
                         <app-state rowNote tone="human"

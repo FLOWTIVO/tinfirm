@@ -466,7 +466,7 @@ describe('TriggerPage', () => {
     });
     const memory = el.querySelector<HTMLElement>('#memory')!;
     expect(words(memory.querySelector('[data-testid=memory-proposals]'))).toContain(
-      'm2 · about Jira · proposed',
+      'About Jira,',
     );
     expect(memory.querySelector('[data-testid=accept-note]')).not.toBeNull();
   });

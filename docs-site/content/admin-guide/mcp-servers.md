@@ -11,7 +11,7 @@ What every system shares, such as credentials, lending, **Test**, pausing and re
 | Register | You register the server on **Systems**, with its endpoint, and say whether it needs an account |
 | Account | Each call acts with an account: a person's own, a company credential lent to a group or a service account, or none for a server that checks no credential |
 | Catalogue | Tinfirm reads the server's tools by itself, right after you add the server and every few hours. You confirm whether each one reads or writes, and may switch any off |
-| Agent | Whoever edits an agent gives it the server's tools, each **Allowed** or **Needs approval** |
+| Agent | Whoever edits an agent gives it the server's tools, each **Allowed** or **Asks first** |
 | Run | A run lists the agent's tools as `{handle}_{tool}`, for example `crm_search_customers`. The Tinfirm server makes each call with the conversation's account and gives the result to the agent |
 
 The agent never sees the server's address or token, and cannot call a tool it was not given. Your server sees the account the conversation acts with, and answers each person by its own rules.
@@ -111,7 +111,7 @@ Confirmed tools are listed under **Confirmed**, where the **Reads** and **Writes
 
 ## Give the tools to agents
 
-On an agent's page, whoever may edit it adds the server under **Systems and tools**, **Add a system** ([Make and share an agent](../user-guide/agents.md)). A server new to the agent brings every tool it offers: confirmed reads **Allowed**, writes and unconfirmed tools **Needs approval**. **Needs approval** makes each call wait for an approval, from the person in their own conversation, or from the trigger's team.
+In an agent's editor, whoever may edit it adds the server under **What it may use**, **Add a system** ([Make and share an agent](../user-guide/agents.md)). A server new to the agent brings every tool it offers: confirmed reads **Allowed**, writes and unconfirmed tools **Asks first**. **Asks first** makes each call wait for an approval, from the person in their own conversation, or from the trigger's team.
 
 - An **Allowed** tool that later counts as a write, because you confirmed it writes or a refresh dropped its confirmation, needs approval again until the agent's editor allows it again.
 - A person's settings, or a trigger's, may switch the server off or make an allowed tool need approval, never the reverse.
@@ -185,7 +185,7 @@ The company decides whether members may do this, under **Settings**, **What memb
 - **A credential is the company's.** Whoever it is lent to acts at the server as its user. Lend it read-only where you can, and give its user at the server only what the groups and service accounts that borrow it need.
 - **The server receives what agents pass to its tools.** A call's arguments go to the server as the agent wrote them, a read tool's too, and they can include what the agent read elsewhere in the conversation: a ticket, a file, another system's answer. Nothing asks before such a call. The server's page says so under its name, and calls a server that is neither on one of your operator's internal hosts nor reached through one of their networks, a member's own included, *a third-party server*. Give an agent a third-party server's tools only where what its conversations read may go there. A call's arguments are at most 64 KiB as JSON; a larger call is refused and nothing is sent.
 - **What a tool returns comes from outside.** A tool that reads a ticket or a web page can return text written to steer the agent. Tinfirm tells the agent that tool results are other people's words, but the agent may still follow them. Give agents that read such content no tool that writes to anything they could be steered against.
-- **Confirm effects as they are.** Tinfirm knows a write only by your word. Leave writes at **Needs approval** on agents unless their work needs otherwise, and switch off what no agent should call.
+- **Confirm effects as they are.** Tinfirm knows a write only by your word. Leave writes at **Asks first** on agents unless their work needs otherwise, and switch off what no agent should call.
 - **Rotate a token** by storing the new one on the credential, or a member on their account, then revoking the old one at the server.
 - **The Tinfirm server calls the endpoint you entered**, with the account's token. If it should reach nothing else on your network, ask your operator to limit its outbound traffic to the systems it needs.
 

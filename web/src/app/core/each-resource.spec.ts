@@ -56,6 +56,19 @@ describe('eachResource', () => {
     expect(reads.of('a')?.value).toBe('c2-a');
   });
 
+  it('forgets what was read once nothing may be asked, and reads it again after', async () => {
+    const reads = create();
+    params.set({ companyId: 'c1', ids: ['a'] });
+    await settle();
+    params.set(undefined);
+    await settle();
+    expect(reads.of('a')).toBeNull();
+    params.set({ companyId: 'c1', ids: ['a'] });
+    await settle();
+    expect(reads.of('a')?.value).toBe('c1-a');
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('takes a value the server answered to a change', async () => {
     const reads = create();
     params.set({ companyId: 'c1', ids: ['a'] });

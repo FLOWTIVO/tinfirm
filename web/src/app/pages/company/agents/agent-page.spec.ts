@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { Agent, Role } from '../../../api/generated/models';
+import { ListChanges } from '../../../core/list-changes';
 import {
   aMyAccount,
   anAccessReview,
@@ -10,20 +11,30 @@ import {
   anAgentSkill,
   aModelAccess,
   aReadiness,
+  aTestCase,
   aWidening,
   IDS,
 } from '../../../testing/fixtures';
+import { type Answer, Refuse, serve } from '../../../testing/serve';
 import {
   fakeCurrentCompany,
   fakeNotify,
-  problem,
+  fakeScreen,
   provideTestHttp,
   settle,
 } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { AgentPage } from './agent-page';
 
 const API = '/api/companies/c1';
 const AGENT = `${API}/agents/${IDS.agent}`;
+
+/** The agent as Alice sees it: her role, the screen's width in rem, and the part of the address. */
+interface At {
+  readonly role?: Role;
+  readonly rem?: number;
+  readonly part?: string;
+}
 
 describe('AgentPage', () => {
   let fixture: ComponentFixture<AgentPage>;
@@ -31,7 +42,8 @@ describe('AgentPage', () => {
   let el: HTMLElement;
   let notify: ReturnType<typeof fakeNotify>['notify'];
 
-  async function open(agent: Agent | null, role: Role = 'MEMBER'): Promise<void> {
+  async function open(agent: Agent | Refuse, { role = 'MEMBER', rem = 64, part }: At = {}) {
+    fakeScreen(rem);
     const notifier = fakeNotify();
     notify = notifier.notify;
     TestBed.configureTestingModule({
@@ -47,88 +59,149 @@ describe('AgentPage', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AgentPage);
     fixture.componentRef.setInput('agentId', IDS.agent);
+    fixture.componentRef.setInput('part', part);
     el = fixture.nativeElement;
-    await settle();
-    const req = http.expectOne(AGENT);
-    if (agent) req.flush(agent);
-    else req.flush(problem(404, undefined), { status: 404, statusText: 'Not Found' });
-    await settle();
-    answerAround();
-    await settle();
+    return answer({ [`GET ${AGENT}`]: agent });
   }
 
-  /** The reader's readiness, accounts and model access, whenever the page asks. */
-  function answerAround(): void {
-    for (const req of http.match(`${AGENT}/readiness`)) req.flush(aReadiness());
-    for (const req of http.match(`${API}/me/accounts`)) {
-      req.flush({ items: [aMyAccount()] });
-    }
-    for (const req of http.match(`${API}/me/model-access`)) req.flush(aModelAccess());
-    for (const req of http.match(`${AGENT}/access-review`)) req.flush(anAccessReview());
-  }
+  /** What the page reads around the agent, and what a step of the reader's answers. */
+  const answer = (routes: Record<string, Answer> = {}) =>
+    serve(http, {
+      [`GET ${AGENT}/readiness`]: aReadiness(),
+      [`GET ${AGENT}/access-review`]: anAccessReview(),
+      [`GET ${AGENT}/test-cases`]: { items: [aTestCase()] },
+      [`GET ${API}/me/accounts`]: { items: [aMyAccount()] },
+      [`GET ${API}/me/model-access`]: aModelAccess(),
+      ...routes,
+    });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    vi.unstubAllGlobals();
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
+  });
 
   const body = () => document.body;
+  const q = <T extends Element = HTMLElement>(id: string) =>
+    body().querySelector<T>(`[data-testid=${id}]`);
+  const navigate = () => TestBed.inject(Router).navigate;
+  async function press(id: string): Promise<void> {
+    q<HTMLButtonElement>(id)!.click();
+    await settle();
+  }
+  /** Opens the menu behind the three dots and takes an action of it. */
+  async function act(id: string): Promise<void> {
+    await press('agent-menu');
+    await press(id);
+  }
 
-  it('says what it may use, and who acts and who pays when the reader uses it', async () => {
+  it('says what it does and, folded, who acts and who pays, whom it is shared with and its version', async () => {
     await open(anAgent());
-    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Business analyst');
-    const when = el.querySelector('[data-testid=when-you-use-it]')!;
-    expect(when.textContent).toContain(
-      'An agent holds no credentials: it acts as whoever uses it.',
-    );
-    expect(
-      [...when.querySelectorAll('[data-part=acts] li')].map((li) => li.textContent?.trim()),
-    ).toEqual(['GitHub: your own account', 'Jira: connect when first needed']);
+    expect(words(q('page-title'))).toBe('Business analyst');
+    expect(words(q('agent-handle'))).toBe('@ba');
+    expect([...el.querySelectorAll('[role=tab]')].map((t) => words(t))).toEqual([
+      'About',
+      'Access',
+      'My settings',
+    ]);
+    const when = q('when-you-use-it')!;
+    expect([...when.querySelectorAll('[data-part=acts] li')].map((li) => words(li))).toEqual([
+      'GitHub: your own account',
+      'Jira: connect when first needed',
+    ]);
     expect(when.querySelector('[data-part=pays]')?.textContent).toContain(
       'Your budget: $38.20 of $50.00 left',
     );
-
-    const modes = [...el.querySelectorAll('[data-system] [data-tool]')].map((li) => [
-      li.getAttribute('data-tool'),
-      li.querySelector('[data-mode]')?.textContent?.trim(),
-    ]);
-    expect(modes).toEqual([
-      ['get_file_contents', 'Allowed'],
-      ['create_pull_request', 'Needs your approval'],
-      ['add_comment', 'Allowed'],
-    ]);
-    expect(el.querySelector(`[data-repository="${IDS.shopRepo}"] [data-access]`)?.textContent).toBe(
-      'read-only',
+    expect(words(q('agent-sharing'))).toContain('Shared with Analysts');
+    expect(words(q('agent-version'))).toContain('Version 4');
+    expect(words(q('agent-instructions'))).toBe(
+      'Instructions Read the issue and the code, then write a brief.',
     );
-    expect(el.querySelector('[data-testid=agent-sharing]')?.textContent).toContain(
-      'Shared with Analysts.',
-    );
-    expect(el.querySelector('[data-testid=edit-agent]')).toBeNull();
-    expect(el.querySelector('[data-testid=agent-tests]')).toBeNull();
-    expect(el.querySelector('[data-testid=widening-card]')).toBeNull();
+    expect(q('talk-to')?.getAttribute('href')).toContain('/conversations/new?agentId=');
+    expect(q('edit-agent')).toBeNull();
+    expect(q('agent-tests')).toBeNull();
+    expect(q('widening-notice')).toBeNull();
   });
 
-  it('shows the orange widening card, and reads the agent again once accepted', async () => {
-    await open(
-      anAgent({ version: 6, acceptedVersion: 4, wideningPending: true, widening: aWidening() }),
+  it('leads its editors to Edit and to its test cases', async () => {
+    await open(anAgent({ editableByMe: true }));
+    expect(q('edit-agent')?.getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}/edit`);
+    expect(q('agent-tests')?.getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}/tests`);
+    expect(words(q('agent-tests'))).toContain('Test cases');
+  });
+
+  it('puts the instructions behind a row on a phone, and Talk to at its foot', async () => {
+    await open(anAgent({ editableByMe: true }), { rem: 24 });
+    expect(q('agent-instructions')).toBeNull();
+    expect(q('instructions-row')?.getAttribute('href')).toBe(
+      `/c/c1/agents/${IDS.agent}/instructions`,
     );
-    expect(
-      el.querySelector('[data-testid=agent-meta]')?.textContent?.replace(/\s+/g, ' '),
-    ).toContain('Version 6 (you use 4)');
-    const card = el.querySelector('[data-testid=widening-card]')!;
-    expect(card.classList).toContain('border-human');
-    el.querySelector<HTMLButtonElement>('[data-testid=accept-version]')!.click();
+    expect(words(q('page-foot'))).toBe('Talk to Business analyst');
+
+    fixture.componentRef.setInput('part', 'instructions');
     await settle();
-    const accept = http.expectOne({ method: 'POST', url: `${AGENT}/accept` });
-    expect(accept.request.body).toEqual({ version: 6 });
-    accept.flush(anAgentSettings({ acceptedVersion: 6, currentVersion: 6 }));
-    await settle();
-    http.expectOne(AGENT).flush(anAgent({ version: 6, acceptedVersion: 6 }));
-    await settle();
-    answerAround();
-    await settle();
-    expect(el.querySelector('[data-testid=widening-card]')).toBeNull();
+    expect(words(q('page-title'))).toBe('Instructions');
+    expect(el.querySelectorAll('[role=tab]')).toHaveLength(0);
+    expect(words(q('agent-instructions'))).toBe('Read the issue and the code, then write a brief.');
+    expect(q('page-back')?.getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}`);
+    expect(q('edit-agent')?.getAttribute('href')).toBe(
+      `/c/c1/agents/${IDS.agent}/edit?tab=instructions`,
+    );
+    expect(q('page-foot')).toBeNull();
+  });
+
+  it('opens a tab at its own address, and keeps the list’s filter', async () => {
+    await open(anAgent());
+    await press('tab-access');
+    expect(navigate()).toHaveBeenCalledWith(['/c', 'c1', 'agents', IDS.agent, 'access'], {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
+    fixture.componentRef.setInput('part', 'access');
+    await answer();
+    expect(q('agent-access')).not.toBeNull();
+    // What is known of its use is for its editors (ADR-0128).
+    expect(q('access-review-summary')).toBeNull();
+  });
+
+  it('says that a new version waits, and accepts it once the reader has seen what it adds', async () => {
+    const waiting = anAgent({
+      version: 6,
+      acceptedVersion: 4,
+      wideningPending: true,
+      widening: aWidening(),
+    });
+    await open(waiting);
+    const notice = q('widening-notice')!;
+    expect(notice.dataset['tone']).toBe('human');
+    expect(words(notice)).toBe(
+      'Version 6 may do more. Your conversations keep version 4 until you accept it. Look at version 6',
+    );
+    expect(q('review-version')?.getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}/version`);
+
+    fixture.componentRef.setInput('part', 'version');
+    await answer();
+    expect(words(q('page-title'))).toBe('New version of Business analyst');
+    expect(el.querySelector('[data-section=tools]')?.textContent).toContain('Open a pull request');
+    const list = TestBed.inject(ListChanges);
+    await press('accept-version');
+    const served = await answer({
+      [`POST ${AGENT}/accept`]: anAgentSettings({ acceptedVersion: 6, currentVersion: 6 }),
+      [`GET ${AGENT}`]: anAgent({ version: 6, acceptedVersion: 6 }),
+    });
+    expect(served[0].request.body).toEqual({ version: 6 });
+    expect(list.count('agents')).toBe(1);
+    expect(navigate()).toHaveBeenCalledWith(['/c', 'c1', 'agents', IDS.agent], {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
     expect(notify.success).toHaveBeenCalledWith(
       'Version accepted',
       'Your conversations use it from their next turn.',
     );
+    // Nothing waits any more: the address of the version shows the agent.
+    expect(words(q('page-title'))).toBe('Business analyst');
+    expect(q('widening-notice')).toBeNull();
   });
 
   it('names the people it is shared with on their own beside its groups', async () => {
@@ -137,11 +210,11 @@ describe('AgentPage', () => {
         memberShares: [{ principalId: IDS.carol, userId: IDS.carolUser, name: 'Carol Dvořák' }],
       }),
     );
-    const sharing = el.querySelector('[data-testid=agent-sharing]');
+    const sharing = q('agent-sharing');
     expect(sharing?.querySelector(`[data-person="${IDS.carol}"]`)?.textContent).toContain(
       'Carol Dvořák',
     );
-    expect(sharing?.textContent).toContain('Shared with Analysts and Carol Dvořák.');
+    expect(words(sharing)).toContain('Analysts and Carol Dvořák');
   });
 
   it('warns where runs that start from outside the company would run in a container (ADR-0113)', async () => {
@@ -157,10 +230,8 @@ describe('AgentPage', () => {
         },
       }),
     );
-    expect(el.querySelector('[data-testid=container-warning]')?.textContent).toContain(
-      'can start from outside the company',
-    );
-    expect(el.querySelector('[data-testid=isolation-unavailable]')).toBeNull();
+    expect(q('container-warning')?.textContent).toContain('can start from outside the company');
+    expect(q('isolation-unavailable')).toBeNull();
   });
 
   it('says when no runner host reports the level chosen for it', async () => {
@@ -175,80 +246,75 @@ describe('AgentPage', () => {
         },
       }),
     );
-    expect(el.querySelector('[data-testid=isolation-unavailable]')?.textContent).toContain(
+    expect(q('isolation-unavailable')?.textContent).toContain(
       'No company runner host reports vm-jail any more',
     );
-    expect(el.querySelector('[data-testid=container-warning]')).toBeNull();
+    expect(q('container-warning')).toBeNull();
   });
 
-  it('tells a reader who may not use it whom to ask, and reads no readiness', async () => {
-    await open(anAgent({ usableByMe: false, acceptedVersion: null }), 'ADMIN');
-    expect(el.querySelector('[data-testid=not-usable]')?.textContent).toContain(
+  it('tells a reader who may not use it whom to ask, and offers no settings', async () => {
+    await open(anAgent({ usableByMe: false, acceptedVersion: null }), {
+      role: 'ADMIN',
+      part: 'settings',
+    });
+    expect(q('not-usable')?.textContent).toContain(
       'Shared with Analysts; ask its owner Bob Svoboda to share it with you.',
     );
-    expect(el.querySelector('[data-testid=when-you-use-it]')).toBeNull();
-    expect(el.querySelector('[data-testid=talk-to]')).toBeNull();
+    expect(q('when-you-use-it')).toBeNull();
+    expect(q('talk-to')).toBeNull();
+    expect(q('tab-settings')).toBeNull();
+    expect(q('my-settings')).toBeNull();
   });
 
-  it('shows the access review to whoever may edit the agent, and to nobody else (ADR-0128)', async () => {
-    await open(anAgent());
-    expect(el.querySelector('[data-testid=access-review]')).toBeNull();
-    TestBed.resetTestingModule();
-    await open(anAgent({ editableByMe: true }));
-    const review = el.querySelector('[data-testid=access-review]')!;
-    expect(review.querySelector('[data-testid=access-review-summary]')?.textContent).toContain(
-      '2 of 3 tools unused',
-    );
+  it('lets a Viewer read it, and says what they cannot do', async () => {
+    await open(anAgent(), { role: 'VIEWER' });
+    expect(q('viewer-notice')).not.toBeNull();
+    expect(q('talk-to')).toBeNull();
+    expect(q('tab-settings')).toBeNull();
   });
 
-  it('pauses the agent, stopping the turns that run when asked to', async () => {
+  it('pauses the agent, stopping the turns that run when asked to, and resumes it', async () => {
     await open(anAgent({ editableByMe: true }));
-    el.querySelector<HTMLButtonElement>('[data-testid=pause-agent]')!.click();
-    await settle();
-    body().querySelector<HTMLInputElement>('[data-testid=stop-running]')!.click();
-    body().querySelector<HTMLButtonElement>('[data-testid=confirm-pause]')!.click();
-    await settle();
-    const req = http.expectOne({ method: 'POST', url: `${AGENT}/pause` });
-    expect(req.request.body).toEqual({ stopRunning: true });
-    req.flush(anAgent({ editableByMe: true, status: 'PAUSED', pausedAt: '2026-10-12T08:00:00Z' }));
-    await settle();
-    answerAround();
-    await settle();
-    expect(el.querySelector('[data-testid=paused-banner]')?.textContent).toContain(
-      'Business analyst is paused; its turns wait.',
-    );
-    expect(el.querySelector('[data-testid=paused-banner]')?.className).not.toContain('human');
+    await act('pause-agent');
+    await press('stop-running');
+    await press('confirm-pause');
+    const paused = anAgent({
+      editableByMe: true,
+      status: 'PAUSED',
+      pausedAt: '2026-10-12T08:00:00Z',
+    });
+    const served = await answer({ [`POST ${AGENT}/pause`]: paused });
+    expect(served[0].request.body).toEqual({ stopRunning: true });
+    expect(words(q('agent-status'))).toBe('· Paused');
+    expect(words(q('paused-banner'))).toContain('Paused since Oct 12, 2026. Its turns wait.');
+    expect(q('paused-banner')?.dataset['tone']).toBe('muted');
+    expect(TestBed.inject(ListChanges).count('agents')).toBe(1);
 
-    el.querySelector<HTMLButtonElement>('[data-testid=resume-agent]')!.click();
-    await settle();
-    http
-      .expectOne({ method: 'POST', url: `${AGENT}/resume` })
-      .flush(anAgent({ editableByMe: true }));
-    await settle();
-    answerAround();
-    await settle();
-    expect(el.querySelector('[data-testid=paused-banner]')).toBeNull();
+    await press('resume-agent');
+    await answer({ [`POST ${AGENT}/resume`]: anAgent({ editableByMe: true }) });
+    expect(q('paused-banner')).toBeNull();
+    expect(q('agent-status')).toBeNull();
   });
 
   it('keeps the agent while a run of it is active, and says why', async () => {
     await open(anAgent({ editableByMe: true }));
-    el.querySelector<HTMLButtonElement>('[data-testid=delete-agent]')!.click();
-    await settle();
-    body().querySelector<HTMLButtonElement>('[data-testid=confirm-delete]')!.click();
-    await settle();
-    http
-      .expectOne({ method: 'DELETE', url: AGENT })
-      .flush(problem(409, 'AGENT_HAS_ACTIVE_RUNS'), { status: 409, statusText: 'Conflict' });
-    await settle();
-    expect(body().querySelector('[data-testid=delete-error]')?.textContent).toContain(
-      'A run of this agent is queued or running.',
-    );
+    await act('delete-agent');
+    await press('confirm-delete');
+    await answer({ [`DELETE ${AGENT}`]: new Refuse(409, 'AGENT_HAS_ACTIVE_RUNS') });
+    expect(q('delete-error')?.textContent).toContain('A run of this agent is queued or running.');
+
+    await press('confirm-delete');
+    await answer({ [`DELETE ${AGENT}`]: null });
+    expect(navigate()).toHaveBeenCalledWith(['/c', 'c1', 'agents'], {
+      queryParamsHandling: 'preserve',
+    });
+    expect(TestBed.inject(ListChanges).count('agents')).toBe(1);
   });
 
   it('shows the not-found page and nothing more for an agent the reader does not see', async () => {
-    await open(null);
+    await open(new Refuse(404, 'NOT_FOUND'));
     expect(el.querySelector('app-not-found')).not.toBeNull();
-    expect(el.querySelector('[data-testid=agent-header]')).toBeNull();
+    expect(q('agent-page')).toBeNull();
   });
 
   describe('its skills (ADR-0064)', () => {
@@ -265,8 +331,6 @@ describe('AgentPage', () => {
     ];
     const row = (id: string) =>
       el.querySelector<HTMLElement>(`[data-testid=agent-skills] [data-skill="${id}"]`)!;
-    const words = (node: Element | null | undefined) =>
-      node?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
 
     it('lets whoever sees the agent download each skill at the version it pins', async () => {
       await open(anAgent({ skills }));
@@ -283,7 +347,7 @@ describe('AgentPage', () => {
       );
       expect(download.getAttribute('download')).toBe('write-jira-ticket-v2.zip');
       expect(words(row('sk-ask-the-wiki').querySelector('[data-testid=skill-deleted]'))).toBe(
-        'Deleted from the library',
+        'Deleted from the library ·',
       );
       expect(el.querySelector('[data-testid=edit-skills]')).toBeNull();
     });
@@ -291,7 +355,7 @@ describe('AgentPage', () => {
     it('tells its editors of an update, and where to move the pin', async () => {
       await open(anAgent({ editableByMe: true, skills }));
       const update = row(IDS.skill).querySelector('[data-testid=skill-update]')!;
-      expect(words(update)).toBe('Update to v3 available');
+      expect(words(update)).toBe('Update to v3');
       expect(update.getAttribute('href')).toBe(`/c/c1/agents/${IDS.agent}/edit?tab=skills`);
       expect(row(IDS.skill).querySelector('a[data-testid=skill-name]')?.getAttribute('href')).toBe(
         `/c/c1/skills/${IDS.skill}`,
@@ -313,20 +377,13 @@ describe('AgentPage', () => {
   });
 
   describe('its menu (ADR-0139)', () => {
-    const item = (testid: string) =>
-      body().querySelector<HTMLButtonElement>(`[data-testid=${testid}]`);
-    async function openMenu(): Promise<void> {
-      el.querySelector<HTMLButtonElement>('[data-testid=agent-menu]')!.click();
-      await settle();
-    }
-
     it('copies it into a new agent, and exports it as a file', async () => {
       await open(anAgent());
-      await openMenu();
-      expect(item('import-change')).toBeNull();
-      item('duplicate-agent')!.click();
-      await settle();
-      expect(TestBed.inject(Router).navigate).toHaveBeenCalledWith(['/c', 'c1', 'agents', 'new'], {
+      await press('agent-menu');
+      expect(q('import-change')).toBeNull();
+      expect(q('pause-agent')).toBeNull();
+      await press('duplicate-agent');
+      expect(navigate()).toHaveBeenCalledWith(['/c', 'c1', 'agents', 'new'], {
         queryParams: { from: IDS.agent },
       });
       const saved = vi
@@ -334,11 +391,8 @@ describe('AgentPage', () => {
         .mockImplementation(() => undefined);
       URL.createObjectURL = vi.fn(() => 'blob:file');
       URL.revokeObjectURL = vi.fn();
-      await openMenu();
-      item('export-agent')!.click();
-      await settle();
-      http.expectOne(`${AGENT}/file`).flush(new Blob(['---']));
-      await settle();
+      await act('export-agent');
+      await answer({ [`GET ${AGENT}/file`]: new Blob(['---']) });
       expect((saved.mock.contexts[0] as HTMLAnchorElement).download).toBe(
         `${anAgent().handle}.agent.md`,
       );
@@ -347,17 +401,16 @@ describe('AgentPage', () => {
 
     it('imports a change for whoever edits it', async () => {
       await open(anAgent({ editableByMe: true }));
-      await openMenu();
-      item('import-change')!.click();
-      await settle();
-      expect(item('agent-import-dialog')?.textContent).toContain(
+      await act('import-change');
+      expect(q('agent-import-dialog')?.textContent).toContain(
         'Import a change of Business analyst',
       );
     });
 
     it('offers none of it on an agent that ships with Tinfirm', async () => {
       await open(anAgent({ builtIn: true }));
-      expect(el.querySelector('[data-testid=agent-menu]')).toBeNull();
+      expect(q('agent-menu')).toBeNull();
+      expect(words(q('agent-sharing'))).toContain('Every member');
     });
   });
 });
