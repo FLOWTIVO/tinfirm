@@ -2,6 +2,7 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import type { AgentSummary, Role } from '../../../api/generated/models';
+import { CallerPrincipal } from '../../../core/caller-principal';
 import { ListChanges } from '../../../core/list-changes';
 import { anAgentSummary } from '../../../testing/fixtures';
 import { serve } from '../../../testing/serve';
@@ -34,6 +35,7 @@ describe('Agents', () => {
         ...provideTestHttp(),
         fakeCurrentCompany(options.role === undefined ? 'MEMBER' : options.role).provider,
         fakeNotify().provider,
+        { provide: CallerPrincipal, useValue: { id: () => 'p-me' } },
       ],
     });
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
@@ -67,7 +69,13 @@ describe('Agents', () => {
 
   it('lists the agents the reader may use, those with a version to accept first', async () => {
     const url = await open([
-      anAgentSummary({ id: 'a2', name: 'Release notes', handle: 'rn', status: 'PAUSED' }),
+      anAgentSummary({
+        id: 'a2',
+        name: 'Release notes',
+        handle: 'rn',
+        status: 'PAUSED',
+        ownerPrincipalId: 'p-me',
+      }),
       anAgentSummary({ wideningPending: true }),
     ]);
     expect(url).toContain('usable=true');
@@ -98,6 +106,7 @@ describe('Agents', () => {
     expect(words(rn.querySelector('[data-testid=agent-note]'))).toBe(
       '· Its turns wait until it is resumed',
     );
+    expect(words(rn.querySelector('[data-testid=agent-meta]'))).toContain('You');
   });
 
   it('shows one group without a heading when nothing waits', async () => {

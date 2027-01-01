@@ -15,6 +15,7 @@ import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { Api } from '../../../api/generated/api';
 import { listAgents } from '../../../api/generated/functions';
 import type { AgentSummary } from '../../../api/generated/models';
+import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
 import { listAndPage } from '../../../core/list-and-page';
 import { ListChanges } from '../../../core/list-changes';
@@ -254,6 +255,7 @@ interface AgentRow {
 export class Agents {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly caller = inject(CallerPrincipal);
   protected readonly current = inject(CurrentCompany);
 
   protected readonly at = listAndPage('agentId');
@@ -381,6 +383,8 @@ export class Agents {
   }
 
   protected owner(agent: AgentSummary): string {
-    return agent.builtIn ? 'Tinfirm' : (agent.ownerName ?? '');
+    if (agent.builtIn) return 'Tinfirm';
+    const me = this.caller.id();
+    return me && me === agent.ownerPrincipalId ? 'You' : (agent.ownerName ?? 'The admins');
   }
 }
