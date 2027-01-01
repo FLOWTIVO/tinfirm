@@ -2,179 +2,334 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
-  input,
   signal,
-  viewChild,
+  untracked,
 } from '@angular/core';
-import { email, form, FormField, maxLength, required, submit } from '@angular/forms/signals';
-import { NgTemplateOutlet } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideCirclePause,
-  lucidePlus,
-  lucideSearch,
-  lucideTriangleAlert,
-  lucideUserPlus,
-  lucideUsers,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideChevronDown, lucideSearchX, lucideUserPlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { Api } from '../../../api/generated/api';
-import { addMember } from '../../../api/generated/functions';
-import type { Member, Role } from '../../../api/generated/models';
-import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
-import { Notify } from '../../../core/notify';
-import { assignableRoles, can, ROLE_DESCRIPTIONS, ROLE_LABELS } from '../../../core/permissions';
+import { listAndPage } from '../../../core/list-and-page';
+import { ROLE_LABELS } from '../../../core/permissions';
 import { Session } from '../../../core/session';
 import { ErrorState } from '../../../shared/error-state';
-import { firstError, initials } from '../../../shared/forms';
 import { seatsFull, seatsLine } from '../../../shared/licence-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { PageHeader } from '../../../shared/page-header';
-import { RoleBadge } from '../../../shared/role-badge';
-import { Groups } from '../groups/groups';
-import { MemberDialog, ROLE_CARD, ROLE_DOT } from './member-dialog';
+import { LoadMore } from '../../../shared/load-more';
+import { Tick } from '../../../shared/place/choice';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { Panel } from '../../../shared/place/panel';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { SearchBox } from '../../../shared/place/search-box';
+import { plural } from '../../../shared/words';
+import { AddMemberPanel } from './add-member-panel';
 import { MembersData } from './members-data';
 import {
-  accountsLine,
   addedOn,
   emptyTitle,
   filterCounts,
-  isMemberFilter,
   MEMBER_FILTERS,
   type MemberFilter,
   matchesMember,
+  memberWords,
 } from './members-view';
-import { OpenDepartures } from './open-departures';
 
 /**
- * The people of the company and their roles (CONVENTIONS §6), with the groups they form in the
- * `?tab=groups` tab (plan §3). A calm list: who, the role, the accounts' status in one line (I4),
- * suspended or not, when added; searched and filtered by role. A member opens in a dialog where
- * owners and admins change the role (asked first), see their accounts, put them in groups, read
- * their budget, and suspend, resume or remove them (the package 6 contract, §5.4 and §5.5). A
- * banner leads to the checklist of a member who left while it is open.
+ * People › Members (ADR-0146): who is in the company, as what (CONVENTIONS §6), and whether
+ * something of theirs needs attention; searched, and filtered by role. A member opens as a page
+ * beside the list. Someone new is an existing user of this Tinfirm, added by their email.
  */
 @Component({
   selector: 'app-members',
   imports: [
-    FormField,
-    NgIcon,
-    NgTemplateOutlet,
-    RouterLink,
-    HlmAlertImports,
-    HlmButton,
-    HlmDialogImports,
-    HlmEmptyImports,
-    HlmFieldImports,
-    HlmInput,
-    HlmSkeleton,
-    HlmSpinner,
+    AddMemberPanel,
     ErrorState,
+    HlmButton,
+    HlmEmptyImports,
+    ListAndPageFrame,
     ListSkeleton,
-    PageHeader,
-    RoleBadge,
-    Groups,
-    MemberDialog,
-    OpenDepartures,
+    LoadMore,
+    NgIcon,
+    Panel,
+    PlacePage,
+    ROWS,
+    RouterLink,
+    RouterOutlet,
+    SearchBox,
+    Tick,
   ],
-  providers: [
-    MembersData,
-    provideIcons({
-      lucideChevronRight,
-      lucideCircleAlert,
-      lucideCirclePause,
-      lucidePlus,
-      lucideSearch,
-      lucideTriangleAlert,
-      lucideUserPlus,
-      lucideUsers,
-    }),
-  ],
+  providers: [MembersData, provideIcons({ lucideChevronDown, lucideSearchX, lucideUserPlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './members.html',
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  template: `
+    <app-list-and-page [at]="at">
+      <app-place-page
+        list
+        id="people"
+        [heading]="beside() ? 'Members' : undefined"
+        [beside]="beside()"
+        [needs]="data.needs()"
+      >
+        @if (data.canManage()) {
+          <button
+            pageActions
+            hlmBtn
+            type="button"
+            aria-haspopup="dialog"
+            data-testid="add-member"
+            [variant]="beside() ? 'ghost' : 'default'"
+            [class]="
+              beside()
+                ? 'size-9 p-0 text-lg'
+                : 'max-md:text-foreground max-md:size-11 max-md:bg-transparent max-md:p-0 max-md:text-xl'
+            "
+            (click)="adding.set(true)"
+          >
+            <ng-icon name="lucideUserPlus" aria-hidden="true" />
+            <span [class]="beside() ? 'sr-only' : 'max-md:sr-only'">Add a member</span>
+          </button>
+        }
+        <div
+          pageBar
+          class="flex min-w-0 flex-1 items-center gap-2"
+          [class.hidden]="members.failed()"
+        >
+          <app-search-box
+            class="min-w-0 flex-1"
+            label="Find a person"
+            testId="member-search"
+            [class]="beside() ? '' : 'md:max-w-64'"
+            [(value)]="query"
+          />
+          @if (!beside()) {
+            <button
+              hlmBtn
+              variant="outline"
+              type="button"
+              class="max-md:h-11"
+              aria-haspopup="dialog"
+              data-testid="member-filter"
+              (click)="filtering.set(true)"
+            >
+              {{ filterLabel() }}
+              <ng-icon name="lucideChevronDown" class="text-muted-foreground" aria-hidden="true" />
+            </button>
+            <p class="text-muted-foreground ms-auto text-sm max-md:hidden">{{ counted() }}</p>
+          }
+        </div>
+
+        @if (members.firstLoad()) {
+          <app-list-skeleton [rows]="5" />
+        } @else if (members.failed()) {
+          <app-error-state
+            class="block max-md:p-4"
+            [error]="members.error()"
+            heading="Couldn’t load the members"
+            (retry)="members.retry()"
+          />
+        } @else {
+          @if (!beside()) {
+            <p
+              class="text-muted-foreground px-4 py-2.5 text-[0.8125rem] leading-[1.125rem] max-md:border-b md:hidden"
+              data-testid="seat-count"
+            >
+              {{ counted() }}
+            </p>
+          }
+          <app-sheet
+            data-testid="member-list"
+            style="--row-note: minmax(0, 24rem); --row-meta: 9rem"
+          >
+            <ul class="divide-y" aria-label="Members">
+              @for (item of shown(); track item.member.userId) {
+                @let m = item.member;
+                <li [attr.data-testid]="'member-' + m.email">
+                  <a
+                    app-row
+                    [heading]="m.displayName"
+                    [after]="m.userId === myId() ? '(you)' : ''"
+                    [off]="m.suspended"
+                    [selected]="beside() && at.openId() === m.userId"
+                    [routerLink]="['/c', current.id(), 'members', m.userId]"
+                  >
+                    <app-tile rowLead [person]="m.displayName" [off]="m.suspended" />
+                    <span rowOver class="hidden @2xl:inline">{{ m.email }}</span>
+                    <span rowNote class="@2xl:hidden" data-testid="member-words">
+                      {{ roles[m.role] }}
+                      @if (item.words.text) {
+                        ·
+                        @if (item.stated) {
+                          <app-state [tone]="item.words.tone">{{ item.words.text }}</app-state>
+                        } @else {
+                          {{ item.words.text }}
+                        }
+                      }
+                    </span>
+                    <span
+                      rowNote
+                      class="hidden w-full items-center @2xl:grid @2xl:grid-cols-[7.5rem_minmax(0,1fr)]"
+                    >
+                      <span class="text-foreground">{{ roles[m.role] }}</span>
+                      <span class="truncate">
+                        @if (item.stated) {
+                          <app-state [tone]="item.words.tone">{{ item.words.text }}</app-state>
+                        } @else {
+                          {{ item.words.text }}
+                        }
+                      </span>
+                    </span>
+                    <span rowMeta>Since {{ added(m.addedAt) }}</span>
+                  </a>
+                </li>
+              } @empty {
+                <li>
+                  <div hlmEmpty data-testid="members-filtered-empty">
+                    <div hlmEmptyHeader>
+                      <div hlmEmptyMedia variant="icon">
+                        <ng-icon name="lucideSearchX" aria-hidden="true" />
+                      </div>
+                      <div hlmEmptyTitle>{{ emptyTitle() }}</div>
+                    </div>
+                    <div hlmEmptyContent>
+                      <button hlmBtn variant="outline" type="button" (click)="showEveryone()">
+                        Show everyone
+                      </button>
+                    </div>
+                  </div>
+                </li>
+              }
+            </ul>
+          </app-sheet>
+          @if (members.moreFailed()) {
+            <app-error-state
+              class="block max-md:p-4"
+              [error]="members.error()"
+              heading="Couldn’t load more"
+              (retry)="members.retry()"
+            />
+          } @else if (members.hasMore()) {
+            <div class="flex justify-center max-md:py-3">
+              <app-load-more [list]="members" />
+            </div>
+          }
+          @if (!beside() && seatsNote(); as note) {
+            <p
+              class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty max-md:border-t max-md:px-4 max-md:py-3"
+              data-testid="seats-note"
+            >
+              {{ note }}
+            </p>
+          }
+        }
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
+
+    <app-panel
+      heading="Show"
+      width="narrow"
+      testId="member-filters"
+      [open]="filtering()"
+      (closed)="filtering.set(false)"
+    >
+      <div class="divide-y" role="radiogroup" aria-label="Show">
+        @for (f of filters; track f.value) {
+          <label app-tick [name]="f.label" [count]="counts()[f.value]">
+            <input
+              type="radio"
+              name="member-filter"
+              [value]="f.value"
+              [attr.data-testid]="'filter-' + f.value"
+              [checked]="filter() === f.value"
+              (click)="show(f.value)"
+            />
+          </label>
+        }
+      </div>
+    </app-panel>
+
+    <app-add-member-panel
+      [open]="adding()"
+      [noSeatLeft]="noSeatLeft()"
+      (closed)="adding.set(false)"
+    />
+  `,
 })
 export class Members {
-  private readonly api = inject(Api);
-  private readonly notify = inject(Notify);
-  private readonly current = inject(CurrentCompany);
+  protected readonly current = inject(CurrentCompany);
   private readonly session = inject(Session);
   private readonly licence = inject(LicenceState);
   protected readonly data = inject(MembersData);
 
-  /** From the `tab` query parameter: the members, or their groups. */
-  readonly tab = input<string | undefined>();
-  protected readonly activeTab = computed(() => (this.tab() === 'groups' ? 'groups' : 'members'));
-
-  protected readonly companyId = this.current.id;
-  protected readonly companyName = this.current.name;
-  protected readonly canManage = this.data.canManage;
-  protected readonly canManageGroups = this.data.canManageGroups;
-  protected readonly roleOptions = computed(() => assignableRoles(this.current.access()));
-  protected readonly canAddOwner = computed(() => can.manageOwners(this.current.access()));
-  protected readonly myId = computed(() => this.session.user()?.id);
-  protected readonly roleLabels = ROLE_LABELS;
-  protected readonly roleDescriptions = ROLE_DESCRIPTIONS;
-  protected readonly firstError = firstError;
-
+  protected readonly roles = ROLE_LABELS;
+  protected readonly added = addedOn;
   protected readonly members = this.data.members;
+  protected readonly myId = computed(() => this.session.user()?.id);
 
-  /** "100+" while more are to load. */
-  protected readonly memberCount = computed(
-    () => `${this.members.items().length}${this.members.hasMore() ? '+' : ''}`,
-  );
-  protected readonly groupCount = computed(() =>
-    this.data.groups.failed()
-      ? ''
-      : `${this.data.groups.items().length}${this.data.groups.hasMore() ? '+' : ''}`,
-  );
+  protected readonly at = listAndPage('userId');
+  protected readonly beside = computed(() => !!this.at.openId() && this.at.beside());
 
-  // --- Seats (ADR-0077) ---------------------------------------------------------------------
+  constructor() {
+    // A member's page opened by its address reads that member alone.
+    effect(() => {
+      if (this.at.seen()) untracked(() => this.data.wantAccounts());
+    });
+  }
+
+  // --- Seats (ADR-0077) ---------------------------------------------------------------------------
 
   /** The instance's seats, counted across its companies; null until the licence is read. */
   private readonly seats = computed(() => this.licence.value()?.seats ?? null);
-  /** "12 of 20 seats used", when seats are counted. */
-  protected readonly seatsText = computed(() => {
-    const seats = this.seats();
-    return seats ? seatsLine(seats) : null;
-  });
-  /** Whether seats are counted at all: under Pro, and Enterprise with a count. */
-  protected readonly seatsCounted = computed(() => this.seats()?.licensed != null);
   /** Every seat taken: an Owner, Admin or Member more is refused (`409 SEATS_EXHAUSTED`). */
   protected readonly noSeatLeft = computed(() => {
     const seats = this.seats();
     return !!seats && seatsFull(seats);
   });
+  /** "6 people · 5 of 20 seats used"; "100+" while more are to load. */
+  protected readonly counted = computed(() => {
+    const count = this.members.items().length;
+    const people = this.members.hasMore() ? `${count}+ people` : plural(count, 'person', 'people');
+    const seats = this.seats();
+    return seats ? `${people} · ${seatsLine(seats)}` : people;
+  });
+  protected readonly seatsNote = computed(() => {
+    if (this.seats()?.licensed == null) return '';
+    return this.noSeatLeft()
+      ? 'Every seat of this instance is taken. New people join as Viewers, who hold none, until one is free.'
+      : 'Owners, Admins and Members of every company here hold a seat each. Viewers hold none.';
+  });
 
-  // --- Search and filters --------------------------------------------------------------------
+  // --- Search and filter --------------------------------------------------------------------------
 
   protected readonly filters = MEMBER_FILTERS;
   protected readonly filter = signal<MemberFilter>('all');
+  protected readonly filtering = signal(false);
   protected readonly query = signal('');
   protected readonly counts = computed(() => filterCounts(this.members.items()));
-  protected readonly shown = computed(() =>
-    this.members.items().filter((m) => matchesMember(m, this.filter(), this.query())),
+  protected readonly filterLabel = computed(
+    () => MEMBER_FILTERS.find((f) => f.value === this.filter())!.label,
   );
   protected readonly emptyTitle = computed(() => emptyTitle(this.filter(), this.query()));
+  protected readonly shown = computed(() =>
+    this.members
+      .items()
+      .filter((member) => matchesMember(member, this.filter(), this.query()))
+      .map((member) => {
+        const accounts = this.data.accounts.of(member.userId);
+        const words = memberWords(member, accounts?.value ?? null, !!accounts?.error);
+        return { member, words, stated: member.suspended || words.tone !== 'muted' };
+      }),
+  );
 
-  protected setFilter(value: string): void {
-    if (isMemberFilter(value)) this.filter.set(value);
-  }
-
-  protected onQuery(event: Event): void {
-    this.query.set((event.target as HTMLInputElement).value);
+  protected show(filter: MemberFilter): void {
+    this.filter.set(filter);
+    this.filtering.set(false);
   }
 
   protected showEveryone(): void {
@@ -182,104 +337,5 @@ export class Members {
     this.query.set('');
   }
 
-  // --- A row ---------------------------------------------------------------------------------
-
-  /** One grid: on a narrow list the role and accounts go under the name; wide, one line. */
-  protected readonly rowClass =
-    'grid w-full grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 px-4 py-3 text-start @3xl:grid-cols-[36px_minmax(0,1.5fr)_6.5rem_minmax(0,1.4fr)_6.5rem_16px] @3xl:items-center @3xl:gap-x-4';
-  protected readonly roleCard = ROLE_CARD;
-  protected readonly roleDot = ROLE_DOT;
-
-  protected initialsOf(name: string): string {
-    return initials(name);
-  }
-
-  protected added(iso: string): string {
-    return addedOn(iso);
-  }
-
-  /** The member's accounts in one line, or null while they load. */
-  protected accountsOf(member: Member): { text: string; tone: string } | null {
-    const state = this.data.accountsOf(member.userId);
-    if (!state) return null;
-    if (state.error) return { text: 'Couldn’t read the accounts', tone: 'muted' };
-    return state.items ? accountsLine(state.items) : null;
-  }
-
-  // --- The member's dialog -------------------------------------------------------------------
-
-  protected readonly openedId = signal<string | null>(null);
-  /** The member opened, as the list holds them now (after a change of role or a suspension). */
-  protected readonly opened = computed(
-    () => this.members.items().find((m) => m.userId === this.openedId()) ?? null,
-  );
-
-  protected open(member: Member): void {
-    this.openedId.set(member.userId);
-  }
-
-  // --- Groups --------------------------------------------------------------------------------
-
-  private readonly groupsTab = viewChild(Groups);
-
-  protected newGroup(): void {
-    this.groupsTab()?.openCreate();
-  }
-
-  // --- Add member ----------------------------------------------------------------------------
-
-  protected readonly addOpen = signal(false);
-  protected readonly addModel = signal<{ email: string; role: Role }>({
-    email: '',
-    role: 'MEMBER',
-  });
-  protected readonly addForm = form(this.addModel, (path) => {
-    required(path.email, { message: 'Enter the email of an existing user.' });
-    email(path.email, { message: 'Enter a valid email address.' });
-    maxLength(path.email, 320, { message: 'The email is too long.' });
-    required(path.role);
-  });
-  protected readonly addError = signal<string | null>(null);
-  /** Member first, the most common choice, then the roles with more rights; Viewer last. */
-  protected readonly addRoles = computed(() => {
-    const roles = this.roleOptions()
-      .filter((r) => r !== 'VIEWER')
-      .reverse();
-    return this.roleOptions().includes('VIEWER') ? [...roles, 'VIEWER' as Role] : roles;
-  });
-
-  protected openAdd(): void {
-    // With every seat taken only a Viewer can be added: offer that first.
-    this.addModel.set({ email: '', role: this.noSeatLeft() ? 'VIEWER' : 'MEMBER' });
-    this.addForm().reset();
-    this.addError.set(null);
-    this.addOpen.set(true);
-  }
-
-  protected setAddRole(role: Role): void {
-    this.addModel.update((m) => ({ ...m, role }));
-  }
-
-  protected onAddSubmit(event: Event): void {
-    event.preventDefault();
-    const companyId = this.current.id();
-    if (!companyId) return;
-    this.addError.set(null);
-    void submit(this.addForm, async () => {
-      try {
-        const member = await this.api.invoke(addMember, { companyId, body: this.addModel() });
-        this.addOpen.set(false);
-        this.members.refresh();
-        this.notify.success(`${member.displayName} added as ${ROLE_LABELS[member.role]}`);
-        return undefined;
-      } catch (error) {
-        const failure = mapSubmissionError(this.addForm, error, {
-          codeFields: { USER_NOT_FOUND: 'email', DUPLICATE_MEMBER: 'email' },
-          overrides: { 'status:403': 'Your role cannot add members with this role.' },
-        });
-        this.addError.set(failure.message);
-        return failure.fieldErrors;
-      }
-    });
-  }
+  protected readonly adding = signal(false);
 }

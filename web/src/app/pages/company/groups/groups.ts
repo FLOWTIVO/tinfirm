@@ -1,194 +1,227 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
   inject,
-  signal,
+  input,
   untracked,
 } from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideKeyRound, lucidePlus, lucideUsersRound } from '@ng-icons/lucide';
+import { lucidePlus, lucideUsersRound } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { Api } from '../../../api/generated/api';
-import { getGroupUsage } from '../../../api/generated/functions';
-import type { GroupSummary, GroupUsage, GroupUsageItem } from '../../../api/generated/models';
-import { loadEach } from '../../../core/company-data';
+import type { Group, GroupSummary } from '../../../api/generated/models';
 import { CurrentCompany } from '../../../core/current-company';
+import { listAndPage } from '../../../core/list-and-page';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { ErrorState } from '../../../shared/error-state';
-import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
 import { plural } from '../../../shared/words';
 import { MembersData } from '../members/members-data';
-import { GroupDialog, type GroupTarget } from './group-dialog';
-import { accountLines, type GroupUsageState } from './group-usage';
-import { stackOf } from './groups-view';
+import { GroupFormPanel } from './group-form-panel';
+import { GroupUsages, usageSummary } from './group-usage';
 
-/** How many agents a group's row names before "+2". */
-const AGENTS_SHOWN = 2;
-/** How many groups' usage the page reads at a time. */
-const READS_AT_A_TIME = 6;
+/** How many faces a group's row stacks before "+2". */
+const FACES = 4;
 
 /**
- * The company's groups (ADR-0049 §2), the Groups tab of Members (plan §3): named sets of members
- * that agents are shared with, grants lend systems' credentials to, and service accounts name as their
- * users. One row per group: its name, its members' initials, and what it may use. Owners and admins
- * open a group in a dialog to rename it, describe it, fill it from the company's members, or delete
- * it; members are added and taken out one at a time, so another admin's change to the same group
- * stays. Other roles see the names only.
+ * People › Groups (ADR-0146): the named sets of members (ADR-0049 §2) that agents are shared with,
+ * grants lend systems' credentials to, and service accounts name as their users. A row says how
+ * many people it has and what they share by it; a group opens as a page beside the list.
+ * `?open=new` opens the form of a new one.
  */
 @Component({
   selector: 'app-groups',
   imports: [
-    NgIcon,
-    NgTemplateOutlet,
+    ErrorState,
+    GroupFormPanel,
     HlmButton,
     HlmEmptyImports,
-    HlmSkeleton,
-    HlmSpinner,
-    ErrorState,
-    GroupDialog,
+    ListAndPageFrame,
     ListSkeleton,
+    LoadMore,
+    NgIcon,
+    PlacePage,
+    ROWS,
+    RouterLink,
+    RouterOutlet,
   ],
-  providers: [provideIcons({ lucideChevronRight, lucideKeyRound, lucidePlus, lucideUsersRound })],
+  providers: [GroupUsages, MembersData, provideIcons({ lucidePlus, lucideUsersRound })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './groups.html',
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  template: `
+    <app-list-and-page [at]="at">
+      <app-place-page
+        list
+        id="people"
+        [heading]="beside() ? 'Groups' : undefined"
+        [beside]="beside()"
+        [needs]="data.needs()"
+      >
+        <button
+          pageActions
+          hlmBtn
+          type="button"
+          aria-haspopup="dialog"
+          data-testid="new-group"
+          [variant]="beside() ? 'ghost' : 'default'"
+          [class]="
+            beside()
+              ? 'size-9 p-0 text-lg'
+              : 'max-md:text-foreground max-md:size-11 max-md:bg-transparent max-md:p-0 max-md:text-xl'
+          "
+          (click)="show('new')"
+        >
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+          <span [class]="beside() ? 'sr-only' : 'max-md:sr-only'">New group</span>
+        </button>
+
+        @if (groups.firstLoad()) {
+          <app-list-skeleton [rows]="3" />
+        } @else if (groups.failed()) {
+          <app-error-state
+            class="block max-md:p-4"
+            [error]="groups.error()"
+            heading="Couldn’t load the groups"
+            (retry)="groups.retry()"
+          />
+        } @else if (groups.empty()) {
+          <app-sheet>
+            <div hlmEmpty>
+              <div hlmEmptyHeader>
+                <div hlmEmptyMedia variant="icon">
+                  <ng-icon name="lucideUsersRound" aria-hidden="true" />
+                </div>
+                <div hlmEmptyTitle>No group yet</div>
+                <p hlmEmptyDescription>
+                  Share an agent or a credential with people at once: put them in a group.
+                </p>
+              </div>
+            </div>
+          </app-sheet>
+        } @else {
+          <app-sheet style="--row-note: 15rem; --row-meta: 15rem">
+            <ul class="divide-y" aria-label="Groups" data-testid="group-list">
+              @for (group of groups.items(); track group.id) {
+                <li [attr.data-group]="group.name">
+                  <a
+                    app-row
+                    [heading]="group.name"
+                    [selected]="beside() && at.openId() === group.id"
+                    [routerLink]="['/c', current.id(), 'groups', group.id]"
+                  >
+                    <app-tile rowLead icon="lucideUsersRound" />
+                    <span rowOver class="hidden @2xl:inline">{{
+                      group.description || 'No description'
+                    }}</span>
+                    <span rowNote class="@2xl:hidden" data-testid="group-words"
+                      >{{ people(group) }}{{ uses(group) && ' · ' + uses(group) }}</span
+                    >
+                    <span
+                      rowNote
+                      class="hidden items-center @2xl:grid @2xl:grid-cols-[9rem_minmax(0,1fr)]"
+                    >
+                      <span class="flex ps-1.5" aria-hidden="true">
+                        @for (face of faces(group).shown; track face.userId) {
+                          <app-tile
+                            class="border-card -ms-1.5 size-8! border-2 text-[0.6875rem]!"
+                            [person]="face.displayName"
+                          />
+                        }
+                        @if (faces(group).more; as more) {
+                          <span class="ms-1.5 self-center font-mono text-xs">+{{ more }}</span>
+                        }
+                      </span>
+                      <span>{{ people(group) }}</span>
+                    </span>
+                    <span rowMeta>{{ uses(group) }}</span>
+                  </a>
+                </li>
+              }
+            </ul>
+          </app-sheet>
+          @if (groups.moreFailed()) {
+            <app-error-state
+              class="block max-md:p-4"
+              [error]="groups.error()"
+              heading="Couldn’t load more"
+              (retry)="groups.retry()"
+            />
+          } @else if (groups.hasMore()) {
+            <div class="flex justify-center max-md:py-3">
+              <app-load-more [list]="groups" />
+            </div>
+          }
+        }
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
+
+    <app-group-form-panel
+      [open]="open() === 'new'"
+      [group]="null"
+      (closed)="show(null)"
+      (saved)="created($event)"
+    />
+  `,
 })
 export class Groups {
-  private readonly api = inject(Api);
-  private readonly current = inject(CurrentCompany);
+  private readonly router = inject(Router);
+  protected readonly current = inject(CurrentCompany);
   protected readonly data = inject(MembersData);
+  private readonly usages = inject(GroupUsages);
 
-  protected readonly companyName = this.current.name;
-  protected readonly canManage = this.data.canManageGroups;
+  /** From the query: `new` opens the form of a new group. */
+  readonly open = input<string>();
+
   protected readonly groups = this.data.groups;
-
-  /** One grid: on a narrow list what the group holds goes under its name; wide, one line. */
-  protected readonly rowClass =
-    'grid w-full grid-cols-[36px_minmax(0,1fr)] items-start gap-x-3 gap-y-2 px-4 py-3.5 text-start @3xl:grid-cols-[36px_minmax(0,1.2fr)_11rem_minmax(0,1.6fr)_16px] @3xl:items-center @3xl:gap-x-4';
+  protected readonly at = listAndPage('groupId');
+  protected readonly beside = computed(() => !!this.at.openId() && this.at.beside());
+  private readonly phone = mediaQuery(PHONE_SCREEN);
 
   constructor() {
-    // Owners and admins see each group's members on its row.
     effect(() => {
-      if (this.canManage()) untracked(() => this.data.wantGroupDetails());
-    });
-    // And what each group may use: read once per group, as the groups come in.
-    effect(() => {
-      const companyId = this.current.id();
-      const manage = this.canManage();
-      const ids = this.groups.items().map((g) => g.id);
+      if (!this.at.seen()) return;
+      const phone = this.phone();
       untracked(() => {
-        if (companyId !== this.askedIn) {
-          this.askedIn = companyId;
-          this.asked = new Set();
-          this.usages.set(new Map());
-        }
-        if (!companyId || !manage) return;
-        const fresh = ids.filter((id) => !this.asked.has(id));
-        if (fresh.length) void this.readUsage(companyId, fresh);
+        this.usages.wantAll();
+        // The faces of a group show on a wider screen only.
+        if (!phone) this.data.wantGroupDetails();
       });
     });
   }
 
-  // --- A row ---------------------------------------------------------------------------------
-
-  protected count(n: number): string {
-    return plural(n, 'member');
+  protected people(group: GroupSummary): string {
+    return plural(group.memberCount, 'person', 'people');
   }
 
-  /** The members' initials to stack, once the group's members are read; null before. */
-  protected stack(group: GroupSummary): { initials: string[]; more: number } | null {
-    const read = this.data.groupOf(group.id);
-    return read ? stackOf(read.members) : null;
+  /** What the group shares; empty until it is read. */
+  protected uses(group: GroupSummary): string {
+    const read = this.usages.usage.of(group.id);
+    if (read?.error) return 'Couldn’t read what it may use';
+    return read?.value ? usageSummary(read.value) : '';
   }
 
-  protected agentInitials(name: string): string {
-    return initials(name);
+  protected faces(group: GroupSummary) {
+    const members = this.data.groupOf(group.id)?.members ?? [];
+    return { shown: members.slice(0, FACES), more: Math.max(0, members.length - FACES) };
   }
 
-  /** What the group may use, in the row's few words; null while its usage is read. */
-  protected uses(group: GroupSummary): {
-    agents: readonly GroupUsageItem[];
-    moreAgents: number;
-    accounts: string[];
-    identities: string[];
-  } | null {
-    const usage = this.usages().get(group.id)?.usage;
-    if (!usage) return null;
-    return {
-      agents: usage.agents.slice(0, AGENTS_SHOWN),
-      moreAgents: Math.max(0, usage.agents.length - AGENTS_SHOWN),
-      accounts: accountLines(usage),
-      identities: usage.serviceIdentities.map((i) => i.name),
-    };
-  }
-
-  // --- What each group may use -----------------------------------------------------------------
-
-  /** Each group's usage (`getGroupUsage`), by group id: loading, read, or failed. */
-  protected readonly usages = signal<ReadonlyMap<string, GroupUsageState>>(new Map());
-  /** The groups whose usage was asked for, in the company it was asked in. */
-  private asked = new Set<string>();
-  private askedIn: string | undefined;
-
-  /** The groups listed whose usage could not be read; a deleted group's no longer counts. */
-  private readonly failedUsage = computed(() => {
-    const usages = this.usages();
-    return this.groups.items().filter((g) => usages.get(g.id)?.error);
-  });
-  /** The first failed read, for the page's error state; null while none failed. */
-  protected readonly usageError = computed<unknown>(() => {
-    const failed = this.failedUsage()[0];
-    return failed ? this.usages().get(failed.id)?.error : null;
-  });
-
-  /** Reads the groups' usage, six at a time; a group read again keeps what it showed meanwhile. */
-  private async readUsage(companyId: string, ids: readonly string[]): Promise<void> {
-    ids.forEach((id) => this.asked.add(id));
-    this.usages.update((map) => {
-      const next = new Map(map);
-      for (const id of ids) next.set(id, { usage: next.get(id)?.usage ?? null, error: null });
-      return next;
-    });
-    await loadEach(ids, READS_AT_A_TIME, async (groupId) => {
-      let state: GroupUsageState;
-      try {
-        const usage: GroupUsage = await this.api.invoke(getGroupUsage, { companyId, groupId });
-        state = { usage, error: null };
-      } catch (error) {
-        state = { usage: null, error };
-      }
-      if (this.askedIn !== companyId) return;
-      this.usages.update((map) => new Map(map).set(groupId, state));
+  protected show(open: 'new' | null): void {
+    void this.router.navigate([], {
+      queryParams: { open },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
     });
   }
 
-  /** Reads again the groups whose usage could not be read. */
-  protected retryUsage(): void {
-    const companyId = this.current.id();
-    const failed = this.failedUsage().map((g) => g.id);
-    if (companyId && failed.length) void this.readUsage(companyId, failed);
-  }
-
-  // --- The group's dialog ----------------------------------------------------------------------
-
-  protected readonly target = signal<GroupTarget | null>(null);
-
-  /** Opens the dialog for a new group (the page's "New group"). */
-  openCreate(): void {
-    if (this.canManage()) this.target.set('new');
-  }
-
-  protected open(group: GroupSummary): void {
-    this.target.set(group);
-  }
-
-  protected isOpen(group: GroupSummary): boolean {
-    const target = this.target();
-    return target !== null && target !== 'new' && target.id === group.id;
+  protected created(group: Group): void {
+    void this.router.navigate(['/c', this.current.id(), 'groups', group.id]);
   }
 }
