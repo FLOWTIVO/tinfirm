@@ -57,7 +57,7 @@ import {
   SYSTEM_KIND_LABELS,
   TOOL_EFFECT_LABELS,
 } from './labels';
-import { Choice } from './place/choice';
+import { ChoicePill } from './place/choice-pill';
 import { Segmented } from './segmented';
 import { SECURITY_LEVEL_HINTS, SECURITY_LEVEL_LABELS } from './security-levels';
 import { capitalised } from './words';
@@ -178,7 +178,7 @@ export type SettingsPart =
     HlmSwitch,
     HlmTextarea,
     Segmented,
-    Choice,
+    ChoicePill,
     NgTemplateOutlet,
   ],
   providers: [provideIcons({ lucideChevronDown, lucideClock, lucideInfo, lucideServer })],
@@ -514,7 +514,7 @@ export type SettingsPart =
                             }
                           </span>
                         </span>
-                        <app-choice
+                        <app-choice-pill
                           [inputId]="id + '-tool-' + s.systemId + '-' + t.name"
                           [label]="t.title + ' on ' + s.name"
                           [options]="choicesOf(t, choice)"
@@ -739,7 +739,7 @@ export type SettingsPart =
                               }
                             </span>
                           </span>
-                          <app-choice
+                          <app-choice-pill
                             [inputId]="id + '-own-' + o.system.id + '-' + t.name"
                             [label]="ownToolTitle(o, t.name) + ' on ' + o.system.name"
                             [options]="ownChoices"

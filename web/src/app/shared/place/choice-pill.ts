@@ -7,7 +7,7 @@ import type { SegmentedOption } from '../segmented';
  * may do, a person's role. The pill shows the value alone, so a long list of rows stays quiet.
  */
 @Component({
-  selector: 'app-choice',
+  selector: 'app-choice-pill',
   imports: [HlmNativeSelectImports],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block shrink-0', '[attr.data-value]': 'value()' },
@@ -33,7 +33,7 @@ import type { SegmentedOption } from '../segmented';
     </hlm-native-select>
   `,
 })
-export class Choice {
+export class ChoicePill {
   readonly options = input.required<readonly SegmentedOption[]>();
   readonly value = model<string>('');
   readonly inputId = input.required<string>();

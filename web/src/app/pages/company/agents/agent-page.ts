@@ -254,7 +254,7 @@ const SETTING_NAMES: Partial<Record<SettingsPart, string>> = {
             @default {
               <div class="flex flex-col gap-3 px-4 pt-3.5 empty:hidden md:px-5">
                 @if (a.status === 'PAUSED') {
-                  <app-notice data-testid="paused-banner">
+                  <app-notice brief data-testid="paused-banner">
                     @if (a.pausedAt) {
                       Paused since <app-time mode="day" [value]="a.pausedAt" />. Its turns wait.
                     } @else {
@@ -281,7 +281,7 @@ const SETTING_NAMES: Partial<Record<SettingsPart, string>> = {
                   </app-notice>
                 }
                 @if (a.widening; as widening) {
-                  <app-notice tone="human" data-testid="widening-notice">
+                  <app-notice brief tone="human" data-testid="widening-notice">
                     @if (onlyTold()) {
                       Version {{ widening.currentVersion }} changes what it is told.
                     } @else {

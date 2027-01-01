@@ -295,6 +295,7 @@ export type TestCaseAction = 'run-test-case' | 'edit-test-case' | 'delete-test-c
           }
           @case ('WAITING') {
             <app-notice
+              brief
               tone="human"
               heading="It waits for you"
               role="status"

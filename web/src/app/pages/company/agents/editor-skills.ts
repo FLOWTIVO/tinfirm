@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucideCircleArrowUp, lucidePlus, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { Choice } from '../../../shared/place/choice';
+import { ChoicePill } from '../../../shared/place/choice-pill';
 import { ROWS } from '../../../shared/place/rows';
 import { SearchField } from '../../../shared/place/search-field';
 import type { SegmentedOption } from '../../../shared/segmented';
@@ -21,7 +21,7 @@ const SHOWN = 12;
  */
 @Component({
   selector: 'app-editor-skills',
-  imports: [RouterLink, NgIcon, HlmButton, Choice, ...ROWS, SearchField],
+  imports: [RouterLink, NgIcon, HlmButton, ChoicePill, ...ROWS, SearchField],
   providers: [provideIcons({ lucideCircleArrowUp, lucidePlus, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-3.5 pb-4 lg:pb-0' },
@@ -70,7 +70,7 @@ const SHOWN = 12;
               </span>
             </span>
             @if (!k.deleted) {
-              <app-choice
+              <app-choice-pill
                 [inputId]="'skill-version-' + k.skillId"
                 [label]="'Version of ' + k.name"
                 [options]="versionsOf(k)"

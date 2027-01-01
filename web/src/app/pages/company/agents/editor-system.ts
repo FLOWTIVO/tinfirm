@@ -13,7 +13,7 @@ import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { ACCESS_LABELS, TOOL_EFFECT_LABELS } from '../../../shared/labels';
-import { Choice } from '../../../shared/place/choice';
+import { ChoicePill } from '../../../shared/place/choice-pill';
 import { Option } from '../../../shared/place/fields';
 import { ROWS } from '../../../shared/place/rows';
 import type { SegmentedOption } from '../../../shared/segmented';
@@ -50,7 +50,7 @@ interface ToolRow {
  */
 @Component({
   selector: 'app-editor-system',
-  imports: [NgTemplateOutlet, NgIcon, HlmButton, Choice, EditorToolChoice, Option, ...ROWS],
+  imports: [NgTemplateOutlet, NgIcon, HlmButton, ChoicePill, EditorToolChoice, Option, ...ROWS],
   providers: [provideIcons({ lucidePlus, lucideTrash2 })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col', '[class.pb-4]': '!inline()' },
@@ -217,7 +217,7 @@ interface ToolRow {
                 (picked)="editing.toggleRepository(r, $event)"
               />
               @if (access) {
-                <app-choice
+                <app-choice-pill
                   [inputId]="'access-' + r.id"
                   [label]="'Access to ' + r.name"
                   [options]="accessChoices"
