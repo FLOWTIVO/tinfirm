@@ -5,8 +5,8 @@ import { dayRangeLabel } from './days';
 /**
  * The company audit log's filters (`GET /audit-events`, the package 6 contract §5.8; CONVENTIONS
  * §15.11), as the page keeps them in its URL: an action (exact, or a prefix ending in "."), an
- * actor (a kind, or a person), a target (type and id), a time (the last hour, today, the last seven
- * days, or a range of days), a conversation (by the key people know it by, or by the id an event
+ * actor (a kind, or a person), a target (type and id), a time (today, the last seven or thirty days,
+ * or a range of days), a conversation (by the key people know it by, or by the id an event
  * names) and whom the events are about (a principal: what they did, what was done to them, what
  * names them). Pure functions, tested as tables.
  */
@@ -14,7 +14,7 @@ import { dayRangeLabel } from './days';
 export type ActorType = NonNullable<ListCompanyAuditEvents$Params['actorType']>;
 
 /** A time relative to now: it stays relative in a link. */
-export type AuditWhen = 'hour' | 'today' | 'week';
+export type AuditWhen = 'hour' | 'today' | 'week' | 'month';
 
 export interface AuditFilters {
   readonly action?: string;
@@ -22,7 +22,7 @@ export interface AuditFilters {
   readonly actorId?: string;
   readonly targetType?: string;
   readonly targetId?: string;
-  /** The last hour, today or the last seven days; never with `from` or `to`. */
+  /** The last hour, today, the last seven or thirty days; never with `from` or `to`. */
   readonly when?: AuditWhen;
   /** The first day, `yyyy-mm-dd`, in the reader's time zone. */
   readonly from?: string;
@@ -50,10 +50,20 @@ export const AUDIT_FILTER_KEYS = [
   'principalId',
 ] as const satisfies readonly (keyof AuditFilters)[];
 
-export const WHEN_OPTIONS: readonly { value: AuditWhen; label: string; chip: string }[] = [
-  { value: 'hour', label: 'Last hour', chip: 'Last hour' },
-  { value: 'today', label: 'Today', chip: 'Today' },
-  { value: 'week', label: '7 days', chip: 'Last 7 days' },
+const WHENS: Readonly<Record<AuditWhen, string>> = {
+  // No longer offered, since the log begins with its newest entries; a saved link still holds it.
+  hour: 'Last hour',
+  today: 'Today',
+  week: 'Last 7 days',
+  month: 'Last 30 days',
+};
+
+/** The times one picks with one press; the empty one is any time. */
+export const WHEN_OPTIONS: readonly { value: AuditWhen | ''; label: string }[] = [
+  { value: '', label: 'All' },
+  { value: 'today', label: 'Today' },
+  { value: 'week', label: '7 days' },
+  { value: 'month', label: '30 days' },
 ];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,7 +73,6 @@ const ACTION = /^[a-z0-9_.]{1,64}$/;
 const TARGET_TYPE = /^[a-z0-9_]{1,64}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ACTOR_TYPES: readonly ActorType[] = ['USER', 'SYSTEM', 'AGENT', 'SCIM'];
-const WHENS: readonly string[] = WHEN_OPTIONS.map((w) => w.value);
 
 export function isUuid(value: string): boolean {
   return UUID.test(value);
@@ -112,7 +121,7 @@ export function filterErrors(filters: AuditFilters): Partial<Record<keyof AuditF
   }
   if (filters.targetId && filters.targetId.length > 255)
     errors.targetId = 'At most 255 characters.';
-  if (filters.when && !WHENS.includes(filters.when)) errors.when = 'Not a time.';
+  if (filters.when && !Object.hasOwn(WHENS, filters.when)) errors.when = 'Not a time.';
   if (filters.from && !isDay(filters.from)) errors.from = 'Pick a day.';
   if (filters.to && !isDay(filters.to)) errors.to = 'Pick a day.';
   if (
@@ -202,7 +211,8 @@ function midnight(now: Date, plusDays = 0): Date {
 
 /**
  * The API's parameters: a day range becomes `from` (included) and the next day's start (`to`,
- * excluded); a time relative to now starts an hour ago, at midnight, or at midnight six days ago.
+ * excluded); a time relative to now starts an hour ago, at midnight, or at midnight six or 29 days
+ * ago.
  */
 export function auditQuery(
   filters: AuditFilters,
@@ -220,6 +230,8 @@ export function auditQuery(
     params.from = midnight(now).toISOString();
   } else if (filters.when === 'week') {
     params.from = midnight(now, -6).toISOString();
+  } else if (filters.when === 'month') {
+    params.from = midnight(now, -29).toISOString();
   } else {
     if (filters.from) params.from = startOfDay(filters.from).toISOString();
     if (filters.to) params.to = startOfDay(filters.to, 1).toISOString();
@@ -248,8 +260,6 @@ export interface FilterChip {
   readonly key: 'action' | 'actor' | 'time' | 'target' | 'conversation' | 'principal';
   readonly label: string;
   readonly value?: string;
-  /** The remove button's name. */
-  readonly aria: string;
   readonly clears: Partial<Record<keyof AuditFilters, undefined>>;
 }
 
@@ -267,11 +277,11 @@ export function filterChips(
 ): FilterChip[] {
   const chips: FilterChip[] = [];
   if (filters.action) {
+    const known = HAPPENINGS.find(({ value }) => value === filters.action);
     chips.push({
       key: 'action',
-      label: 'Action',
-      value: filters.action,
-      aria: 'Stop filtering by the action',
+      label: known ? known.label : 'Action',
+      value: known ? undefined : filters.action,
       clears: { action: undefined },
     });
   }
@@ -282,16 +292,14 @@ export function filterChips(
       key: 'actor',
       label: person ? (name ? `By ${name}` : 'By a person') : `By ${KINDS[filters.actorType]}`,
       value: person && !name ? shortId(person) : undefined,
-      aria: 'Stop filtering by who acted',
       clears: { actorType: undefined, actorId: undefined },
     });
   }
-  const when = WHEN_OPTIONS.find((w) => w.value === filters.when);
+  const when = filters.when && WHENS[filters.when];
   if (when || filters.from || filters.to) {
     chips.push({
       key: 'time',
-      label: when ? when.chip : dayRangeLabel(filters.from, filters.to),
-      aria: 'Stop filtering by time',
+      label: when || dayRangeLabel(filters.from, filters.to),
       clears: { when: undefined, from: undefined, to: undefined },
     });
   }
@@ -306,7 +314,6 @@ export function filterChips(
           ? `On ${noun ? noun + ' ' : ''}${name}`
           : `On ${noun || 'the target'}`,
       value: filters.targetId && !name ? shortId(filters.targetId) : undefined,
-      aria: 'Stop filtering by the target',
       clears: { targetType: undefined, targetId: undefined },
     });
   }
@@ -315,7 +322,6 @@ export function filterChips(
       key: 'conversation',
       label: 'In conversation',
       value: filters.conversationKey ?? shortId(filters.conversationId ?? ''),
-      aria: 'Stop filtering by the conversation',
       clears: { conversationId: undefined, conversationKey: undefined },
     });
   }
@@ -325,45 +331,70 @@ export function filterChips(
       key: 'principal',
       label: name ? `About ${name}` : 'About',
       value: name ? undefined : shortId(filters.principalId),
-      aria: 'Stop filtering by whom the events are about',
       clears: { principalId: undefined },
     });
   }
   return chips;
 }
 
-/** How many of the filters under "More filters" are set: the target, the conversation, about whom. */
+/** How many of the filters under "More" are set: one target's id, the conversation, about whom. */
 export function moreFilterCount(filters: AuditFilters): number {
   return (
-    (filters.targetType || filters.targetId ? 1 : 0) +
+    (filters.targetId ? 1 : 0) +
     (filters.conversationId || filters.conversationKey ? 1 : 0) +
     (filters.principalId ? 1 : 0)
   );
 }
 
-/** The common prefixes of actions, for the action field's suggestions. */
-export const ACTION_SUGGESTIONS: readonly { value: string; label: string }[] = [
-  { value: 'member.', label: 'Members' },
-  { value: 'group.', label: 'Groups' },
-  { value: 'system.', label: 'Systems' },
-  { value: 'account.', label: 'Accounts and credentials' },
-  { value: 'credential.', label: 'Credentials: changed, lent, withdrawn' },
-  { value: 'grant.', label: 'Grants' },
-  { value: 'service_identity.', label: 'Service accounts' },
-  { value: 'principal.', label: 'Principals' },
-  { value: 'model_settings.', label: 'Model access' },
-  { value: 'model_key.', label: 'Model keys and budgets' },
-  { value: 'memory.', label: 'Agents’ memory' },
-  { value: 'runner_host.', label: 'Runner hosts' },
-  { value: 'agent.', label: 'Agents' },
-  { value: 'conversation.', label: 'Conversations' },
-  { value: 'run.', label: 'Runs' },
-  { value: 'decision.', label: 'Decisions' },
+/** What can have happened, in words, with the code it is recorded under, or the codes' beginning. */
+export interface Happening {
+  readonly value: string;
+  readonly label: string;
+}
+
+/** What one looks for most, then what each part of the company records. */
+export const HAPPENINGS: readonly Happening[] = [
   { value: 'tool.', label: 'Tool calls' },
+  { value: 'tool.denied', label: 'Tool calls that were denied' },
+  { value: 'decision.', label: 'Questions and approvals' },
+  { value: 'decision.decided', label: 'What people approved, denied and answered' },
+  { value: 'conversation.', label: 'Conversations' },
+  { value: 'conversation.read', label: 'Conversations of others that were read' },
+  { value: 'run.', label: 'Runs' },
+  { value: 'run_finding.', label: 'Findings' },
+  { value: 'agent.', label: 'Agents' },
+  { value: 'skill.', label: 'Skills' },
+  { value: 'trigger.', label: 'Triggers' },
+  { value: 'system.', label: 'Systems' },
+  { value: 'account.', label: 'Accounts of people and systems' },
+  { value: 'credential.', label: 'Credentials changed, lent or taken back' },
+  { value: 'grant.', label: 'Who may use an account' },
   { value: 'secret.', label: 'Secrets' },
+  { value: 'memory.', label: 'Memory' },
+  { value: 'model_settings.', label: 'Which models may be used' },
+  { value: 'model_key.', label: 'Model keys and budgets' },
+  { value: 'runner_host.', label: 'Runner hosts' },
+  { value: 'member.', label: 'Members' },
+  { value: 'member.role.changed', label: 'Roles that changed' },
+  { value: 'group.', label: 'Groups' },
+  { value: 'service_identity.', label: 'Service accounts' },
+  { value: 'principal.', label: 'People suspended, gone or erased, and new service accounts' },
   { value: 'company.', label: 'The company' },
-  { value: 'audit.', label: 'The audit log' },
+  { value: 'company.runs_stopped', label: 'Every agent stopped' },
+  { value: 'audit.', label: 'The audit log itself' },
 ];
+
+/** What matches the words typed: every word in its name or its code; a code of its own comes last. */
+export function happeningsFor(typed: string): readonly Happening[] {
+  const text = typed.trim().toLowerCase();
+  if (!text) return HAPPENINGS;
+  const words = text.split(/\s+/);
+  const found = HAPPENINGS.filter(({ value, label }) =>
+    words.every((word) => label.toLowerCase().includes(word) || value.includes(word)),
+  );
+  const code = text.includes('.') && ACTION.test(text) && !found.some((h) => h.value === text);
+  return code ? [...found, { value: text, label: 'This code' }] : found;
+}
 
 /** The target types the company's chain records, for the target select. */
 export const TARGET_TYPES: readonly string[] = [

@@ -8,6 +8,7 @@ import {
   fakeNotify,
   provideTestHttp,
   settle,
+  submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
@@ -29,46 +30,64 @@ describe('the audit export’s plan', () => {
 
   it.each<[string, Partial<ExportForm>, number | null, ReturnType<typeof exportPlan>]>([
     [
-      'the whole chain',
-      {},
+      'the whole log',
+      { by: 'all', fromSeq: '10' },
       1216,
       {
         query: { fromSeq: undefined, toSeq: undefined },
-        summary: 'Event 1 to the latest, 1216:',
+        summary: 'Entry 1 to the latest, 1216',
         count: 1216,
       },
     ],
     [
-      'the whole chain, its head not known yet',
+      'the last week',
+      { by: 'week' },
+      null,
+      {
+        query: { from: new Date(2026, 9, 8).toISOString() },
+        summary: 'Every entry since 8 Oct 2026',
+      },
+    ],
+    [
+      'the last month',
+      { by: 'month' },
+      null,
+      {
+        query: { from: new Date(2026, 8, 15).toISOString() },
+        summary: 'Every entry since 15 Sep 2026',
+      },
+    ],
+    [
+      'the whole log, its end not known yet',
       {},
       null,
-      { query: { fromSeq: undefined, toSeq: undefined }, summary: 'Event 1 to the latest:' },
+      { query: { fromSeq: undefined, toSeq: undefined }, summary: 'Entry 1 to the latest' },
     ],
     [
-      'a range of events',
+      'a range of entries',
       { fromSeq: '10', toSeq: ' 20 ' },
       1216,
-      { query: { fromSeq: 10, toSeq: 20 }, summary: 'Event 10 to event 20:', count: 11 },
+      { query: { fromSeq: 10, toSeq: 20 }, summary: 'Entry 10 to 20', count: 11 },
     ],
     [
-      'a range past the head',
+      'a range past the end',
       { fromSeq: '1200', toSeq: '5000' },
       1216,
-      { query: { fromSeq: 1200, toSeq: 5000 }, summary: 'Event 1200 to event 5000:', count: 17 },
+      { query: { fromSeq: 1200, toSeq: 5000 }, summary: 'Entry 1200 to 5000', count: 17 },
     ],
     [
       'an inverted range',
       { fromSeq: '20', toSeq: '10' },
       1216,
-      { error: 'The first event must come before the last.' },
+      { error: 'The first entry must come before the last.' },
     ],
-    ['event zero', { fromSeq: '0' }, 1216, { error: 'Enter whole numbers from 1.' }],
+    ['entry zero', { fromSeq: '0' }, 1216, { error: 'Enter whole numbers from 1.' }],
     ['a fraction', { toSeq: '1.5' }, 1216, { error: 'Enter whole numbers from 1.' }],
     [
       'more than an export holds',
       { toSeq: '2000000' },
       3_000_000,
-      { error: 'That is more than 1,000,000 events: narrow the range.' },
+      { error: 'That is more than 1,000,000 entries: narrow the range.' },
     ],
     [
       'a range of times',
@@ -79,7 +98,7 @@ describe('the audit export’s plan', () => {
           from: new Date(2026, 9, 1).toISOString(),
           to: new Date(2026, 9, 2, 9, 30).toISOString(),
         },
-        summary: 'Every event from 1 Oct 2026, 00:00 until 2 Oct 2026, 09:30,',
+        summary: 'Every entry from 1 Oct 2026, 00:00 until 2 Oct 2026, 09:30',
       },
     ],
     [
@@ -88,7 +107,7 @@ describe('the audit export’s plan', () => {
       null,
       {
         query: { from: new Date(2026, 9, 1, 8, 15).toISOString(), to: undefined },
-        summary: 'Every event from 2026-10-01, 8:15 until now,',
+        summary: 'Every entry from 2026-10-01, 8:15 until now',
       },
     ],
     [
@@ -104,29 +123,30 @@ describe('the audit export’s plan', () => {
       { error: 'The range must end after it starts.' },
     ],
   ])('plans %s', (_, change, head, plan) => {
-    expect(exportPlan({ ...base, ...change }, head)).toEqual(plan);
+    const now = new Date(2026, 9, 14, 14, 20);
+    expect(exportPlan({ ...base, ...change }, head, now)).toEqual(plan);
   });
 });
 
 describe('the daily checks, in words', () => {
   it.each<[Partial<AuditCheck>, string]>([
-    [{}, 'Passed: 40 new events chain from the head before.'],
-    [{ eventsChecked: 0 }, 'Passed: no new events since the check before.'],
+    [{}, 'Passed: 40 new entries since the check before.'],
+    [{ eventsChecked: 0 }, 'Passed: nothing new since the check before.'],
     [
       { ok: false, failure: 'SHORTER' },
-      'Failed: the chain ends before the head the last check recorded. Its newest events were removed.',
+      'Failed: the log is shorter than at the check before. Its newest entries were removed.',
     ],
     [
       { ok: false, failure: 'HEAD_CHANGED' },
-      'Failed: the event at the head the last check recorded has another hash now. It was changed.',
+      'Failed: the last entry of the check before has another hash now. It was changed.',
     ],
     [
       { ok: false, failure: 'BROKEN', firstInvalidSeq: 121 },
-      'Failed: event 121 does not chain from the one before. It, or one before it, was changed.',
+      'Failed: entry 121 does not follow from the one before. It, or one before it, was changed.',
     ],
     [
       { ok: false, failure: 'ANCHOR_MISMATCH', firstInvalidSeq: 88, anchorCheckpoint: 12 },
-      'Failed: event 88 is gone or has another hash than checkpoint 12 outside the database names. The chain was rewritten or cut, and recomputed.',
+      'Failed: entry 88 is gone or has another hash than checkpoint 12 outside the database names. The log was rewritten or cut, and recomputed.',
     ],
   ])('says %o', (change, text) => {
     expect(checkPhrase(anAuditCheck(change))).toBe(text);
@@ -150,7 +170,6 @@ describe('the daily checks, in words', () => {
 describe('AuditChecks', () => {
   let fixture: ComponentFixture<AuditChecks>;
   let http: HttpTestingController;
-  let el: HTMLElement;
 
   async function open(role: Role, checks: AuditCheck[]) {
     TestBed.configureTestingModule({
@@ -159,7 +178,6 @@ describe('AuditChecks', () => {
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AuditChecks);
-    el = fixture.nativeElement;
     await settle();
     http.expectOne((r) => r.url === `${EVENTS}/checks`).flush({ items: checks });
     await settle();
@@ -167,50 +185,88 @@ describe('AuditChecks', () => {
   }
 
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
-  const q = (testId: string) => el.querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  // The panel stands outside the line.
+  const q = (testId: string) => document.querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  const openPanel = async () => {
+    q('open-audit-checks')!.click();
+    await settle();
+    await fixture.whenStable();
+  };
+  /** Presses what checks every entry, and answers. */
+  const verify = async (button: string, answer: object) => {
+    q(button)!.click();
+    await settle();
+    http.expectOne((r) => r.url === `${EVENTS}/verification`).flush(answer);
+    await settle();
+    await fixture.whenStable();
+  };
+
   afterEach(() => {
     http.verify();
     overlay()?.replaceChildren();
   });
 
-  it('says where the chain stood at the last check, and its head to note elsewhere', async () => {
+  it('says on one line that nothing was altered, and when that was checked', async () => {
     await open('ADMIN', [anAuditCheck({ headSeq: 1204 })]);
-    expect(words(q('chain-status'))).toMatch(
-      /^Chain checked (today|yesterday|on \d+ \w+( \d{4})?) at \d\d:\d\d · 1,204 events · none removed$/,
+    expect(words(q('open-audit-checks'))).toMatch(
+      /^Nothing was altered\. Checked (today|yesterday|on \d+ \w+( \d{4})?) at \d\d:\d\d$/,
     );
-    expect(q('head-hash')?.textContent).toBe('c'.repeat(64));
     expect(q('acknowledge-check')).toBeNull();
-    expect(q('past-checks')).toBeNull();
+    expect(q('head-hash')).toBeNull();
   });
 
-  it('opens the past checks in place', async () => {
-    await open('ADMIN', [anAuditCheck(), anAuditCheck({ id: 'check-0', eventsChecked: 0 })]);
-    const toggle = q('toggle-past-checks')!;
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    toggle.click();
-    await settle();
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(words(q('past-checks'))).toContain('Passed: 40 new events chain from the head before.');
-    expect(words(q('past-checks'))).toContain('Passed: no new events since the check before.');
+  it('opens the past checks, and the last hash to note elsewhere', async () => {
+    await open('ADMIN', [
+      anAuditCheck({ headSeq: 1204 }),
+      anAuditCheck({ id: 'check-0', eventsChecked: 0 }),
+    ]);
+    await openPanel();
+    expect(words(q('past-checks'))).toContain('Passed: 40 new entries since the check before.');
+    expect(words(q('past-checks'))).toContain('Passed: nothing new since the check before.');
+    expect(q('head-hash')?.textContent).toBe('c'.repeat(64));
+    expect(words(q('audit-checks-panel'))).toContain('Hash of entry 1,204, the last one checked');
   });
 
   it('says when no check ran yet', async () => {
     await open('ADMIN', []);
-    expect(words(q('no-checks'))).toBe('No check has run yet: the first runs within a day.');
-    expect(q('toggle-past-checks')).toBeNull();
-  });
-
-  it('says what a failed check found', async () => {
-    await open('ADMIN', [anAuditCheck({ ok: false, failure: 'BROKEN', firstInvalidSeq: 1187 })]);
-    expect(words(q('chain-status'))).toMatch(
-      /^Daily check failed .+ at \d\d:\d\d: event 1187 does not chain from the one before\. It, or one before it, was changed\.$/,
+    expect(words(q('open-audit-checks'))).toBe(
+      'Not checked yet. The first check runs within a day',
     );
-    expect(q('chain-status')?.className).toContain('text-destructive');
   });
 
-  it('lets only the Owner acknowledge a failure, with a note', async () => {
+  it('checks every entry now, and says so on the line', async () => {
+    await open('ADMIN', [anAuditCheck()]);
+    await verify('verify-chain', { valid: true, checkedEvents: 1216 });
+    expect(words(q('open-audit-checks'))).toBe(
+      'Nothing was altered. Checked just now: 1,216 entries',
+    );
+    await openPanel();
+    expect(words(q('verification'))).toMatch(
+      /^Nothing was altered 1,216 entries, checked at \d\d:\d\d:\d\d\. Every hash matches/,
+    );
+  });
+
+  it('opens what it found when something was altered', async () => {
+    await open('ADMIN', [anAuditCheck()]);
+    await verify('verify-chain', { valid: false, checkedEvents: 1216, firstInvalidSeq: 12 });
+    expect(words(q('open-audit-checks'))).toContain('The log was altered.');
+    expect(words(q('verification'))).toContain('The hash of entry 12 does not match');
+  });
+
+  it('says what a failed check found, whatever a full check says', async () => {
+    await open('ADMIN', [anAuditCheck({ ok: false, failure: 'BROKEN', firstInvalidSeq: 1187 })]);
+    const failed =
+      /^The check failed .+ at \d\d:\d\d: entry 1187 does not follow from the one before\. It, or one before it, was changed\.$/;
+    expect(words(q('open-audit-checks'))).toMatch(failed);
+    await verify('verify-chain', { valid: true, checkedEvents: 1216 });
+    expect(words(q('open-audit-checks'))).toMatch(failed);
+  });
+
+  it('lets only the Owner accept a failure, with a note', async () => {
     await open('ADMIN', [anAuditCheck({ id: 'f', ok: false, failure: 'SHORTER' })]);
-    expect(words(el)).toContain('Only the Owner acknowledges a failure.');
+    expect(q('acknowledge-check')).toBeNull();
+    await openPanel();
+    expect(words(q('audit-checks-panel'))).toContain('Only the Owner accepts a failed check.');
     TestBed.resetTestingModule();
 
     await open('OWNER', [anAuditCheck({ id: 'f', ok: false, failure: 'SHORTER' })]);
@@ -221,58 +277,57 @@ describe('AuditChecks', () => {
     await settle();
     overlay().querySelector<HTMLElement>('[data-testid=ack-dialog-confirm]')!.click();
     await settle();
+    const accepted = anAuditCheck({
+      id: 'f',
+      ok: false,
+      failure: 'SHORTER',
+      acknowledgedAt: '2026-10-12T10:00:00Z',
+      acknowledgedBy: 'Olga',
+      acknowledgedNote: 'Restored from a backup',
+    });
     const req = http.expectOne({ method: 'POST', url: `${EVENTS}/checks/f/acknowledge` });
     expect(req.request.body).toEqual({ note: 'Restored from a backup' });
-    req.flush(
-      anAuditCheck({
-        id: 'f',
-        ok: false,
-        failure: 'SHORTER',
-        acknowledgedAt: '2026-10-12T10:00:00Z',
-      }),
-    );
+    req.flush(accepted);
     await settle();
-    http
-      .expectOne((r) => r.url === `${EVENTS}/checks`)
-      .flush({
-        items: [
-          anAuditCheck({
-            id: 'f',
-            ok: false,
-            failure: 'SHORTER',
-            acknowledgedAt: '2026-10-12T10:00:00Z',
-            acknowledgedBy: 'Olga',
-            acknowledgedNote: 'Restored from a backup',
-          }),
-        ],
-      });
+    http.expectOne((r) => r.url === `${EVENTS}/checks`).flush({ items: [accepted] });
     await settle();
     await fixture.whenStable();
-    expect(words(el)).toContain('by Olga: “Restored from a backup”. The next check starts');
+    expect(words(q('open-audit-checks'))).toMatch(
+      /^A failed check was accepted\. Accepted .+ by Olga: “Restored from a backup”\.$/,
+    );
     expect(q('acknowledge-check')).toBeNull();
-    expect(q('chain-status')?.className).not.toContain('text-destructive');
   });
 });
 
 describe('AuditExport', () => {
   let fixture: ComponentFixture<AuditExport>;
   let http: HttpTestingController;
-  let el: HTMLElement;
 
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
   const dialog = () => overlay().querySelector<HTMLElement>('[data-testid=audit-export]');
   const inDialog = (testId: string) =>
     dialog()?.querySelector<HTMLElement>(`[data-testid=${testId}]`) ?? null;
 
-  /** Opens the dialog; the chain's latest event answers 1216. */
-  async function openDialog(): Promise<void> {
-    el.querySelector<HTMLElement>('[data-testid=open-export]')!.click();
+  /** Opens the panel; the log's latest entry answers 1216. */
+  async function openPanel(): Promise<void> {
+    fixture.componentRef.setInput('open', true);
     await settle();
     const head = http.expectOne((r) => r.url === EVENTS);
     expect(head.request.params.get('limit')).toBe('1');
     head.flush({ items: [{ seq: 1216 }] });
     await settle();
+    await fixture.whenStable();
   }
+  const choose = async (by: string) => {
+    const select = dialog()!.querySelector<HTMLSelectElement>('#export-by')!;
+    select.value = by;
+    select.dispatchEvent(new Event('change'));
+    await settle();
+  };
+  const download = async () => {
+    submitForm(dialog()!.querySelector('form'));
+    await settle();
+  };
 
   beforeEach(async () => {
     TestBed.configureTestingModule({
@@ -281,7 +336,7 @@ describe('AuditExport', () => {
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(AuditExport);
-    el = fixture.nativeElement;
+    fixture.componentRef.setInput('open', false);
     await settle();
   });
   afterEach(() => {
@@ -296,17 +351,19 @@ describe('AuditExport', () => {
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, 'click')
       .mockImplementation(() => undefined);
-    await openDialog();
+    await openPanel();
+    expect(words(inDialog('export-summary'))).toMatch(/^Every entry since \d+ \w{3} \d{4}\. /);
+    await choose('all');
     expect(words(inDialog('export-summary'))).toContain(
-      'Event 1 to the latest, 1216: 1,216 events, oldest first.',
+      'Entry 1 to the latest, 1216: 1,216 entries. One file in NDJSON',
     );
+    await choose('seq');
     typeInto(dialog()!.querySelector('#export-from-seq'), '1150');
     await settle();
     expect(words(inDialog('export-summary'))).toContain(
-      'Event 1150 to the latest, 1216: 67 events, oldest first.',
+      'Entry 1150 to the latest, 1216: 67 entries.',
     );
-    inDialog('export-audit')!.click();
-    await settle();
+    await download();
     const req = http.expectOne((r) => r.url === `${EVENTS}/export`);
     expect(req.request.params.get('fromSeq')).toBe('1150');
     expect(req.request.params.has('toSeq')).toBe(false);
@@ -322,20 +379,20 @@ describe('AuditExport', () => {
   });
 
   it('checks what is typed before it asks', async () => {
-    await openDialog();
+    await openPanel();
+    await choose('seq');
     typeInto(dialog()!.querySelector('#export-from-seq'), '30');
     typeInto(dialog()!.querySelector('#export-to-seq'), '20');
     await settle();
     expect(words(dialog()!.querySelector('#export-invalid'))).toBe(
-      'The first event must come before the last.',
+      'The first entry must come before the last.',
     );
     expect((inDialog('export-audit') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('exports by time, a day picked on the calendar', async () => {
-    await openDialog();
-    dialog()!.querySelector<HTMLInputElement>('#export-by-time')!.click();
-    await settle();
+    await openPanel();
+    await choose('time');
     dialog()!.querySelector<HTMLElement>('[aria-label="Pick the first day"]')!.click();
     await settle();
     const days = dialog()!.querySelectorAll<HTMLButtonElement>('[data-day]');
@@ -347,8 +404,7 @@ describe('AuditExport', () => {
       new RegExp(`^${d} \\w{3} ${y}$`),
     );
     expect(dialog()!.querySelector<HTMLInputElement>('#export-from-time')!.value).toBe('00:00');
-    inDialog('export-audit')!.click();
-    await settle();
+    await download();
     const req = http.expectOne((r) => r.url === `${EVENTS}/export`);
     expect(req.request.params.get('from')).toBe(new Date(y, m - 1, d).toISOString());
     expect(req.request.params.has('to')).toBe(false);
@@ -357,9 +413,8 @@ describe('AuditExport', () => {
   });
 
   it('reads the problem out of a refused download: AUDIT_EXPORT_TOO_LARGE', async () => {
-    await openDialog();
-    inDialog('export-audit')!.click();
-    await settle();
+    await openPanel();
+    await download();
     http
       .expectOne((r) => r.url === `${EVENTS}/export`)
       .flush(

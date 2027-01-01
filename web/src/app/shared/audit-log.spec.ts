@@ -23,7 +23,7 @@ function anEvent(seq: number, overrides: Partial<AuditEvent> = {}): AuditEvent {
   };
 }
 
-describe('AuditLog, the instance’s chain', () => {
+describe('AuditLog, the instance’s', () => {
   let fixture: ComponentFixture<AuditLog>;
   let http: HttpTestingController;
   let el: HTMLElement;
@@ -36,7 +36,10 @@ describe('AuditLog, the instance’s chain', () => {
     el = fixture.nativeElement;
     await settle();
   });
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    document.querySelector('.cdk-overlay-container')?.replaceChildren();
+  });
 
   const rows = () =>
     Array.from(el.querySelectorAll('[data-testid=audit-event]')).map((r) =>
@@ -54,14 +57,14 @@ describe('AuditLog, the instance’s chain', () => {
         nextCursor: 'next',
       });
     await settle();
-    expect(rows()[0]).toMatch(/^\d\d:\d\d:\d\d OO Olga Owner user. created User · 0192f0c4 2$/);
-    expect(rows()[1]).toMatch(/ T Tinfirm user. created /);
-    expect(words(el.querySelector('h3'))).toMatch(/ 2\+ events$/);
+    expect(rows()[0]).toMatch(/^Olga Owner 2 \d\d:\d\d:\d\d Created the user$/);
+    expect(rows()[1]).toMatch(/^Tinfirm 1 /);
 
-    el.querySelector<HTMLButtonElement>('[aria-controls="audit-details-e2"]')!.click();
+    el.querySelector<HTMLButtonElement>('[data-testid=audit-event] button')!.click();
     await settle();
-    expect(el.querySelector('[data-testid=quick-filter]')).toBeNull();
-    expect(words(el.querySelector('[data-testid=audit-details]'))).toContain('No details');
+    await fixture.whenStable();
+    expect(document.querySelector('[data-testid=quick-filter]')).toBeNull();
+    expect(words(document.querySelector('[data-testid=audit-entry]'))).toContain(`On User ${USER}`);
 
     Array.from(el.querySelectorAll('button'))
       .find((b) => words(b) === 'Load more')!
@@ -73,7 +76,7 @@ describe('AuditLog, the instance’s chain', () => {
     await settle();
     expect(rows()).toHaveLength(3);
     expect(words(el.querySelector('[data-testid=audit-end]'))).toBe(
-      '3 events · start of the chain',
+      '3 entries. Nothing was recorded before.',
     );
   });
 
@@ -91,14 +94,14 @@ describe('AuditLog, the instance’s chain', () => {
         nextCursor: null,
       });
     await settle();
-    expect(rows()[0]).toMatch(/ user\. created User Olga Owner · 0192f0c4 2$/);
-    expect(rows()[1]).toMatch(/ \? Deleted user user\. created User · 0192f0c4 1$/);
+    expect(rows()[0]).toMatch(/^Olga Owner .+ Created Olga Owner$/);
+    expect(rows()[1]).toMatch(/^Deleted user .+ Created the user$/);
   });
 
-  it('says when the chain holds nothing yet', async () => {
+  it('says when the log holds nothing yet', async () => {
     http.expectOne((r) => r.url === EVENTS).flush({ items: [] });
     await settle();
-    expect(words(el.querySelector('[data-testid=audit-empty]'))).toContain('No events yet');
+    expect(words(el.querySelector('[data-testid=audit-empty]'))).toContain('No entries yet');
     expect(el.textContent).not.toContain('Clear the filters');
   });
 });

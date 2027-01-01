@@ -10,6 +10,8 @@ import {
   filtersFromQuery,
   filtersToQuery,
   fromActorChoice,
+  HAPPENINGS,
+  happeningsFor,
   moreFilterCount,
   sameFilters,
 } from './audit-filters';
@@ -37,7 +39,8 @@ describe('the audit log’s filters', () => {
     ['a day that does not exist', { from: '2026-02-30' }, {}],
     ['a range backwards', { from: '2026-10-12', to: '2026-10-01' }, { from: '2026-10-12' }],
     ['the last hour', { when: 'hour' }, { when: 'hour' }],
-    ['a time that is none', { when: 'month' }, {}],
+    ['the last 30 days', { when: 'month' }, { when: 'month' }],
+    ['a time that is none', { when: 'decade' }, {}],
     ['a time and days, the time first', { when: 'today', from: '2026-10-01' }, { when: 'today' }],
     ['a conversation', { conversationId: CONVERSATION }, { conversationId: CONVERSATION }],
     ['a conversation that is no id', { conversationId: 'SHOP-1' }, {}],
@@ -113,9 +116,10 @@ describe('the audit log’s filters', () => {
     [{ actorType: 'USER', actorId: PERSON }, 1, 0],
     [{ actorType: 'USER', actorId: PERSON, from: '2026-10-01', to: '2026-10-02' }, 2, 0],
     [{ targetType: 'runner_host', targetId: 'h1', conversationId: CONVERSATION }, 2, 2],
+    [{ targetType: 'runner_host' }, 1, 0],
     [{ principalId: PERSON, when: 'today' }, 2, 1],
     [{ conversationKey: 'dev-1', conversationId: CONVERSATION }, 1, 1],
-  ])('counts %j as %i filters, %i of them under “More filters”', (filters, count, more) => {
+  ])('counts %j as %i filters, %i of them under “More”', (filters, count, more) => {
     expect(activeFilterCount(filters)).toBe(count);
     expect(moreFilterCount(filters)).toBe(more);
   });
@@ -149,6 +153,7 @@ describe('the audit log’s filters', () => {
     ['hour', new Date(2026, 9, 14, 13, 20, 0)],
     ['today', new Date(2026, 9, 14)],
     ['week', new Date(2026, 9, 8)],
+    ['month', new Date(2026, 8, 15)],
   ])('asks the API from the start of “%s”, with no end', (when, from) => {
     const now = new Date(2026, 9, 14, 14, 20, 0);
     expect(auditQuery({ when }, now)).toEqual({ from: from.toISOString() });
@@ -163,6 +168,21 @@ describe('the audit log’s filters', () => {
     expect(actorChoice(filters)).toBe(choice);
   });
 
+  it.each<[string, string[]]>([
+    ['denied', ['tool.denied', 'decision.decided']],
+    ['  Role ', ['member.role.changed']],
+    ['tool.denied', ['tool.denied']],
+    ['tool.interrupted', ['tool.interrupted']],
+    ['weather', []],
+    ['no such.thing', []],
+  ])('finds what happened by %j', (typed, values) => {
+    expect(happeningsFor(typed).map(({ value }) => value)).toEqual(values);
+  });
+
+  it('offers everything that can happen before one types', () => {
+    expect(happeningsFor(' ')).toBe(HAPPENINGS);
+  });
+
   describe('as chips', () => {
     const names = new Map<string, string>([
       [PERSON, 'Alice Analyst'],
@@ -172,7 +192,9 @@ describe('the audit log’s filters', () => {
     const year = now.getFullYear();
 
     it.each<[string, AuditFilters, string[]]>([
-      ['an action', { action: 'tool.' }, ['Action tool.']],
+      ['what happened', { action: 'tool.' }, ['Tool calls']],
+      ['a code of one’s own', { action: 'skill.deleted' }, ['Action skill.deleted']],
+      ['30 days', { when: 'month' }, ['Last 30 days']],
       ['a person', { actorType: 'USER', actorId: PERSON }, ['By Alice Analyst']],
       [
         'a person no longer known',

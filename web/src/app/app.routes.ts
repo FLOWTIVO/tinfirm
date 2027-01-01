@@ -324,6 +324,7 @@ export const companyRoutes: Routes = [
     path: 'audit',
     title: 'Audit log',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/company-audit').then((m) => m.CompanyAudit),
   },
   // The security review of runs (ADR-0125): whoever reads the audit log reads its findings.
