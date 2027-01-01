@@ -98,7 +98,7 @@ Turning **Two approvers** on narrows the agent and applies to everyone at once. 
 
 ### Whom you share it with
 
-Tick groups, and find people by name or email: someone in none of the groups, or in no group at all, may use it on their own. Each person who uses the agent acts with their own accounts and pays with their own budget. Nobody else may use it until you share it.
+Tick groups, and find people by name or email: you can share it with a person who is in none of the groups, or in no group at all. Each person who uses the agent acts with their own accounts and pays with their own budget. Nobody else may use it until you share it.
 
 - At most 50 groups and 100 people.
 - Sharing makes no new version and widens nothing.
