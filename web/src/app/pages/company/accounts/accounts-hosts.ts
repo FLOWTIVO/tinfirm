@@ -15,7 +15,7 @@ import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { HostCapacity } from '../../../shared/runner-hosts/host-capacity';
 import { RegisterRunnerHostDialog } from '../../../shared/runner-hosts/register-runner-host-dialog';
-import { RunnerHostCard } from '../../../shared/runner-hosts/runner-host-card';
+import { RunnerHostDetails } from '../../../shared/runner-hosts/runner-host-details';
 
 const CAPACITY_ERRORS = {
   'status:404': 'This runner host no longer exists. Reload the page.',
@@ -40,7 +40,7 @@ const CAPACITY_ERRORS = {
     ErrorState,
     ListSkeleton,
     RegisterRunnerHostDialog,
-    RunnerHostCard,
+    RunnerHostDetails,
   ],
   providers: [provideIcons({ lucideInfo, lucideLaptop, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -95,13 +95,12 @@ const CAPACITY_ERRORS = {
       <ul class="flex flex-col gap-4" aria-labelledby="hosts-heading">
         @for (host of mine(); track host.id) {
           <li>
-            <app-runner-host-card
+            <app-runner-host-details
               [host]="host"
               [editable]="true"
               [desired]="capacity.desired(host)"
               [capacityError]="capacity.error(host)"
               (capacityChange)="capacity.set(host, $event)"
-              (remove)="removing.ask(host)"
             />
           </li>
         }

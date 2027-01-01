@@ -20,11 +20,9 @@ import {
   anAgentSummary,
   anErasurePreview,
   anInbox,
-  aPersonalRunnerHost,
   aRetention,
   aRetentionPreview,
   aRun,
-  aRunnerHost,
   aServiceIdentity,
   aSubscription,
   aSystem,
@@ -43,6 +41,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { HOSTS } from './mock-hosts';
 import { serviceAccountAnswers } from './mock-service-accounts';
 import { systemAnswers } from './mock-systems';
 import { triggerAnswers } from './mock-triggers';
@@ -165,10 +164,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
       new RegExp(`^${company}/me/model-access$`),
       () => aModelAccess({ subscriptions: [aSubscription()] }),
     ],
-    [
-      new RegExp(`^${company}/runner-hosts$`),
-      () => ({ items: [aRunnerHost(), aPersonalRunnerHost()] }),
-    ],
+    [new RegExp(`^${company}/runner-hosts$`), () => ({ items: HOSTS })],
     // Model access (W2b).
     [new RegExp(`^${company}/model-settings$`), () => aModelSettings()],
     [

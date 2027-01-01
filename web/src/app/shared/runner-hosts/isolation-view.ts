@@ -17,6 +17,8 @@ import type {
 export interface IsolationLines {
   /** "Reports machine", "Reports vm-jail, stated by the operator", "Reports container with gVisor". */
   readonly reports: string;
+  /** "vm-jail, hardened": the line before it is opened. */
+  readonly short: string;
   /** The hardening mark. */
   readonly hardening: string;
   /** What an escape reaches. */
@@ -27,6 +29,12 @@ const LEVEL_WORDS: Record<RunnerIsolationLevel, string> = {
   MACHINE: 'machine',
   VM_JAIL: 'vm-jail',
   CONTAINER: 'container',
+};
+
+const HARDENING_SHORT: Record<RunnerHardening, string> = {
+  YES: 'hardened',
+  NO: 'not hardened',
+  NONE: 'no machine of its own',
 };
 
 const HARDENING_WORDS: Record<RunnerHardening, string> = {
@@ -58,8 +66,10 @@ export function isolationLines(
   const level = isolation.level;
   const gvisor = isolation.gvisor && level === 'CONTAINER';
   const stated = isolation.stated ? ', stated by the operator' : '';
+  const words = `${LEVEL_WORDS[level]}${gvisor ? ' with gVisor' : ''}`;
   return {
-    reports: `Reports ${LEVEL_WORDS[level]}${gvisor ? ' with gVisor' : ''}${stated}`,
+    reports: `Reports ${words}${stated}`,
+    short: `${words}, ${HARDENING_SHORT[isolation.hardened]}`,
     hardening: HARDENING_WORDS[isolation.hardened],
     reaches: gvisor ? GVISOR_REACHES : REACHES[level],
   };

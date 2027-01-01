@@ -25,7 +25,7 @@ export class HostCapacity {
 
   /** `messages`: the page's own words for a refusal, by code. */
   constructor(
-    private readonly hosts: PagedResource<RunnerHost>,
+    private readonly hosts: Pick<PagedResource<RunnerHost>, 'update'>,
     private readonly messages: Record<string, string>,
   ) {}
 

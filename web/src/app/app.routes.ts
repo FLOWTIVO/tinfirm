@@ -229,8 +229,18 @@ export const companyRoutes: Routes = [
     path: 'runner-hosts',
     title: 'Runner hosts',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/runner-hosts/runner-hosts').then((m) => m.RunnerHosts),
+    children: [
+      {
+        path: ':hostId',
+        title: 'Runner host',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/runner-hosts/runner-host-page').then((m) => m.RunnerHostPage),
+      },
+    ],
   },
   {
     path: 'members',
