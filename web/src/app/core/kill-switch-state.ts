@@ -6,8 +6,8 @@ import { CurrentCompany } from './current-company';
 
 /**
  * The company's kill switches as `GET /kill-switches` answers them (the package 6 contract, §5.4):
- * every page's banner while its runs are stopped, and the caller's own suspension. The switches'
- * page reloads it after each switch it pulls, so the banner follows at once.
+ * every page's line while its agents are stopped, the caller's own suspension, and the switches'
+ * page, which reads it again after each switch it pulls.
  */
 @Injectable({ providedIn: 'root' })
 export class KillSwitchState {
@@ -19,7 +19,8 @@ export class KillSwitchState {
     loader: ({ params: companyId }) => this.api.invoke(getKillSwitches, { companyId }),
   });
 
-  private readonly loaded = computed<KillSwitches | null>(() =>
+  /** What is switched off, as last read. */
+  readonly loaded = computed<KillSwitches | null>(() =>
     this.switches.hasValue() ? (this.switches.value() ?? null) : null,
   );
 
@@ -30,10 +31,5 @@ export class KillSwitchState {
 
   reload(): void {
     this.switches.reload();
-  }
-
-  /** Replaces what is known with what a switch's call answered, without asking again. */
-  set(value: KillSwitches): void {
-    this.switches.set(value);
   }
 }

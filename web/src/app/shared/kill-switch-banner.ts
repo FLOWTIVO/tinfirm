@@ -1,105 +1,75 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideOctagonPause, lucideUserX } from '@ng-icons/lucide';
+import { lucideOctagonPause } from '@ng-icons/lucide';
 import type { KillSwitch, RunsStop } from '../api/generated/models';
 import { suspensionCause } from './governance-labels';
-import { formatAbsolute } from './time';
-
-/** "Stopped 13 Oct 2026, 10:04 by Adam Admin: “a leaked key”." */
-export function pulledSentence(
-  verb: string,
-  since: string | null | undefined,
-  by: string | null | undefined,
-  reason: string | null | undefined,
-): string {
-  let text = verb;
-  if (since) text += ` ${formatAbsolute(since)}`;
-  if (by) text += ` by ${by}`;
-  return reason ? `${text}: “${reason}”.` : `${text}.`;
-}
+import { ended, pulledSentence, stoppedBy } from './kill-switch-words';
+import { LiftStop } from './lift-stop';
+import { Notice } from './place/notice';
 
 /**
- * The banner every company page shows while the company's runs are stopped, with who stopped them
- * and why (the package 6 contract, §5.4), and the caller's own suspension. Neutral, not orange: the
- * reader can do nothing about either but wait; an admin gets the link to the switches' page.
+ * What every page of a company says while its agents are stopped: one red line from edge to edge,
+ * with who stopped them, when and why (the package 6 contract, §5.4), which an Owner or Admin lifts
+ * from there. And the caller's own suspension.
  */
 @Component({
   selector: 'app-kill-switch-banner',
-  imports: [NgIcon, RouterLink],
-  providers: [provideIcons({ lucideOctagonPause, lucideUserX })],
+  imports: [LiftStop, NgIcon, Notice],
+  providers: [provideIcons({ lucideOctagonPause })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-2 empty:hidden' },
+  host: { class: 'block shrink-0 empty:hidden' },
   template: `
-    @if (suspension(); as s) {
-      <div
-        class="bg-card flex items-start gap-3 rounded-xl border p-3 text-sm"
-        role="status"
-        data-testid="my-suspension"
-      >
-        <ng-icon
-          name="lucideUserX"
-          class="text-muted-foreground mt-0.5 shrink-0"
-          aria-hidden="true"
-        />
-        <div class="min-w-0">
-          <p class="font-semibold">You are suspended in this company</p>
-          <p class="text-muted-foreground text-pretty">
-            Nothing acts as you, with your accounts or on your budget here, and you can open nothing
-            but the company’s kill switches until the suspension is lifted.
-            {{ suspendedText() }}
-          </p>
-          @if (cause(); as c) {
-            <p class="text-muted-foreground">{{ c }}</p>
-          }
-        </div>
-      </div>
-    }
     @if (stop(); as st) {
+      <!-- The tint stands on white, not on the page's ground. -->
       <div
-        class="bg-card flex flex-col gap-2 rounded-xl border p-3 text-sm sm:flex-row sm:items-start sm:gap-3"
+        class="bg-card from-destructive/10 to-destructive/10 flex items-center gap-3 bg-linear-to-r px-4 py-2.5 text-sm leading-5 not-in-data-screen:mb-5 not-in-data-screen:rounded-[14px] md:px-5 md:py-2"
         role="status"
         data-testid="runs-stopped-banner"
       >
-        <div class="flex min-w-0 flex-1 items-start gap-3">
-          <ng-icon
-            name="lucideOctagonPause"
-            class="text-muted-foreground mt-0.5 shrink-0"
-            aria-hidden="true"
-          />
-          <div class="min-w-0">
-            <p class="font-semibold">The company’s runs are stopped</p>
-            <p class="text-muted-foreground text-pretty">
-              No turn runs and no conversation starts; messages and answers are kept, and their
-              turns wait. {{ stoppedText() }}
-            </p>
-          </div>
-        </div>
-        @if (manages() && companyId()) {
-          <a
-            class="text-primary ms-7 shrink-0 font-semibold underline underline-offset-4 sm:ms-0 sm:self-center"
-            [routerLink]="['/c', companyId(), 'kill-switches']"
-            >Open the kill switches</a
-          >
+        <ng-icon
+          name="lucideOctagonPause"
+          class="text-destructive shrink-0 text-xl"
+          aria-hidden="true"
+        />
+        <!-- The whole of a long reason is on the kill switches' page. -->
+        <p class="line-clamp-3 min-w-0 flex-1 wrap-anywhere md:line-clamp-2">
+          <strong class="font-semibold">Every agent is stopped.</strong>
+          {{ by(st) }}
+          @if (!manages()) {
+            You can write, and get an answer once an admin lifts the stop.
+          }
+        </p>
+        @if (manages()) {
+          <app-lift-stop line />
         }
       </div>
+    }
+    @if (suspension(); as s) {
+      <app-notice
+        class="not-in-data-screen:mb-5 in-data-screen:mx-4 in-data-screen:mt-3"
+        role="status"
+        heading="You are suspended in this company"
+        data-testid="my-suspension"
+      >
+        <p>
+          Nothing acts as you, with your accounts or on your budget here, and you can open nothing
+          but this until the suspension is lifted.
+        </p>
+        <p class="wrap-anywhere">{{ suspendedText() }} {{ cause() }}</p>
+      </app-notice>
     }
   `,
 })
 export class KillSwitchBanner {
   readonly stop = input<RunsStop | null>(null);
   readonly suspension = input<KillSwitch | null>(null);
-  /** OWNER or ADMIN: the banner links to the switches' page, where the stop is lifted. */
+  /** OWNER or ADMIN: they lift the stop. */
   readonly manages = input(false);
-  readonly companyId = input<string | undefined>();
 
+  protected readonly by = stoppedBy;
   protected readonly cause = computed(() => suspensionCause(this.suspension()?.cause, 'you'));
-  protected readonly stoppedText = computed(() => {
-    const st = this.stop();
-    return st ? pulledSentence('Stopped', st.stoppedAt, st.byName, st.reason) : '';
-  });
   protected readonly suspendedText = computed(() => {
     const s = this.suspension();
-    return s ? pulledSentence('Suspended', s.since, s.byName, s.reason) : '';
+    return s ? ended(pulledSentence('Suspended', s.since, s.byName, s.reason)) : '';
   });
 }

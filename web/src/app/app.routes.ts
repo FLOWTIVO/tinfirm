@@ -271,6 +271,7 @@ export const companyRoutes: Routes = [
   {
     path: 'kill-switches',
     title: 'Kill switches',
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/kill-switches/kill-switches').then((m) => m.KillSwitchesPage),
   },

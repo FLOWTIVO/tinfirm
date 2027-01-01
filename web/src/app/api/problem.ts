@@ -335,7 +335,7 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   DECIDE_IN_APP:
     'A team’s approval is decided in Tinfirm, never through an AI client. Open the conversation in Tinfirm to decide it.',
   COMPANY_STOPPED:
-    'An admin stopped the company’s runs: no conversation starts and no approval is decided until the stop is lifted. Answers and messages are kept, and their turns wait.',
+    'An admin stopped the company’s runs: no conversation starts and nothing is approved until the stop is lifted. Answers and messages are kept, and their turns wait.',
   SYSTEM_PAUSED:
     'An admin paused this system: testing it, reading its tools and connecting accounts on it wait until it is resumed.',
   IDEMPOTENCY_KEY_REUSED:

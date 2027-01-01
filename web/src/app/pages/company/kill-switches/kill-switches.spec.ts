@@ -16,43 +16,57 @@ import {
   problem,
   provideTestHttp,
   settle,
+  submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
 import { KillSwitchesPage } from './kill-switches';
-import {
-  nothingOn,
-  pausableSystems,
-  resumeTriggersLabel,
-  switchGroups,
-} from './kill-switches-view';
+import { pausableSystems, resumeTriggersLabel, switchGroups } from './kill-switches-view';
 
 const SWITCHES = '/api/companies/c1/kill-switches';
 
 describe('the kill switches, grouped', () => {
-  it('groups the switches by what they hold', () => {
-    const groups = switchGroups(
-      noSwitches({
-        switches: [
-          aPausedSystem(),
-          aSuspendedMember(),
-          aSuspendedMember({ kind: 'SERVICE_IDENTITY_SUSPENDED', name: 'svc-reader' }),
-          aSuspendedMember({ kind: 'AGENT_PAUSED', name: 'Analyst' }),
-        ],
-      }),
-    );
-    expect(groups.systems.map((s) => s.name)).toEqual(['GitHub']);
-    expect(groups.principals.map((s) => s.name)).toEqual(['Dave', 'svc-reader']);
-    expect(groups.others.map((s) => s.name)).toEqual(['Analyst']);
+  it('groups the switches by what they hold, without the company’s stop', () => {
+    const groups = switchGroups([
+      aSuspendedMember({ kind: 'RUNS_STOPPED', name: 'Acme' }),
+      aSuspendedMember({ kind: 'AGENT_PAUSED', name: 'Analyst' }),
+      aPausedSystem(),
+      aSuspendedMember(),
+      aSuspendedMember({ kind: 'SERVICE_IDENTITY_SUSPENDED', name: 'svc-reader' }),
+      aSuspendedMember({ kind: 'PERSONAL_MCP_SERVERS_OFF', name: 'Personal MCP servers' }),
+    ]);
+    expect(groups.map((g) => [g.heading, g.rows.map((r) => r.name)])).toEqual([
+      ['Systems', ['GitHub', 'Members’ own MCP servers']],
+      ['People and service accounts', ['Dave', 'svc-reader']],
+      ['Agents and triggers', ['Analyst']],
+    ]);
+    expect(switchGroups([])).toEqual([]);
   });
 
-  it.each<[string, KillSwitches, boolean]>([
-    ['nothing', noSwitches(), true],
-    ['a stop', noSwitches({ runsStop: aRunsStop() }), false],
-    ['a paused system', noSwitches({ switches: [aPausedSystem()] }), false],
-    ['one’s own suspension', noSwitches({ mySuspension: aSuspendedMember() }), false],
-  ])('knows when nothing is on: %s', (_, switches, off) => {
-    expect(nothingOn(switches)).toBe(off);
+  it.each<[Partial<KillSwitch>, string, string]>([
+    [{ kind: 'SYSTEM_PAUSED', pausedTriggers: [] }, 'Paused', ''],
+    [
+      { kind: 'SYSTEM_PAUSED', pausedTriggers: [{ id: 't1', name: 'T' }] },
+      'Paused',
+      '1 trigger waits with it',
+    ],
+    [{ cause: 'ADMIN' }, 'Suspended', ''],
+    [{ cause: 'SCIM' }, 'Suspended by the company’s identity provider', 'Only it resumes them'],
+    [
+      { cause: 'USER_DEACTIVATED' },
+      'Suspended with their Tinfirm account',
+      'An instance admin reactivates it',
+    ],
+    [{ kind: 'TRIGGER_PAUSED', cause: 'USER' }, 'Paused', ''],
+    [
+      { kind: 'TRIGGER_PAUSED', cause: 'ACCOUNT_BROKEN' },
+      'Paused itself: a sign-in it acts with ended',
+      '',
+    ],
+    [{ kind: 'PERSONAL_MCP_SERVERS_OFF', cause: null }, 'Off for everyone', ''],
+  ])('says what was done, and what waits with it: %o', (change, verb, note) => {
+    const [row] = switchGroups([aSuspendedMember(change)])[0].rows;
+    expect([row.verb, row.note]).toEqual([verb, note]);
   });
 
   it('offers only the company’s systems not paused yet, by name', () => {
@@ -111,6 +125,7 @@ describe('KillSwitchesPage', () => {
   }
 
   const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
+  const row = (name: string) => el.querySelector<HTMLElement>(`[data-switch="${name}"]`);
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
   const inOverlay = (id: string) => overlay().querySelector<HTMLElement>(`[data-testid=${id}]`);
 
@@ -119,47 +134,38 @@ describe('KillSwitchesPage', () => {
     overlay()?.replaceChildren();
   });
 
-  it.each<[string, KillSwitches, string[], string[]]>([
+  it.each<[string, KillSwitches, string, string]>([
     [
-      'nothing is on',
+      'works',
       noSwitches(),
-      ['runs-going'],
-      ['runs-stopped', 'my-suspension-card', 'stop-runs'],
+      'runs-going',
+      'Every agent works When an Owner or Admin stops them all, you see here who did it and why.',
     ],
     [
-      'the runs are stopped',
+      'is stopped',
       noSwitches({ runsStop: aRunsStop() }),
-      ['runs-stopped'],
-      ['lift-runs', 'runs-going'],
+      'runs-stopped',
+      'by Adam Admin on 12 Oct 2026: “A leaked key”. People can write, but no agent answers, nothing is approved and no trigger fires.',
     ],
-    [
-      'the member is suspended',
-      noSwitches({ mySuspension: aSuspendedMember() }),
-      ['my-suspension-card', 'runs-going'],
-      ['systems-switch'],
-    ],
-  ])('shows a member the stop and their own suspension only: %s', async (_, ks, shown, hidden) => {
+  ])('tells a member only whether every agent %s', async (_, ks, id, text) => {
     await open('MEMBER', ks);
-    for (const id of shown) expect(q(id), id).not.toBeNull();
-    for (const id of hidden) expect(q(id), id).toBeNull();
-    expect(q('systems-switch')).toBeNull();
-    expect(q('suspended-switch')).toBeNull();
+    expect(words(q(id))).toContain(text);
+    expect(el.querySelectorAll('button')).toHaveLength(0);
+    expect(q('nothing-off')).toBeNull();
+    expect(words(el.querySelector('h1'))).toBe('Kill switches');
   });
 
-  it('says who stopped the runs, when and why', async () => {
-    await open('MEMBER', noSwitches({ runsStop: aRunsStop() }));
-    expect(words(q('runs-stopped'))).toContain('by Adam Admin: “A leaked key”.');
+  it('says when nothing is switched off', async () => {
+    await open('ADMIN', noSwitches());
+    expect(words(el.querySelector('h1'))).toBe('Security');
+    expect(words(q('runs-going'))).toContain('Stop every agent');
+    expect(words(q('nothing-off'))).toContain('Nothing.');
   });
 
-  it('shows an admin every switch that is on, with who, why and its page', async () => {
+  it('shows an admin everything that is switched off, with who, when, why and its page', async () => {
     await open(
       'ADMIN',
       noSwitches({
-        counts: [
-          { kind: 'SYSTEM_PAUSED', count: 1 },
-          { kind: 'MEMBER_SUSPENDED', count: 1 },
-          { kind: 'AGENT_PAUSED', count: 1 },
-        ],
         switches: [
           aPausedSystem(),
           aSuspendedMember(),
@@ -173,28 +179,47 @@ describe('KillSwitchesPage', () => {
             kind: 'SERVICE_IDENTITY_SUSPENDED',
             targetId: IDS.svcReader,
             name: 'svc-reader',
-            cause: 'ADMIN',
+            reason: null,
+          }),
+          aSuspendedMember({
+            kind: 'PERSONAL_MCP_SERVERS_OFF',
+            since: null,
+            byName: null,
+            reason: null,
+            cause: null,
           }),
         ],
       }),
     );
-    expect(words(q('counts'))).toBe('1 paused system 1 suspended member 1 paused agent');
-    const system = el.querySelector('[data-system=GitHub]');
-    expect(words(system)).toContain('Paused');
-    expect(words(system)).toContain('by Adam Admin: “The app was leaked”.');
-    expect(words(system)).toContain('Its pause paused 1 trigger.');
-    expect(system?.querySelector('a')?.getAttribute('href')).toBe(`/c/c1/systems/${IDS.github}`);
-    expect(el.querySelector('[data-principal=Dave] a')?.getAttribute('href')).toBe('/c/c1/members');
-    expect(el.querySelector('[data-principal=svc-reader] a')?.getAttribute('href')).toBe(
+    expect(Array.from(el.querySelectorAll('h3')).map((h) => words(h))).toEqual([
+      'Systems',
+      'People and service accounts',
+      'Agents and triggers',
+    ]);
+    const shown = (name: string) => [
+      words(row(name)),
+      row(name)?.querySelector('a')?.getAttribute('href'),
+    ];
+    expect(shown('GitHub')).toEqual([
+      'GitHub Paused by Adam Admin on 12 Oct 2026: “The app was leaked” · 1 trigger waits with it Resume',
+      `/c/c1/systems/${IDS.github}`,
+    ]);
+    expect(shown('Members’ own MCP servers')).toEqual([
+      'Members’ own MCP servers Off for everyone',
+      '/c/c1/settings',
+    ]);
+    expect(shown('Dave')).toEqual([
+      'Dave Suspended by Adam Admin on 12 Oct 2026: “Laptop stolen”',
+      '/c/c1/members',
+    ]);
+    expect(shown('svc-reader')).toEqual([
+      'svc-reader Suspended by Adam Admin on 12 Oct 2026',
       `/c/c1/service-identities/${IDS.svcReader}`,
-    );
-    expect(words(el.querySelector('[data-principal=svc-reader]'))).toContain(
-      'An admin suspended it; an admin resumes it.',
-    );
-    expect(words(el.querySelector('[data-principal=Dave]'))).toContain(
-      'An admin suspended them; an admin resumes them.',
-    );
-    expect(words(q('other-switches'))).toContain('Analyst · paused agent');
+    ]);
+    expect(shown('Analyst')).toEqual([
+      'Analyst Paused by Adam Admin on 12 Oct 2026',
+      `/c/c1/agents/${IDS.agent}`,
+    ]);
   });
 
   it.each<[string, Partial<KillSwitch>, boolean]>([
@@ -218,29 +243,12 @@ describe('KillSwitchesPage', () => {
     await fixture.whenStable();
     expect(notify.success).toHaveBeenCalledWith(
       'Dave is resumed',
-      'Their waiting turns go on; triggers they wrote stay paused until resumed.',
+      'What waits for them goes on. Their triggers stay paused until someone resumes each.',
     );
-    expect(q('suspended-switch')?.textContent).toContain('Nobody is suspended.');
+    expect(row('Dave')).toBeNull();
   });
 
-  it.each<[string, string]>([
-    [
-      'USER_DEACTIVATED',
-      'Their Tinfirm account was deactivated; an instance admin reactivates the user, which resumes them.',
-    ],
-    [
-      'SCIM',
-      'The company’s identity provider deactivated them; the identity provider reactivates them, which resumes them.',
-    ],
-  ])('says a member’s suspension of cause %s and who lifts it', async (cause, text) => {
-    await open(
-      'ADMIN',
-      noSwitches({ switches: [aSuspendedMember({ userId: IDS.daveUser, cause, byName: null })] }),
-    );
-    expect(words(el.querySelector('[data-principal=Dave]'))).toContain(text);
-  });
-
-  it('stops the company’s runs with a reason', async () => {
+  it('stops every agent with a reason', async () => {
     await open('OWNER', noSwitches());
     q('stop-runs')!.click();
     await settle();
@@ -249,7 +257,7 @@ describe('KillSwitchesPage', () => {
     expect(confirm.disabled).toBe(true);
     typeInto(overlay().querySelector('textarea'), ' A leaked key ');
     await settle();
-    confirm.click();
+    submitForm(overlay().querySelector('form'));
     await settle();
     const req = http.expectOne({ method: 'POST', url: '/api/companies/c1/runs-stop' });
     expect(req.request.body).toEqual({ reason: 'A leaked key' });
@@ -258,10 +266,7 @@ describe('KillSwitchesPage', () => {
     http.expectOne(SWITCHES).flush(noSwitches({ runsStop: aRunsStop() }));
     await settle();
     await fixture.whenStable();
-    expect(notify.success).toHaveBeenCalledWith(
-      'The company’s runs are stopped',
-      '2 running turns cancelled.',
-    );
+    expect(notify.success).toHaveBeenCalledWith('Every agent is stopped', '2 runs cancelled.');
     expect(q('runs-stopped')).not.toBeNull();
   });
 
@@ -272,7 +277,7 @@ describe('KillSwitchesPage', () => {
     await fixture.whenStable();
     typeInto(overlay().querySelector('textarea'), 'x');
     await settle();
-    inOverlay('stop-dialog-confirm')!.click();
+    submitForm(overlay().querySelector('form'));
     await settle();
     http
       .expectOne('/api/companies/c1/runs-stop')
@@ -302,8 +307,9 @@ describe('KillSwitchesPage', () => {
     http.expectOne(SWITCHES).flush(noSwitches({ counts: [{ kind: 'SYSTEM_PAUSED', count: 1 }] }));
     await settle();
     await fixture.whenStable();
-    expect(words(q('lift-result'))).toBe(
-      'The stop is lifted Waiting turns are dispatched. 3 triggers fire again from now on. 1 held write-back goes out. Still on: 1 paused system.',
+    expect(notify.success).toHaveBeenCalledWith(
+      'Every agent works again',
+      '3 triggers fire again. 1 held result is sent. Still on: 1 paused system.',
     );
     expect(q('runs-going')).not.toBeNull();
   });
@@ -318,7 +324,7 @@ describe('KillSwitchesPage', () => {
     (inOverlay('pause-stop-running') as HTMLInputElement).click();
     typeInto(overlay().querySelector('textarea'), 'The app leaked');
     await settle();
-    inOverlay('pause-dialog-confirm')!.click();
+    submitForm(overlay().querySelector('form'));
     await settle();
     const req = http.expectOne({
       method: 'POST',
@@ -339,7 +345,7 @@ describe('KillSwitchesPage', () => {
     await fixture.whenStable();
     expect(notify.success).toHaveBeenCalledWith(
       'GitHub is paused',
-      '1 turn cancelled, 2 triggers paused.',
+      '1 run cancelled, 2 triggers paused.',
     );
   });
 
