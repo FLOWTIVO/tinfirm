@@ -8,7 +8,7 @@ Your settings apply to your own conversations only: those you start in Tinfirm, 
 
 On **Agents**, open the agent and choose the tab **My settings**: *How it works for you alone. It never lets it do more than its owner allowed.*
 
-Each setting is a line that says what it is now, such as **Model**: *The runtime's default, high effort*. Choose a line to change it. On a phone it opens as a screen of its own; on a computer it opens beside the list.
+Each setting is a line that says what it is now, such as **Model**: *The runtime's default, high effort*. Choose a line to change it. On a phone it opens over the list; on a computer beside it.
 
 Until you save anything, the tab says *Nothing is saved yet: these are the defaults.* You keep settings only of an agent you may use: your own, or one shared with you or your groups. An agent you may not use has no such tab, and its page says whom to ask.
 
@@ -70,7 +70,7 @@ Open a system to choose, for each tool:
 | Choice | What happens |
 |---|---|
 | The first one, which names what the agent does: **Allowed**, **Asks first** or **Two approvers** | The agent's own choice applies, also when its editor changes it later. |
-| **Asks first** | Each call waits for your approval. Where the agent asks anyway, **Always asks first** keeps it so for you, whatever its editor changes. |
+| **Asks first** | Each call waits for your approval, where the agent would call the tool without asking. It stays so for you when the agent's editor makes the tool ask, and is then called **Always asks first**. |
 | **Two approvers** | Each call waits for [two approvers](inbox.md#an-approval-that-needs-two-approvers) other than you, also where the agent asks one. You can turn it on, never off for a tool the agent sets so. |
 | **Off** | The agent cannot call it in your conversations. |
 
