@@ -1,7 +1,5 @@
 package com.flowtivo.tinfirm.support;
 
-import java.io.IOException;
-import java.net.ServerSocket;
 import java.util.UUID;
 
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,7 +40,7 @@ public abstract class OidcIntegrationTest {
 
     protected static final OidcProviderStub IDP = new OidcProviderStub("tinfirm-stub", "stub-only-client-secret");
 
-    protected static final int PORT = freePort();
+    protected static final int PORT = TestPorts.free();
 
     protected static final String DEFAULT_TRUST = "stub-idp";
 
@@ -155,15 +153,5 @@ public abstract class OidcIntegrationTest {
         registry.add(registration + "client-name", () -> name);
         registry.add(registration + "scope", () -> "openid,email,profile");
         registry.add("spring.security.oauth2.client.provider." + registrationId + ".issuer-uri", IDP::issuer);
-    }
-
-    private static int freePort() {
-        // Only reserves a free local port for the server; no data goes over it.
-        try (ServerSocket socket = new ServerSocket(0)) { // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
-            return socket.getLocalPort();
-        }
-        catch (IOException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 }
