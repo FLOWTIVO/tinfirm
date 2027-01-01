@@ -107,6 +107,7 @@ describe('CreateTokenPanel', () => {
   it('asks for no company where the reader has one', async () => {
     await start('LOCAL', [ACME]);
     expect(page.find('company-picker')).toBeNull();
+    expect(text('owner-notice-before')).toContain('works in any company you join later');
   });
 
   it('creates one and shows it once, with who can read what it starts', async () => {

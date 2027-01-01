@@ -266,6 +266,9 @@ const EMPTY = {
             data-testid="owner-notice-before"
           >
             {{ personal }}
+            @if (memberships().length === 1) {
+              The token also works in any company you join later.
+            }
           </p>
         </form>
       }
