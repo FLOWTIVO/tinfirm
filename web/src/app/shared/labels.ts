@@ -65,10 +65,10 @@ export const ACCESS_LABELS: Record<AgentRepositoryAccess, string> = {
   WRITE: 'read and write',
 };
 
-/** A tool's mode on an agent (PLATFORM.md §10): allowed, or each call waits for an approval. */
+/** A tool's mode on an agent (PLATFORM.md §10), as its editor says it: allowed, or each call waits for an approval. */
 export const TOOL_MODE_LABELS: Record<AgentToolMode, string> = {
   ALLOW: 'Allowed',
-  ASK: 'Needs your approval',
+  ASK: 'Asks first',
 };
 
 /** A tool's effect on its system; an unconfirmed effect counts as a write. */

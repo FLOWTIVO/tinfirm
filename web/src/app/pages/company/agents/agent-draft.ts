@@ -18,6 +18,7 @@ import type {
   SystemTool,
   ToolEffect,
 } from '../../../api/generated/models';
+import { TOOL_MODE_LABELS } from '../../../shared/labels';
 import { plural } from '../../../shared/words';
 
 /**
@@ -525,7 +526,7 @@ export function changedSections(change: AgentChange): AgentSection[] {
 // --- Widening ----------------------------------------------------------------------------------
 
 /**
- * ", with 4 tools: 2 allowed, 2 need your approval" for a system the change adds; nothing without
+ * ", with 4 tools: 2 allowed, 2 ask first" for a system the change adds; nothing without
  * tools.
  */
 function toolCounts(tools: readonly DraftTool[]): string {
@@ -534,7 +535,7 @@ function toolCounts(tools: readonly DraftTool[]): string {
   const asks = tools.length - allowed;
   const parts = [
     allowed ? `${allowed} allowed` : '',
-    asks ? `${plural(asks, 'needs', 'need')} your approval` : '',
+    asks ? `${plural(asks, 'asks', 'ask')} first` : '',
   ].filter(Boolean);
   return `, with ${plural(tools.length, 'tool')}: ${parts.join(', ')}`;
 }
@@ -599,20 +600,20 @@ export function wideningOf(agent: Agent, draft: AgentDraft): WideningItem[] {
         items.push({
           key: `tool:${system.systemId}:${tool.name}`,
           kind: 'tool',
-          text: `${name}: ${tool.mode === 'ALLOW' ? 'Allowed' : 'Needs your approval'} (new)`,
+          text: `${name}: ${TOOL_MODE_LABELS[tool.mode]} (new)`,
         });
       } else if (effectiveMode(tool) === 'ALLOW' && effectiveMode(was) === 'ASK') {
         items.push({
           key: `tool:${system.systemId}:${tool.name}`,
           kind: 'tool',
-          text: `${name}: Allowed, where it needed ${was.twoApprovers ? 'two approvers' : 'your approval'}`,
+          text: `${name}: Allowed, where it ${was.twoApprovers ? 'needed two approvers' : 'asked before'}`,
         });
       } else if (was.twoApprovers && !(tool.twoApprovers && takesTwoApprovers(tool))) {
         // ADR-0124: two approvers turned off widens; turned on, it narrows and says nothing here.
         items.push({
           key: `tool:${system.systemId}:${tool.name}`,
           kind: 'tool',
-          text: `${name}: Needs your approval, where it needed two approvers`,
+          text: `${name}: ${TOOL_MODE_LABELS.ASK}, where it needed two approvers`,
         });
       }
     }

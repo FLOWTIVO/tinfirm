@@ -169,7 +169,7 @@ describe('changeView', () => {
         key: `tool:${IDS.github}:create_pull_request`,
         label: 'Tools of GitHub',
         item: 'Open a pull request',
-        before: 'Needs your approval',
+        before: 'Asks first',
         after: 'Allowed',
       },
       {
@@ -177,7 +177,7 @@ describe('changeView', () => {
         label: 'Tools of GitHub',
         item: 'Search the code',
         before: null,
-        after: 'Needs your approval',
+        after: 'Asks first',
       },
       {
         key: `tool:${IDS.github}:get_file_contents`,
@@ -190,14 +190,14 @@ describe('changeView', () => {
         key: `system:${IDS.slack}`,
         label: 'Slack',
         before: null,
-        after: 'Allowed: Read a channel\nNeeds your approval: Post a message',
+        after: 'Allowed: Read a channel\nAsks first: Post a message',
       },
       { key: `system:${IDS.jira}`, label: 'Jira', before: 'With 1 tool', after: null },
     ]);
     expect(view.widens).toEqual([
-      'GitHub · Open a pull request: Allowed, where it needed your approval',
-      'GitHub · Search the code: Needs your approval (new)',
-      'Slack (new), with 2 tools: 1 allowed, 1 needs your approval',
+      'GitHub · Open a pull request: Allowed, where it asked before',
+      'GitHub · Search the code: Asks first (new)',
+      'Slack (new), with 2 tools: 1 allowed, 1 asks first',
     ]);
   });
 
@@ -208,7 +208,7 @@ describe('changeView', () => {
         .map((r) => [r.label, r.after]);
     const unread = { ...FACTS, tools: new Map([[IDS.slack, null]]) };
     expect(rows([{ systemId: IDS.slack }], unread)).toEqual([
-      ['Slack', 'Every tool it serves: reads allowed, writes need your approval'],
+      ['Slack', 'Every tool it serves: reads allowed, writes ask first'],
     ]);
     expect(rows([{ systemId: IDS.slack, tools: [] }], FACTS)).toEqual([
       ['Slack', 'With no tools: its repositories only'],
@@ -260,11 +260,9 @@ describe('changeView', () => {
       { agent },
       FACTS,
     )!;
-    expect(off.rows.map((r) => [r.before, r.after])).toEqual([
-      ['Needs two approvers', 'Needs your approval'],
-    ]);
+    expect(off.rows.map((r) => [r.before, r.after])).toEqual([['Two approvers', 'Asks first']]);
     expect(off.widens).toEqual([
-      'GitHub · Open a pull request: Needs your approval, where it needed two approvers',
+      'GitHub · Open a pull request: Asks first, where it needed two approvers',
     ]);
   });
 
@@ -353,7 +351,7 @@ describe('changeView', () => {
           'Prepares tickets: reads the code and writes the brief.',
           'Prepares tickets.',
         ],
-        ['Slack', null, 'Allowed: Read a channel\nNeeds your approval: Post a message'],
+        ['Slack', null, 'Allowed: Read a channel\nAsks first: Post a message'],
         ['acme/shop', 'read-only', 'read and write'],
         ['acme/docs', 'read and write', 'read-only'],
         ['Repository', null, 'acme/web: read-only'],

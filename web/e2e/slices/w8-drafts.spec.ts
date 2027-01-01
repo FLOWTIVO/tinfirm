@@ -220,7 +220,7 @@ test.describe('W8: drafts', { tag: '@app' }, () => {
       await page.goto(appPath(`/drafts/${draft.id}`));
       await expect(page.getByTestId('change-rows')).toContainText('Tools of Jira');
       await expect(page.getByTestId('change-widens')).toContainText(
-        'Jira · Get an issue: Allowed, where it needed your approval',
+        'Jira · Get an issue: Allowed, where it asked before',
       );
       await expectNoAxeViolations(page, testInfo);
       await shoot(page, testInfo, 'w8', 'review-change');

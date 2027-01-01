@@ -97,7 +97,7 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
       const review = page.getByTestId('draft-review');
       await expect(review.getByTestId('draft-from')).toContainText('release-helper.agent.md');
       await expect(review.getByTestId('change-rows')).toContainText('Allowed');
-      await expect(review.getByTestId('change-widens')).toContainText('Allowed, where it needed');
+      await expect(review.getByTestId('change-widens')).toContainText('Allowed, where it asked before');
       await checked(page, testInfo, 'change-review');
       expect((await alice.get(apiPath(`/agents/${agent.id}`))).version).toBe(1);
       await review.getByTestId('draft-apply').click();

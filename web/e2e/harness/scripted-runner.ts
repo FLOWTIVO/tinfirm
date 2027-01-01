@@ -732,7 +732,7 @@ export class ScriptedRunner {
   }
 
   /**
-   * Asks for an approval: calls a tool whose mode is "Needs your approval" (by default the first
+   * Asks for an approval: calls a tool whose mode is "Asks first" (by default the first
    * write of a tracker, e.g. `jira_comment`), which the server parks as an APPROVAL decision
    * (PENDING); then ends the turn.
    */

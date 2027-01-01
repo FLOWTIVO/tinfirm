@@ -12,7 +12,7 @@ import type {
   SystemTool,
   Trigger,
 } from '../../../api/generated/models';
-import { ACCESS_LABELS, RUNTIME_LABELS } from '../../../shared/labels';
+import { ACCESS_LABELS, RUNTIME_LABELS, TOOL_MODE_LABELS } from '../../../shared/labels';
 import { Notice } from '../../../shared/place/notice';
 import { plural } from '../../../shared/words';
 import {
@@ -119,10 +119,9 @@ export const ISOLATION_WORDS: Record<AgentIsolationSetting, string> = {
   CONTAINER: 'Container',
 };
 
-/** The words of a tool's mode, with two approvers where it takes them. */
+/** A tool's mode in the words of the agent's editor, with two approvers where it takes them. */
 function modeText(mode: AgentToolMode, twoApprovers: boolean | undefined): string {
-  if (mode === 'ALLOW') return 'Allowed';
-  return twoApprovers ? 'Needs two approvers' : 'Needs your approval';
+  return mode === 'ASK' && twoApprovers ? 'Two approvers' : TOOL_MODE_LABELS[mode];
 }
 
 /** What the review shows of a change, against its target as read now; null while it is not read. */
@@ -381,7 +380,7 @@ function aboutRows(body: Draft['body'], agent: Agent): ChangeRow[] {
 function addedSystemText(tools: readonly DraftTool[], whole: boolean): string {
   if (tools.length === 0) {
     return whole
-      ? 'Every tool it serves: reads allowed, writes need your approval'
+      ? 'Every tool it serves: reads allowed, writes ask first'
       : 'With no tools: its repositories only';
   }
   const modes = [...new Set(tools.map((t) => modeText(effectiveMode(t), t.twoApprovers)))].sort();
