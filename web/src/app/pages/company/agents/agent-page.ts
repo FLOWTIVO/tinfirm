@@ -4,565 +4,413 @@ import {
   computed,
   inject,
   input,
+  linkedSignal,
   resource,
   signal,
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideArrowLeft,
-  lucideCircleAlert,
   lucideCopy,
   lucideDownload,
-  lucideEllipsis,
   lucideFileInput,
-  lucideFlaskConical,
-  lucideInfo,
-  lucideMessageSquare,
+  lucideMessageSquarePlus,
   lucidePause,
   lucidePencil,
   lucidePlay,
-  lucideSlidersHorizontal,
   lucideTrash2,
-  lucideUser,
-  lucideUsers,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   deleteAgent,
   exportAgent,
   getAgent,
-  getAgentReadiness,
-  listMyAccounts,
   pauseAgent,
   resumeAgent,
 } from '../../../api/generated/functions';
 import type { Agent } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
-import { CallerPrincipal } from '../../../core/caller-principal';
 import { CurrentCompany } from '../../../core/current-company';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN, THREE_COLUMNS, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { canEditAgent, canUseAgent, isViewer, mayWork } from '../../../core/permissions';
+import type { SettingsPart } from '../../../shared/agent-settings-form';
 import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
 import { saveFile } from '../../../shared/files/save-file';
-import { initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { Markdown } from '../../../shared/markdown';
-import { Time } from '../../../shared/time';
-import { ViewerNotice } from '../../../shared/viewer-notice';
-import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
-import { NotFound } from '../../not-found';
+import { ActionsMenu, type MenuAction } from '../../../shared/place/actions-menu';
+import { Notice } from '../../../shared/place/notice';
+import { THING, type ThingTab } from '../../../shared/place/thing-page';
+import { Tile } from '../../../shared/place/tile';
 import {
   chosenUnavailableText,
   containerWarningText,
 } from '../../../shared/runner-hosts/isolation-view';
-import { AccessReviewPanel } from './access-review-panel';
-import { AgentDefinition } from './agent-definition';
+import { Time } from '../../../shared/time';
+import { ViewerNotice } from '../../../shared/viewer-notice';
+import { NotFound } from '../../not-found';
+import { AgentAccess } from './agent-access';
+import { AgentFacts } from './agent-facts';
 import { AgentImportDialog } from './agent-import-dialog';
+import { notUsableText } from './agent-labels';
+import { AgentMySettings, SCREEN_PARTS } from './agent-my-settings';
 import { AgentSkills } from './agent-skills';
-import { notUsableText, runtimesText, sharingText } from './agent-labels';
-import { WideningCard } from './widening-card';
+import { AgentVersion } from './agent-version';
+import { MY_SETTING_FORM, MySetting } from './my-setting';
+import { MySettings, type MySettingsOf } from './my-settings';
+import { changesOnlyContent } from './widening-card';
 
 const NOT_EDITABLE = {
   AGENT_NOT_EDITABLE: 'Only the agent’s owner and the company’s admins can do this.',
 };
 
+/** What of the agent shows: a tab, or a screen that one of them leads to. */
+type AgentPart = 'about' | 'access' | 'settings' | 'instructions' | 'version';
+
+const SETTING_NAMES: Partial<Record<SettingsPart, string>> = {
+  systems: 'Systems and tools',
+  memory: 'Memory',
+};
+
 /**
- * One agent (plan §4.3): what it may use (each system's tools with their effect and mode, its
- * repositories with their access, its network hosts), its instructions and skills (each at the
- * version it pins, downloaded by whoever sees it), whom it is shared with, its owner and
- * version; "When you use it", who acts and who pays for the reader, from `getAgentReadiness`; a
- * new version to accept (the widening card); and, for whoever may edit it, the access review
- * (ADR-0128), Edit, its test cases (ADR-0138), Pause (with stopping the turns that run) or Resume,
- * and Delete. Its menu copies it into a new agent, exports it as a file, and for an editor imports a
- * change of it (ADR-0139).
+ * One agent (plan §4.3), beside or over the list of agents. Three tabs: About (what it does, who
+ * acts and who pays when the reader uses it, its instructions, skills, test cases, sharing and
+ * version), Access (what it may use and how much of it was used, `app-agent-access`) and My settings
+ * (`app-agent-my-settings`). What must be read first is a notice at the top of About: that it is
+ * paused, a new version to accept (`app-agent-version`), why the reader cannot use it. Talk to is the
+ * main action; Edit stands beside the rare ones, which are behind three dots: Duplicate, Export,
+ * Import a change, Pause and Delete.
+ *
+ * Its address says which part shows (`agents/:agentId/{part}/{setting}`). On a phone the
+ * instructions and the long settings are screens of their own, with the way back to their tab.
  */
 @Component({
   selector: 'app-agent-page',
   imports: [
-    ConfirmDialog,
     RouterLink,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
-    HlmDropdownMenuImports,
     HlmSpinner,
-    AccessReviewPanel,
-    AgentDefinition,
+    ActionsMenu,
+    AgentAccess,
+    AgentFacts,
     AgentImportDialog,
+    AgentMySettings,
     AgentSkills,
+    AgentVersion,
+    ConfirmDialog,
     ErrorState,
     ListSkeleton,
     Markdown,
+    MySetting,
     NotFound,
+    Notice,
+    ...THING,
+    Tile,
     Time,
     ViewerNotice,
-    WhoActsWhoPays,
-    WideningCard,
   ],
   providers: [
     provideIcons({
-      lucideArrowLeft,
-      lucideCircleAlert,
       lucideCopy,
       lucideDownload,
-      lucideEllipsis,
       lucideFileInput,
-      lucideFlaskConical,
-      lucideInfo,
-      lucideMessageSquare,
+      lucideMessageSquarePlus,
       lucidePause,
       lucidePencil,
       lucidePlay,
-      lucideSlidersHorizontal,
       lucideTrash2,
-      lucideUser,
-      lucideUsers,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
+    @let companyId = current.id() ?? '';
+    @let a = agent();
+    @let screen = ownScreen();
     @if (notFound()) {
       <app-not-found />
+    } @else if (a && a.widening && shown() === 'version') {
+      <app-agent-version
+        [companyId]="companyId"
+        [agent]="a"
+        [widening]="a.widening"
+        [back]="link()"
+        [beside]="beside()"
+        (accepted)="onAccepted()"
+      />
     } @else {
-      <div class="flex flex-col gap-5">
-        <a
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          class="-ms-3 self-start"
-          [routerLink]="['/c', companyId, 'agents']"
-        >
-          <ng-icon name="lucideArrowLeft" aria-hidden="true" />
-          Agents
-        </a>
-
-        @if (agentRes.isLoading() && !agent()) {
-          <app-list-skeleton [rows]="3" />
-        } @else if (agentRes.error() && !agent()) {
-          <app-error-state
-            [error]="agentRes.error()"
-            heading="Couldn't load this agent"
-            (retry)="agentRes.reload()"
-          />
-        } @else if (agent(); as a) {
-          <header
-            class="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between"
-            data-testid="agent-header"
-          >
-            <div class="flex min-w-0 items-start gap-4 sm:flex-[1_1_24rem]">
-              <div
-                class="bg-primary text-primary-foreground flex size-12 shrink-0 items-center justify-center rounded-[14px] text-lg font-bold"
-                aria-hidden="true"
+      <app-thing-page
+        [heading]="screen?.heading ?? a?.name ?? 'Agent'"
+        [back]="screen ? link(screen.back) : ['/c', companyId, 'agents']"
+        [backLabel]="screen ? (a?.name ?? 'the agent') : 'agents'"
+        [beside]="beside()"
+        [tabs]="a && !screen ? tabs() : []"
+        [tab]="shown()"
+        (tabChange)="go($event)"
+        data-testid="agent-page"
+      >
+        <app-tile thingLead [agent]="a?.name ?? ''" [off]="a?.status === 'PAUSED'" />
+        <ng-container thingState>
+          @if (a) {
+            @if (screen) {
+              <span class="truncate">{{ screen.of }}</span>
+            } @else {
+              <span class="truncate" data-testid="agent-handle">&#64;{{ a.handle }}</span>
+              @if (a.status === 'PAUSED') {
+                <span data-testid="agent-status">· Paused</span>
+              }
+            }
+          }
+        </ng-container>
+        <ng-container thingActions>
+          @if (a) {
+            @if (talks() && !phone()) {
+              <a
+                hlmBtn
+                data-testid="talk-to"
+                [routerLink]="['/c', companyId, 'conversations', 'new']"
+                [queryParams]="{ agentId: a.id }"
               >
-                {{ initialsOf(a.name) }}
-              </div>
-              <div class="flex min-w-0 flex-col gap-1">
-                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                  <h1 class="text-xl font-bold tracking-tight text-balance sm:text-2xl">
-                    {{ a.name }}
-                  </h1>
-                  <span class="text-muted-foreground font-mono text-[0.8125rem]"
-                    >&#64;{{ a.handle }}</span
-                  >
-                  @if (a.status === 'PAUSED') {
-                    <span
-                      class="bg-muted text-muted-foreground inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold"
-                      data-testid="agent-status"
-                    >
-                      <ng-icon name="lucidePause" size="12" aria-hidden="true" />
-                      Paused
-                    </span>
-                  }
-                </div>
-                @if (a.description) {
-                  <p class="text-muted-foreground text-sm text-pretty">{{ a.description }}</p>
-                }
-                <p class="text-muted-foreground text-xs" data-testid="agent-meta">
-                  Version <span class="font-mono">{{ a.version }}</span>
-                  @if (a.acceptedVersion && a.acceptedVersion !== a.version) {
-                    (you use <span class="font-mono">{{ a.acceptedVersion }}</span>)
-                  }
-                  · {{ runtimes() }}
-                  @if (a.builtIn) {
-                    · <span data-testid="agent-built-in">ships with Tinfirm; nobody edits it</span>
-                  } @else if (a.ownerName) {
-                    · owned by {{ a.ownerName }}
-                  } @else {
-                    · owned by the company’s admins
-                  }
-                </p>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
-              @if (usable() && member()) {
-                <a
-                  hlmBtn
-                  size="sm"
-                  data-testid="talk-to"
-                  [routerLink]="['/c', companyId, 'conversations', 'new']"
-                  [queryParams]="{ agentId: a.id }"
-                >
-                  <ng-icon name="lucideMessageSquare" aria-hidden="true" />
-                  Talk to
-                </a>
-                <a
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  data-testid="my-settings"
-                  [routerLink]="['/c', companyId, 'agents', a.id, 'settings']"
-                >
-                  <ng-icon name="lucideSlidersHorizontal" aria-hidden="true" />
-                  My settings
-                </a>
-              }
-              @if (editable()) {
-                <a
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  data-testid="edit-agent"
-                  [routerLink]="['/c', companyId, 'agents', a.id, 'edit']"
-                >
-                  <ng-icon name="lucidePencil" aria-hidden="true" />
-                  Edit
-                </a>
-                <a
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  data-testid="agent-tests"
-                  [routerLink]="['/c', companyId, 'agents', a.id, 'tests']"
-                >
-                  <ng-icon name="lucideFlaskConical" aria-hidden="true" />
-                  Test cases
-                </a>
-                @if (a.status === 'ACTIVE') {
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    data-testid="pause-agent"
-                    (click)="askPause()"
-                  >
-                    <ng-icon name="lucidePause" aria-hidden="true" />
-                    Pause
-                  </button>
-                }
-                <button
-                  hlmBtn
-                  variant="destructive"
-                  size="sm"
-                  type="button"
-                  data-testid="delete-agent"
-                  (click)="askDelete()"
-                >
-                  <ng-icon name="lucideTrash2" aria-hidden="true" />
-                  Delete
-                </button>
-              }
-              @if (!a.builtIn) {
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="icon-sm"
-                  type="button"
-                  data-testid="agent-menu"
-                  [attr.aria-label]="'More actions for ' + a.name"
-                  [hlmDropdownMenuTrigger]="menu"
-                  align="end"
-                >
-                  <ng-icon name="lucideEllipsis" aria-hidden="true" />
-                </button>
-              }
-            </div>
-          </header>
-
-          <ng-template #menu>
-            <hlm-dropdown-menu class="w-76">
-              @if (member()) {
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  class="items-start gap-2.5 px-2.5 py-2 text-start"
-                  data-testid="duplicate-agent"
-                  (triggered)="duplicate()"
-                >
-                  <ng-icon name="lucideCopy" class="mt-0.5" aria-hidden="true" />
-                  <span class="flex min-w-0 flex-col">
-                    <span class="font-semibold">Duplicate</span>
-                    <span class="text-muted-foreground text-xs"
-                      >A new agent of your own, filled in like this one</span
-                    >
-                  </span>
-                </button>
-              }
-              <button
-                hlmDropdownMenuItem
-                type="button"
-                class="items-start gap-2.5 px-2.5 py-2 text-start"
-                data-testid="export-agent"
-                (triggered)="export()"
+                <ng-icon name="lucideMessageSquarePlus" aria-hidden="true" />
+                Talk to
+              </a>
+            }
+            @if (editable() && (!screen || shown() === 'instructions')) {
+              <a
+                hlmBtn
+                class="max-md:size-11 max-md:border-0 max-md:bg-transparent max-md:p-0 max-md:text-xl"
+                variant="outline"
+                data-testid="edit-agent"
+                aria-label="Edit"
+                [routerLink]="link('edit')"
+                [queryParams]="screen ? { tab: 'instructions' } : {}"
               >
-                <ng-icon name="lucideDownload" class="mt-0.5" aria-hidden="true" />
-                <span class="flex min-w-0 flex-col">
-                  <span class="font-semibold">Export as a file</span>
-                  <span class="text-muted-foreground text-xs"
-                    >Its settings and instructions, without accounts or secrets</span
-                  >
-                </span>
-              </button>
-              @if (editable()) {
-                <button
-                  hlmDropdownMenuItem
-                  type="button"
-                  class="items-start gap-2.5 px-2.5 py-2 text-start"
-                  data-testid="import-change"
-                  (triggered)="importing.set(true)"
-                >
-                  <ng-icon name="lucideFileInput" class="mt-0.5" aria-hidden="true" />
-                  <span class="flex min-w-0 flex-col">
-                    <span class="font-semibold">Import a change…</span>
-                    <span class="text-muted-foreground text-xs"
-                      >From its file: you review the change before it applies</span
-                    >
-                  </span>
-                </button>
-              }
-            </hlm-dropdown-menu>
-          </ng-template>
+                <ng-icon name="lucidePencil" aria-hidden="true" />
+                <span class="max-md:hidden">Edit</span>
+              </a>
+            }
+            @if (!screen) {
+              <app-actions-menu
+                testId="agent-menu"
+                [actions]="actions()"
+                [heading]="a.name"
+                [label]="'More actions for ' + a.name"
+                (picked)="act($event)"
+              />
+            }
+          }
+        </ng-container>
 
-          @if (companyId) {
-            <app-agent-import-dialog
-              [companyId]="companyId"
-              [open]="importing()"
-              [target]="a"
-              (closed)="importing.set(false)"
+        @if (!a) {
+          @if (agentRes.error()) {
+            <app-error-state
+              class="block p-4"
+              [error]="agentRes.error()"
+              heading="Couldn't load this agent"
+              (retry)="agentRes.reload()"
             />
+          } @else {
+            <app-list-skeleton class="block p-4" [rows]="4" />
           }
-
-          @if (a.status === 'PAUSED') {
-            <div
-              class="bg-card flex flex-col gap-3 rounded-xl border px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-              role="status"
-              data-testid="paused-banner"
-            >
-              <p class="flex items-start gap-2 text-sm">
-                <ng-icon
-                  name="lucidePause"
-                  class="text-muted-foreground mt-0.5 shrink-0"
-                  aria-hidden="true"
-                />
-                <span class="flex flex-col">
-                  <span class="font-semibold"
-                    >{{ a.name }} is paused; its turns wait.
-                    @if (a.pausedAt) {
-                      <span class="text-muted-foreground font-normal"
-                        >· paused <app-time [value]="a.pausedAt"
-                      /></span>
-                    }
-                  </span>
-                  <span class="text-muted-foreground"
-                    >Its conversations start no turn and run no approved call until it is
-                    resumed.</span
-                  >
-                </span>
-              </p>
-              @if (editable()) {
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  class="self-start sm:self-auto"
-                  data-testid="resume-agent"
-                  [disabled]="busy()"
-                  (click)="resume()"
-                >
-                  @if (busy()) {
-                    <hlm-spinner aria-hidden="true" />
-                  } @else {
-                    <ng-icon name="lucidePlay" aria-hidden="true" />
-                  }
-                  Resume
-                </button>
-              }
-            </div>
-          }
-
-          @if (a.widening && companyId) {
-            <app-widening-card
-              [companyId]="companyId"
-              [agent]="a"
-              [widening]="a.widening"
-              (accepted)="onAccepted()"
-            />
-          }
-
-          @if (containerWarning(); as warning) {
-            <div hlmAlert data-testid="container-warning">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <h2 hlmAlertTitle>Outside input runs in a container</h2>
-              <p hlmAlertDescription>{{ warning }}</p>
-            </div>
-          }
-
-          @if (isolationUnavailable(); as notice) {
-            <div hlmAlert variant="destructive" data-testid="isolation-unavailable">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <h2 hlmAlertTitle>No runner host of its level</h2>
-              <p hlmAlertDescription>{{ notice }}</p>
-            </div>
-          }
-
-          @if (!usable()) {
-            <div hlmAlert data-testid="not-usable">
-              <ng-icon name="lucideInfo" aria-hidden="true" />
-              <h2 hlmAlertTitle>You cannot use this agent</h2>
-              <p hlmAlertDescription>{{ notUsable() }}</p>
-            </div>
-          }
-
-          @if (viewer()) {
-            <app-viewer-notice place="agents" />
-          }
-
-          <div class="grid gap-5 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-start">
-            <div class="flex min-w-0 flex-col gap-5">
-              @if (usable() && member()) {
-                <div data-testid="when-you-use-it">
-                  @if (readiness.value(); as r) {
-                    <app-who-acts-who-pays
-                      heading="When you use it"
-                      intro="An agent holds no credentials: it acts as whoever uses it."
-                      [readiness]="r"
-                      [access]="caller.modelAccess()"
-                      [accounts]="accounts()"
-                    />
-                  } @else {
-                    <section
-                      class="bg-card flex flex-col gap-3 rounded-xl border p-4"
-                      aria-labelledby="when-you-use-it"
-                    >
-                      <div class="flex flex-col gap-0.5">
-                        <h2 class="text-sm font-semibold" id="when-you-use-it">When you use it</h2>
-                        <p class="text-muted-foreground text-xs">
-                          An agent holds no credentials: it acts as whoever uses it.
-                        </p>
-                      </div>
-                      @if (readiness.error()) {
-                        <p class="text-destructive text-sm" role="alert">{{ readinessError() }}</p>
-                      } @else {
-                        <app-list-skeleton [rows]="2" />
-                      }
-                    </section>
-                  }
-                </div>
-              }
-
-              <section
-                class="bg-card flex flex-col gap-4 rounded-xl border p-4 sm:p-5"
-                aria-labelledby="what-it-may-use"
-              >
-                <div class="flex flex-col gap-0.5">
-                  <h2 class="text-base font-bold" id="what-it-may-use">What it may use</h2>
-                  <p class="text-muted-foreground text-xs">
-                    “Allowed” calls the tool without asking; “Needs your approval” waits for you to
-                    approve each call.
-                    @if (a.widening) {
-                      This is version {{ a.version }}; your conversations use version
-                      {{ a.widening.acceptedVersion }} until you accept it.
-                    }
-                  </p>
-                </div>
-                <app-agent-definition [agent]="a" />
-              </section>
-
-              @if (editable() && companyId) {
-                <app-access-review-panel
+        } @else {
+          @switch (shown()) {
+            @case ('access') {
+              <app-agent-access [companyId]="companyId" [agent]="a" (changed)="changed()" />
+            }
+            @case ('settings') {
+              @if (screen && setting(); as part) {
+                <app-my-setting
                   [companyId]="companyId"
                   [agent]="a"
-                  (changed)="agentRes.reload()"
+                  [mine]="mine"
+                  [part]="$any(part)"
+                  (save)="saveSetting()"
+                />
+              } @else {
+                <app-agent-my-settings
+                  [companyId]="companyId"
+                  [agent]="a"
+                  [mine]="mine"
+                  [setting]="$any(setting()) ?? null"
+                  (opened)="openSetting($event)"
                 />
               }
-
-              <section
-                class="bg-card flex flex-col gap-3 rounded-xl border p-4 sm:p-5"
-                aria-labelledby="agent-instructions"
-              >
-                <h2 class="text-base font-bold" id="agent-instructions">Instructions</h2>
+            }
+            @case ('instructions') {
+              <div class="p-4" data-testid="agent-instructions">
                 @if (a.instructions.trim()) {
-                  <app-markdown class="text-sm" [text]="a.instructions" />
+                  <app-markdown class="text-[0.9375rem]" [text]="a.instructions" />
                 } @else {
                   <p class="text-muted-foreground text-sm">None yet.</p>
                 }
-              </section>
-
-              @if (companyId) {
-                <app-agent-skills [companyId]="companyId" [agent]="a" />
-              }
-            </div>
-
-            <aside class="flex min-w-0 flex-col gap-5" aria-label="About the agent">
-              <section
-                class="bg-card flex flex-col gap-2 rounded-xl border p-4"
-                aria-labelledby="agent-sharing"
-                data-testid="agent-sharing"
-              >
-                <h2 class="text-sm font-semibold" id="agent-sharing">Shared with</h2>
-                @if (a.shares.length > 0 || a.memberShares.length > 0) {
-                  <ul class="flex flex-wrap gap-1.5">
-                    @for (g of a.shares; track g.id) {
-                      <li
-                        class="bg-secondary inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs font-semibold"
-                        [attr.data-group]="g.id"
-                      >
-                        <ng-icon
-                          name="lucideUsers"
-                          class="text-muted-foreground shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span class="sr-only">Group</span>
-                        <span class="truncate" [title]="g.name">{{ g.name }}</span>
-                      </li>
+              </div>
+            }
+            @default {
+              <div class="flex flex-col gap-3 px-4 pt-3.5 empty:hidden md:px-5">
+                @if (a.status === 'PAUSED') {
+                  <app-notice data-testid="paused-banner">
+                    @if (a.pausedAt) {
+                      Paused since <app-time mode="day" [value]="a.pausedAt" />. Its turns wait.
+                    } @else {
+                      Paused. Its turns wait.
                     }
-                    @for (m of a.memberShares; track m.principalId) {
-                      <li
-                        class="bg-secondary inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-xs font-semibold"
-                        [attr.data-person]="m.principalId"
+                    @if (editable()) {
+                      <button
+                        noticeAction
+                        hlmBtn
+                        variant="outline"
+                        type="button"
+                        data-testid="resume-agent"
+                        [disabled]="busy()"
+                        (click)="resume()"
                       >
-                        <ng-icon
-                          name="lucideUser"
-                          class="text-muted-foreground shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span class="sr-only">Person</span>
-                        <span class="truncate" [title]="m.name">{{ m.name }}</span>
-                      </li>
+                        @if (busy()) {
+                          <hlm-spinner aria-hidden="true" />
+                        } @else {
+                          <ng-icon name="lucidePlay" aria-hidden="true" />
+                        }
+                        Resume
+                      </button>
                     }
-                  </ul>
+                  </app-notice>
                 }
-                <p class="text-muted-foreground text-xs">
-                  {{ sharing() }} Its owner and the company’s admins may edit it.
+                @if (a.widening; as widening) {
+                  <app-notice tone="human" data-testid="widening-notice">
+                    @if (onlyTold()) {
+                      Version {{ widening.currentVersion }} changes what it is told.
+                    } @else {
+                      Version {{ widening.currentVersion }} may do more.
+                    }
+                    Your conversations keep version {{ widening.acceptedVersion }} until you accept
+                    it.
+                    <a
+                      noticeAction
+                      hlmBtn
+                      variant="outline"
+                      data-testid="review-version"
+                      queryParamsHandling="preserve"
+                      [routerLink]="link('version')"
+                      >Look at version {{ widening.currentVersion }}</a
+                    >
+                  </app-notice>
+                }
+                @if (!usable()) {
+                  <app-notice heading="You cannot use this agent" data-testid="not-usable">{{
+                    notUsable()
+                  }}</app-notice>
+                }
+                @if (isolationUnavailable(); as notice) {
+                  <app-notice
+                    tone="fail"
+                    heading="No runner host of its level"
+                    data-testid="isolation-unavailable"
+                    >{{ notice }}</app-notice
+                  >
+                }
+                @if (containerWarning(); as warning) {
+                  <app-notice
+                    tone="warn"
+                    heading="Outside input runs in a container"
+                    data-testid="container-warning"
+                    >{{ warning }}</app-notice
+                  >
+                }
+                @if (viewer()) {
+                  <app-viewer-notice place="agents" />
+                }
+              </div>
+              @if (a.description) {
+                <p
+                  class="px-4 py-3.5 text-[0.9375rem] leading-6 text-pretty lg:text-muted-foreground md:px-5 max-lg:border-b"
+                >
+                  {{ a.description }}
                 </p>
-              </section>
-            </aside>
-          </div>
+              }
+              @if (wide()) {
+                <div class="flex max-w-3xl flex-col gap-5 px-5 pt-1 pb-6">
+                  <section data-testid="agent-instructions">
+                    <h2 class="pb-2 text-[0.9375rem] font-bold">Instructions</h2>
+                    @if (a.instructions.trim()) {
+                      <app-markdown class="text-sm" [text]="a.instructions" />
+                    } @else {
+                      <p class="text-muted-foreground text-sm">None yet.</p>
+                    }
+                  </section>
+                  <section data-testid="agent-skills-section">
+                    <h2 class="pb-1 text-[0.9375rem] font-bold">
+                      Skills
+                      @if (a.skills?.length; as count) {
+                        <span class="text-muted-foreground ms-1 font-mono text-xs font-medium">{{
+                          count
+                        }}</span>
+                      }
+                    </h2>
+                    <app-agent-skills [companyId]="companyId" [agent]="a" />
+                  </section>
+                </div>
+              } @else {
+                <app-agent-facts [companyId]="companyId" [agent]="a" />
+              }
+            }
+          }
         }
-      </div>
+
+        @if (a && wide() && shown() === 'about') {
+          <app-agent-facts thingAside aside [companyId]="companyId" [agent]="a" />
+        }
+        @if (screen && shown() === 'settings' && setting() !== 'memory') {
+          <ng-container thingFoot>
+            <button hlmBtn variant="outline" class="h-11.5" type="button" (click)="leaveSetting()">
+              Cancel
+            </button>
+            <button
+              hlmBtn
+              type="submit"
+              class="h-11.5 max-md:flex-1"
+              data-testid="save-settings"
+              [attr.form]="settingForm"
+              [disabled]="mine.busy()"
+            >
+              @if (mine.busy()) {
+                <hlm-spinner aria-hidden="true" />
+              }
+              Save
+            </button>
+          </ng-container>
+        } @else if (a && talks() && phone() && !screen && shown() !== 'settings') {
+          <a
+            thingFoot
+            hlmBtn
+            class="h-11.5 flex-1"
+            data-testid="talk-to"
+            [routerLink]="['/c', companyId, 'conversations', 'new']"
+            [queryParams]="{ agentId: a.id }"
+          >
+            <ng-icon name="lucideMessageSquarePlus" aria-hidden="true" />
+            <span class="truncate">Talk to {{ a.name }}</span>
+          </a>
+        }
+      </app-thing-page>
+    }
+
+    @if (a) {
+      <app-agent-import-dialog
+        [companyId]="companyId"
+        [open]="importing()"
+        [target]="a"
+        (closed)="importing.set(false)"
+      />
     }
 
     <app-confirm-dialog
       [open]="pauseOpen()"
-      heading="Pause {{ agent()?.name }}?"
+      heading="Pause {{ a?.name }}?"
       confirmLabel="Pause agent"
       [destructive]="false"
       [busy]="busy()"
@@ -575,18 +423,18 @@ const NOT_EDITABLE = {
       Its conversations start no turn and run no approved call until you resume it. People see that
       it is paused.
 
-      <label confirmDetails class="flex items-start gap-2 text-sm">
+      <label confirmDetails class="flex items-start gap-2.5 text-sm">
         <input
           type="checkbox"
-          class="accent-primary mt-0.5 size-4 shrink-0"
+          class="accent-primary mt-0.5 size-4.5 shrink-0"
           data-testid="stop-running"
           [checked]="stopRunning()"
           (change)="stopRunning.set($any($event.target).checked)"
         />
         <span>
           Also stop the turns running now
-          <span class="text-muted-foreground block text-xs"
-            >For an agent that misbehaves: its running turns are cancelled.</span
+          <span class="text-muted-foreground block text-[0.8125rem]"
+            >For an agent that misbehaves</span
           >
         </span>
       </label>
@@ -594,8 +442,9 @@ const NOT_EDITABLE = {
 
     <app-confirm-dialog
       [open]="deleteOpen()"
-      heading="Delete {{ agent()?.name }}?"
+      heading="Delete {{ a?.name }}?"
       confirmLabel="Delete agent"
+      cancelLabel="Keep it"
       [busy]="busy()"
       [error]="actionError()"
       confirmTestId="confirm-delete"
@@ -613,9 +462,17 @@ export class AgentPage {
   private readonly router = inject(Router);
   private readonly notify = inject(Notify);
   protected readonly current = inject(CurrentCompany);
-  protected readonly caller = inject(CallerPrincipal);
+  private readonly changes = inject(ListChanges);
 
   readonly agentId = input.required<string>();
+  /** What of it shows, as its address says; About without one. */
+  readonly part = input<string | undefined>();
+  /** The setting that is open, of My settings. */
+  readonly setting = input<string | undefined>();
+
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  protected readonly wide = mediaQuery(WIDE_SCREEN);
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
 
   /** A member who may work: a Viewer starts and edits nothing (ADR-0077). */
   protected readonly member = computed(() => mayWork(this.current.access()));
@@ -644,11 +501,100 @@ export class AgentPage {
     const a = this.agent();
     return !!a && canEditAgent(a);
   });
-  protected readonly runtimes = computed(() => runtimesText(this.agent()?.runtimes ?? []));
-  protected readonly sharing = computed(() => {
-    const a = this.agent();
-    return a ? sharingText(a) : '';
+  /** Who may use it and works here may talk to it, and keeps settings of it. */
+  protected readonly talks = computed(() => this.usable() && this.member());
+
+  // --- What shows -----------------------------------------------------------------------------
+
+  /** The part of the address, where the reader has it; else About, which says why. */
+  protected readonly shown = computed<AgentPart>(() => {
+    const part = this.part();
+    if (part === 'access') return 'access';
+    if (part === 'settings' && (this.talks() || !this.agent())) return 'settings';
+    // A wide screen has the instructions on About.
+    if (part === 'instructions' && !this.wide()) return 'instructions';
+    if (part === 'version' && this.agent()?.widening) return 'version';
+    return 'about';
   });
+  protected readonly tabs = computed<readonly ThingTab[]>(() => [
+    { id: 'about', label: 'About' },
+    { id: 'access', label: 'Access' },
+    ...(this.talks() ? [{ id: 'settings', label: 'My settings' }] : []),
+  ]);
+  /** A part that a narrow screen shows on its own: its name, and the tab it leads back to. */
+  protected readonly ownScreen = computed<{
+    readonly heading: string;
+    readonly of: string;
+    readonly back: string;
+  } | null>(() => {
+    if (this.wide()) return null;
+    const name = this.agent()?.name ?? '';
+    if (this.shown() === 'instructions') {
+      return { heading: 'Instructions', of: name, back: '' };
+    }
+    const setting = this.setting() as SettingsPart | undefined;
+    return this.shown() === 'settings' && setting && SCREEN_PARTS.has(setting)
+      ? { heading: SETTING_NAMES[setting] ?? '', of: `${name}, for you`, back: 'settings' }
+      : null;
+  });
+
+  protected link(...parts: string[]): string[] {
+    const companyId = this.current.id() ?? '';
+    return ['/c', companyId, 'agents', this.agentId(), ...parts.filter(Boolean)];
+  }
+
+  /** Another tab takes the place of this one: the way back leads to the list. */
+  protected go(tab: string): void {
+    void this.router.navigate(this.link(tab === 'about' ? '' : tab), {
+      queryParamsHandling: 'preserve',
+      replaceUrl: true,
+    });
+  }
+
+  // --- My settings ----------------------------------------------------------------------------
+
+  protected readonly settingForm = MY_SETTING_FORM;
+  /** Read once they are opened, and kept with what the reader changed while the page shows this agent. */
+  private readonly settingsOf = linkedSignal<
+    { at: MySettingsOf | undefined; open: boolean },
+    MySettingsOf | undefined
+  >({
+    source: () => {
+      const companyId = this.current.id();
+      const agentId = this.agent()?.id;
+      return {
+        at: companyId && agentId ? { companyId, agentId } : undefined,
+        open: this.shown() === 'settings',
+      };
+    },
+    computation: ({ at, open }, before) => {
+      const kept = before?.value;
+      if (kept && at && kept.companyId === at.companyId && kept.agentId === at.agentId) return kept;
+      return open ? at : undefined;
+    },
+  });
+  protected readonly mine = new MySettings(this.settingsOf, this.agent);
+
+  /** Opens a setting over the page on a narrow screen, so that the way back closes it. */
+  protected openSetting(setting: SettingsPart | null): void {
+    void this.router.navigate(this.link('settings', setting ?? ''), {
+      queryParamsHandling: 'preserve',
+      replaceUrl: this.wide() || !setting,
+    });
+  }
+
+  protected leaveSetting(): void {
+    this.mine.discard();
+    this.openSetting(null);
+  }
+
+  protected async saveSetting(): Promise<void> {
+    const part = this.setting() as SettingsPart;
+    if (this.mine.changed().size === 0 || (await this.mine.save(part))) this.openSetting(null);
+  }
+
+  // --- Notices --------------------------------------------------------------------------------
+
   /** ADR-0113: hostile input that would run in a container, and a chosen level no host reports. */
   protected readonly containerWarning = computed(() =>
     containerWarningText(this.agent()?.isolation),
@@ -662,44 +608,69 @@ export class AgentPage {
     return a ? notUsableText(a) : '';
   });
 
-  /** Who acts and who pays for the reader, when they may use it (nothing is stored). */
-  protected readonly readiness = resource({
-    params: () => {
-      const companyId = this.current.id();
-      const a = this.agent();
-      return companyId && a && canUseAgent(a) && this.member()
-        ? { companyId, agentId: a.id, version: a.acceptedVersion, status: a.status }
-        : undefined;
-    },
-    loader: ({ params }) =>
-      this.api.invoke(getAgentReadiness, { companyId: params.companyId, agentId: params.agentId }),
+  protected readonly onlyTold = computed(() => {
+    const widening = this.agent()?.widening;
+    return !!widening && changesOnlyContent(widening);
   });
-  protected readonly readinessError = computed(() =>
-    problemMessage(this.readiness.error(), {
-      AGENT_NOT_USABLE: 'This agent is not shared with you.',
-    }),
-  );
 
-  /** The reader's accounts, to name the group a grant comes from. */
-  private readonly accountsRes = resource({
-    params: () => {
-      const companyId = this.current.id();
-      return companyId && this.member() && this.usable() ? companyId : undefined;
-    },
-    loader: ({ params: companyId }) => this.api.invoke(listMyAccounts, { companyId }),
-  });
-  protected readonly accounts = computed(() =>
-    this.accountsRes.hasValue() ? (this.accountsRes.value()?.items ?? []) : [],
-  );
-
-  protected initialsOf(name: string): string {
-    return initials(name);
+  /** The agent is another than the list and the page show: both read it again. */
+  protected changed(): void {
+    this.agentRes.reload();
+    this.changes.changed('agents');
   }
 
-  /** After accepting, the agent and the readiness are read again: the version changed. */
   protected onAccepted(): void {
-    this.agentRes.reload();
+    this.changed();
+    this.mine.retry();
+    void this.router.navigate(this.link(), { queryParamsHandling: 'preserve', replaceUrl: true });
     this.notify.success('Version accepted', 'Your conversations use it from their next turn.');
+  }
+
+  // --- The rare actions -----------------------------------------------------------------------
+
+  protected readonly actions = computed<readonly MenuAction[]>(() => {
+    const a = this.agent();
+    if (!a || a.builtIn) return [];
+    const copy: MenuAction = {
+      id: 'duplicate-agent',
+      label: 'Duplicate',
+      note: 'A new agent of your own, filled in like this one',
+      icon: 'lucideCopy',
+    };
+    const file: MenuAction = {
+      id: 'export-agent',
+      label: 'Export as a file',
+      note: 'Without accounts or secrets',
+      icon: 'lucideDownload',
+    };
+    const edit: MenuAction[] = [
+      {
+        id: 'import-change',
+        label: 'Import a change…',
+        note: 'You check it before it applies',
+        icon: 'lucideFileInput',
+      },
+      ...(a.status === 'ACTIVE'
+        ? [
+            {
+              id: 'pause-agent',
+              label: 'Pause…',
+              note: 'Its turns wait until you resume it',
+              icon: 'lucidePause',
+            },
+          ]
+        : []),
+      { id: 'delete-agent', label: 'Delete agent…', icon: 'lucideTrash2', danger: true },
+    ];
+    return [...(this.member() ? [copy] : []), file, ...(this.editable() ? edit : [])];
+  });
+
+  protected act(id: string): void {
+    if (id === 'duplicate-agent') this.duplicate();
+    else if (id === 'export-agent') void this.export();
+    else if (id === 'import-change') this.importing.set(true);
+    else if (id === 'pause-agent') this.askPause();
+    else if (id === 'delete-agent') this.askDelete();
   }
 
   // --- Copy, export, import (ADR-0139) --------------------------------------------------------
@@ -751,6 +722,7 @@ export class AgentPage {
         body: { stopRunning: this.stopRunning() },
       });
       this.agentRes.set(paused);
+      this.changes.changed('agents');
       this.pauseOpen.set(false);
       this.notify.success(
         `${a.name} paused`,
@@ -773,6 +745,7 @@ export class AgentPage {
     try {
       const resumed = await this.api.invoke(resumeAgent, { companyId, agentId: a.id });
       this.agentRes.set(resumed);
+      this.changes.changed('agents');
       this.notify.success(`${a.name} resumed`, 'Its waiting turns start again.');
     } catch (error) {
       this.notify.error(`Couldn't resume ${a.name}`, error, NOT_EDITABLE);
@@ -795,8 +768,9 @@ export class AgentPage {
     try {
       await this.api.invoke(deleteAgent, { companyId, agentId: a.id });
       this.deleteOpen.set(false);
+      this.changes.changed('agents');
       this.notify.success(`${a.name} deleted`);
-      void this.router.navigate(['/c', companyId, 'agents']);
+      void this.router.navigate(['/c', companyId, 'agents'], { queryParamsHandling: 'preserve' });
     } catch (error) {
       this.actionError.set(problemMessage(error, NOT_EDITABLE));
     } finally {

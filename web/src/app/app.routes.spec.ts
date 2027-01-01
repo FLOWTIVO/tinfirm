@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
-import { provideRouter, Router, withComponentInputBinding } from '@angular/router';
+import { provideRouter, Router, UrlSegment, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type { CurrentUser, Role } from './api/generated/models';
-import { companyRoutes, routes } from './app.routes';
+import { agentMatcher, companyRoutes, routes } from './app.routes';
 import { companyAdminGuard, companyMemberGuard, companyWorkerGuard } from './core/company-guards';
 import { Session } from './core/session';
 import { chatLinkGuard } from './pages/link/chat-link-token';
@@ -20,9 +20,9 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['runs/:runId', 'everyone'],
   ['agents', 'everyone'],
   ['agents/new', 'worker'],
-  ['agents/:agentId', 'everyone'],
+  ['agents/templates', 'worker'],
   ['agents/:agentId/edit', 'everyone'],
-  ['agents/:agentId/settings', 'worker'],
+  ['agents/:agentId/tests', 'everyone'],
   ['skills', 'everyone'],
   ['skills/new', 'worker'],
   ['skills/:skillId', 'everyone'],
@@ -65,6 +65,34 @@ describe('the routes of the plan (§3 to §5)', () => {
     // "New conversation" is a page of its own, before the list takes what follows it.
     const paths = companyRoutes.map((r) => r.path);
     expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
+  });
+
+  it('opens an agent and each of its parts inside the list, in one route (ADR-0146)', () => {
+    const list = route('agents');
+    expect(list?.data?.['screen']).toBe('list');
+    expect(list?.children?.map((r) => [r.matcher, r.data?.['screen']])).toEqual([
+      [agentMatcher, 'page'],
+    ]);
+    const paths = companyRoutes.map((r) => r.path);
+    for (const own of ['new', 'templates', ':agentId/edit', ':agentId/tests']) {
+      expect(paths.indexOf(`agents/${own}`), own).toBeLessThan(paths.indexOf('agents'));
+    }
+
+    const match = (path: string) => {
+      const segments = path.split('/').map((s) => new UrlSegment(s, {}));
+      const found = agentMatcher(segments, null!, null!)?.posParams;
+      return found && Object.fromEntries(Object.entries(found).map(([k, v]) => [k, v.path]));
+    };
+    expect(match('a1')).toEqual({ agentId: 'a1' });
+    expect(match('a1/access')).toEqual({ agentId: 'a1', part: 'access' });
+    expect(match('a1/settings/model')).toEqual({
+      agentId: 'a1',
+      part: 'settings',
+      setting: 'model',
+    });
+    for (const unknown of ['a1/nothing', 'a1/access/more', 'a1/settings/model/more']) {
+      expect(match(unknown), unknown).toBeUndefined();
+    }
   });
 
   it('builds the trigger pages (W5)', () => {
@@ -145,7 +173,7 @@ describe('navigating the company', () => {
   it.each([
     ['/c/c1/inbox', 'Inbox'],
     ['/c/c1/conversations', 'Conversations'],
-    ['/c/c1/agents/a1/settings', 'My settings'],
+    ['/c/c1/agents/a1/settings', 'Agent'],
     ['/c/c1/triggers/new', 'New trigger'],
     ['/c/c1/accounts?tab=budget', 'Accounts'],
   ])('opens %s for a member', async (url, title) => {

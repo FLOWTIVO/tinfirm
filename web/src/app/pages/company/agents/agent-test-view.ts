@@ -68,6 +68,17 @@ export function testEnded(state: AgentTestState): boolean {
   return state !== 'RUNNING' && state !== 'WAITING';
 }
 
+/** "5, 1 is worse than before": an agent's test cases in one line, what waits for the reader first. */
+export function testCasesText(cases: readonly Pick<AgentTestCase, 'latestTest'>[]): string {
+  if (cases.length === 0) return 'None yet';
+  const tests = cases.flatMap((c) => (c.latestTest ? [c.latestTest] : []));
+  const waits = tests.filter((t) => t.state === 'WAITING' && t.mine).length;
+  const worse = tests.filter((t) => t.mark === 'WORSE').length;
+  if (waits > 0) return `${cases.length}, ${waits} ${waits === 1 ? 'waits' : 'wait'} for you`;
+  if (worse > 0) return `${cases.length}, ${worse} ${worse === 1 ? 'is' : 'are'} worse than before`;
+  return `${cases.length}`;
+}
+
 /** Where a case's words come from: "Written here", "From a conversation", "From the trigger Triage". */
 export function caseSourceText(c: Pick<AgentTestCase, 'source' | 'triggerName'>): string {
   if (c.source === 'WRITTEN') return 'Written here';

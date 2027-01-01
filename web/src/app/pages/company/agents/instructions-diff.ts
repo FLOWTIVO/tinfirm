@@ -139,7 +139,7 @@ function fold(rows: readonly DiffRow[]): DiffRow[] {
                 </td>
               } @else {
                 <td
-                  class="w-3.5 ps-3.5 align-top select-none"
+                  class="w-3.5 ps-3.5 pe-2 align-top select-none"
                   [class.text-success]="row.type === 'add'"
                   [class.text-destructive]="row.type === 'del'"
                 >
