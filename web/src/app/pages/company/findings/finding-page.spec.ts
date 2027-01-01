@@ -1,9 +1,15 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
+import { provideRouter, Router } from '@angular/router';
 import type { AuditEvent, Licence, RunFinding } from '../../../api/generated/models';
 import { InboxCounts } from '../../../core/inbox-counts';
-import { aCommunityLicence, aRunFinding, aRunReviewRule } from '../../../testing/fixtures';
+import {
+  aCommunityLicence,
+  aRunFinding,
+  aRunReviewRule,
+  aSystem,
+  IDS,
+} from '../../../testing/fixtures';
 import {
   fakeCurrentCompany,
   fakeLicence,
@@ -11,9 +17,11 @@ import {
   problem,
   provideTestHttp,
   settle,
+  submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
+import { FindingDecisions } from './finding-decisions';
 import { FindingPage } from './finding-page';
 
 const ID = '7a0c1f5e-0000-7c3a-9b4e-2f1a3c5d7e9f';
@@ -44,6 +52,8 @@ describe('FindingPage', () => {
   let el: HTMLElement;
   let notify: ReturnType<typeof fakeNotify>['notify'];
   let inbox: { refresh: ReturnType<typeof vi.fn> };
+  let navigate: ReturnType<typeof vi.spyOn>;
+  let list: FindingDecisions;
 
   async function open(finding: RunFinding | null, licence: Licence | null = null) {
     const notifier = fakeNotify();
@@ -58,9 +68,12 @@ describe('FindingPage', () => {
         fakeLicence(licence ?? undefined).provider,
         notifier.provider,
         { provide: InboxCounts, useValue: inbox },
+        FindingDecisions,
       ],
     });
     http = TestBed.inject(HttpTestingController);
+    list = TestBed.inject(FindingDecisions);
+    navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     fixture = TestBed.createComponent(FindingPage);
     fixture.componentRef.setInput('findingId', ID);
     el = fixture.nativeElement;
@@ -71,62 +84,86 @@ describe('FindingPage', () => {
     }
     for (const req of http.match(RULES)) req.flush([aRunReviewRule()]);
     await settle();
+    // Asked only for facts that name a system by its id.
+    for (const req of http.match((r) => r.url === '/api/companies/c1/systems')) {
+      req.flush({ items: [aSystem({ id: IDS.jira, name: 'Jira' })] });
+    }
     await fixture.whenStable();
   }
 
   const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
+  const inPanel = (selector: string) => document.querySelector<HTMLElement>(selector);
+  /** Opens the panel of a decision and presses its button, with a note when one is given. */
+  const decide = async (button: string, note?: string) => {
+    q(button)!.click();
+    await settle();
+    await fixture.whenStable();
+    if (note !== undefined) typeInto(inPanel('#finding-note'), note);
+    submitForm(inPanel('#decide-finding-form'));
+    await settle();
+    return http.expectOne({ method: 'PUT', url: `${FINDING}/status` });
+  };
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    TestBed.resetTestingModule();
+  });
 
-  it('shows the rule, the run, the facts and the audit entries', async () => {
+  it('shows what the rule looks for, the run, the facts and the audit entries', async () => {
     await open(aRunFinding({ evidenceEvents: [anEvent()] }));
     expect(words(el.querySelector('h1'))).toBe('Many denied tools in one run');
-    expect(words(q('finding-severity'))).toBe('Medium severity');
-    expect(words(q('finding-status'))).toBe('Open');
-    expect(words(q('finding-rule'))).toBe('Rule denied-tools · version 1');
-    expect(words(q('finding-rule-description'))).toBe(
-      'A run was denied at least 5 different tools.',
+    expect(words(q('finding-severity'))).toBe(
+      'Medium. A run was denied at least 5 different tools.',
     );
-    expect(q('finding-run')?.querySelector('a')?.getAttribute('href')).toBe(`/c/c1/runs/${RUN}`);
+    expect(q('finding-decided')).toBeNull();
     expect(words(q('finding-agent'))).toBe('Analyst');
-    expect(words(q('finding-trigger'))).toContain('None');
-    expect(words(el.querySelector('[data-fact=deniedTools]'))).toBe('6');
+    expect(q('finding-agent-link')?.getAttribute('href')).toMatch(/^\/c\/c1\/agents\//);
+    expect(words(q('finding-trigger'))).toContain('Started by a person');
+    expect(words(el.querySelector('[data-fact=deniedTools] dd'))).toBe('6');
     expect([...el.querySelectorAll('[data-fact=tools] li')].map((li) => words(li))).toEqual([
       'jira.delete_issue',
       'github.merge',
     ]);
     const event = q('evidence-event')!;
-    expect(words(event)).toContain('tool.denied');
-    expect(words(event)).toContain('Analyst · jira.delete_issue');
-    expect(words(event)).toContain('#42');
+    expect(words(event)).toContain('Was denied jira.delete_issue');
+    expect(event.querySelector('a')?.getAttribute('href')).toBe(
+      `/c/c1/audit?targetType=run&targetId=${RUN}&entry=42`,
+    );
     expect(q('finding-audit-link')?.getAttribute('href')).toBe(
       `/c/c1/audit?targetType=run&targetId=${RUN}`,
     );
-    expect(words(q('status-set'))).toBe('Open: nobody has looked at it yet.');
+    expect(words(q('finding-rule'))).toContain('About the rule: version 1');
+    expect(words(q('finding-rule'))).toContain('Rule denied-tools');
+    expect(words(q('finding-rule'))).toContain('Denied tools 5');
   });
 
-  it('links to the conversation when the server names its key', async () => {
+  it('names the systems of the facts', async () => {
+    const facts = { tools: [{ tool: 'delete_issue', systemId: IDS.jira, step: 'AGENT' }] };
+    await open(aRunFinding({ facts }));
+    expect(words(q('finding-facts'))).toContain(
+      'delete_issue on Jira, not one of the agent’s tools',
+    );
+  });
+
+  it('links to the run when the server names its conversation', async () => {
     await open(aRunFinding());
-    const link = q('finding-conversation')?.querySelector('a');
-    expect(words(link)).toBe('shop-123-dev-1');
-    expect(link?.getAttribute('href')).toBe(`/c/c1/conversations/${CONVERSATION}`);
+    const link = q('finding-run')?.querySelector('a');
+    expect(words(link)).toContain('shop-123-dev-1');
+    expect(link?.getAttribute('href')).toBe(`/c/c1/conversations/${CONVERSATION}/runs/${RUN}`);
   });
 
-  it('shows the conversation as an id, without a link, when the reader may not open it', async () => {
+  it('names the conversation by its id, without a link, when the reader may not open it', async () => {
     await open(aRunFinding({ conversationKey: null }));
-    const cell = q('finding-conversation')!;
-    expect(cell.querySelector('a')).toBeNull();
-    expect(words(cell)).toContain(CONVERSATION);
-    // The run is the conversation's turn: no link to it either.
-    expect(q('finding-run')?.querySelector('a')).toBeNull();
-    expect(words(q('finding-run'))).toContain(RUN);
-    expect(words(cell)).toContain('You cannot open this conversation');
+    const row = q('finding-run')!;
+    expect(row.querySelector('a')).toBeNull();
+    expect(words(row)).toContain(`Conversation ${CONVERSATION.slice(0, 8)}`);
+    expect(words(row)).toContain('You cannot open it or its run.');
   });
 
-  it('names the trigger of a trigger’s conversation', async () => {
+  it('names the trigger that started the run', async () => {
     await open(aRunFinding({ triggerId: 't-1', triggerName: 'Bug triage' }));
     const link = q('finding-trigger')?.querySelector('a');
-    expect(words(link)).toBe('Bug triage');
+    expect(words(link)).toContain('Bug triage');
     expect(link?.getAttribute('href')).toBe('/c/c1/triggers/t-1');
   });
 
@@ -135,19 +172,9 @@ describe('FindingPage', () => {
     expect(words(q('no-evidence'))).toContain('1 entry is named');
   });
 
-  it('sets the status with a note, and keeps the entries already read', async () => {
+  it('sets a finding aside with a note, keeps the entries read, and goes back to the list', async () => {
     await open(aRunFinding({ evidenceEvents: [anEvent()] }));
-    const save = q('save-status')!;
-    expect(save.hasAttribute('disabled')).toBe(true);
-    const select = el.querySelector<HTMLSelectElement>('#finding-status-select')!;
-    select.value = 'FALSE_POSITIVE';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    typeInto(el.querySelector('#finding-note'), ' A known migration. ');
-    await settle();
-    expect(save.hasAttribute('disabled')).toBe(false);
-    save.click();
-    await settle();
-    const req = http.expectOne({ method: 'PUT', url: `${FINDING}/status` });
+    const req = await decide('decide-FALSE_POSITIVE', ' A known migration. ');
     expect(req.request.body).toEqual({ status: 'FALSE_POSITIVE', note: 'A known migration.' });
     req.flush(
       aRunFinding({
@@ -159,43 +186,56 @@ describe('FindingPage', () => {
       }),
     );
     await settle();
-    expect(notify.success).toHaveBeenCalledWith('The finding is false positive');
+    expect(notify.success).toHaveBeenCalledWith('Set aside');
     expect(inbox.refresh).not.toHaveBeenCalled();
-    expect(words(q('finding-status'))).toBe('False positive');
-    expect(words(q('status-set'))).toContain('False positive, set by Adam Admin on');
+    expect(list.made()).toBe(1);
+    expect(words(q('finding-decided'))).toMatch(
+      /^Not a problem, says Adam Admin, .+A known migration\. Change the note$/,
+    );
     expect(q('evidence-event')).not.toBeNull();
-    expect(q('save-status')!.hasAttribute('disabled')).toBe(true);
+    expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'findings'], {
+      queryParamsHandling: 'preserve',
+    });
   });
 
-  it('has the inbox counted again once a serious finding has a status', async () => {
+  it('opens a decided finding again, and changes its note alone', async () => {
+    await open(aRunFinding({ status: 'CONFIRMED', note: 'Revoked.', statusByName: 'Adam Admin' }));
+    expect(q('decide-CONFIRMED')).toBeNull();
+    const note = await decide('change-note', 'Revoked, and the ticket is cleaned.');
+    expect(note.request.body).toEqual({
+      status: 'CONFIRMED',
+      note: 'Revoked, and the ticket is cleaned.',
+    });
+    note.flush(aRunFinding({ status: 'CONFIRMED', note: 'Revoked, and the ticket is cleaned.' }));
+    await settle();
+    expect(notify.success).toHaveBeenCalledWith('The note is saved');
+    const again = await decide('decide-OPEN');
+    expect(again.request.body.status).toBe('OPEN');
+    again.flush(aRunFinding());
+    await settle();
+    expect(notify.success).toHaveBeenLastCalledWith('The finding is open again');
+    expect(q('finding-decided')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('has the inbox counted again once a serious finding is decided', async () => {
     await open(aRunFinding({ severity: 'HIGH' }));
-    const select = el.querySelector<HTMLSelectElement>('#finding-status-select')!;
-    select.value = 'CONFIRMED';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    await settle();
-    q('save-status')!.click();
-    await settle();
-    http
-      .expectOne({ method: 'PUT', url: `${FINDING}/status` })
-      .flush(aRunFinding({ severity: 'HIGH', status: 'CONFIRMED' }));
+    (await decide('decide-CONFIRMED')).flush(
+      aRunFinding({ severity: 'HIGH', status: 'CONFIRMED' }),
+    );
     await settle();
     expect(inbox.refresh).toHaveBeenCalledOnce();
   });
 
-  it('words a status the server refused', async () => {
+  it('words a decision the server refused', async () => {
     await open(aRunFinding());
-    const select = el.querySelector<HTMLSelectElement>('#finding-status-select')!;
-    select.value = 'CONFIRMED';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
+    (await decide('decide-CONFIRMED')).flush(problem(403), {
+      status: 403,
+      statusText: 'Forbidden',
+    });
     await settle();
-    q('save-status')!.click();
-    await settle();
-    http
-      .expectOne({ method: 'PUT', url: `${FINDING}/status` })
-      .flush(problem(403), { status: 403, statusText: 'Forbidden' });
-    await settle();
-    expect(words(q('status-error'))).toContain('Only owners and admins');
-    expect(words(q('finding-status'))).toBe('Open');
+    expect(words(inPanel('[data-testid=status-error]'))).toContain('Only owners and admins');
+    expect(q('finding-decided')).toBeNull();
   });
 
   it('says so when there is no such finding', async () => {
@@ -206,6 +246,6 @@ describe('FindingPage', () => {
   it('shows what Community lacks, and asks the server nothing', async () => {
     await open(aRunFinding(), aCommunityLicence());
     expect(words(q('findings-edition'))).toContain('need a Pro licence');
-    expect(q('status-form')).toBeNull();
+    expect(q('page-foot')).toBeNull();
   });
 });

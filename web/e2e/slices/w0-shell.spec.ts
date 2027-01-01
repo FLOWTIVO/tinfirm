@@ -182,7 +182,7 @@ test.describe('W0: the shell', { tag: ['@app', '@phone'] }, () => {
     await expect(company.getByRole('link', { name: 'Security' })).toBeVisible();
     await expectNoAxeViolations(page, testInfo);
     await company.getByRole('link', { name: 'Security' }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Findings' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Security' })).toBeVisible();
     await page.getByRole('button', { name: 'Unfold the menu' }).click();
     await expect.poll(async () => (await rail.boundingBox())!.width).toBe(224);
   });

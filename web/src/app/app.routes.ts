@@ -242,16 +242,29 @@ export const companyRoutes: Routes = [
   },
   // The security review of runs (ADR-0125): whoever reads the audit log reads its findings.
   {
+    path: 'findings/checks',
+    title: 'What is checked',
+    canActivate: [companyAdminGuard],
+    data: { screen: 'page' },
+    loadComponent: () =>
+      import('./pages/company/findings/finding-checks').then((m) => m.FindingChecks),
+  },
+  // The list stays while a finding is open, beside it or under it.
+  {
     path: 'findings',
     title: 'Findings',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/findings/findings').then((m) => m.Findings),
-  },
-  {
-    path: 'findings/:findingId',
-    title: 'Finding',
-    canActivate: [companyAdminGuard],
-    loadComponent: () => import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+    children: [
+      {
+        path: ':findingId',
+        title: 'Finding',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+      },
+    ],
   },
   // Every member reads the company's stop and their own suspension here; admins see every switch.
   {

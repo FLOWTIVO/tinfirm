@@ -396,20 +396,23 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
       )
       .not.toBe('');
 
-    await openPage(page, appPath('/findings'), 'Findings');
+    await openPage(page, appPath('/findings'), 'Security');
     const row = page.locator(`[data-finding="${findingId}"]`);
     await expect(row).toContainText('Many requests for access in one run');
     await expect(row.getByTestId('finding-severity')).toHaveText('Medium');
-    await expect(row.getByTestId('finding-status')).toHaveText('Open');
-    await expect(page.getByTestId('review-jobs')).toContainText('Run a rule over past runs');
     await check(page, testInfo, 'findings');
     await shoot(page, testInfo, SLICE, 'findings', { dark: true });
 
     // The filters stay in the address.
-    await page.getByLabel('Severity').selectOption('HIGH');
+    await page.getByTestId('open-filter').click();
+    const filters = page.getByTestId('finding-filters');
+    await filters.getByLabel('How serious').selectOption('HIGH');
     await expect(page).toHaveURL(/severity=HIGH/);
+    await check(page, testInfo, 'findings-filters');
+    await filters.getByRole('button', { name: 'Close' }).click();
+    await expect(filters).toBeHidden();
     await expect(row).toHaveCount(0);
-    await page.getByTestId('clear-filters').click();
+    await page.getByTestId('severity-chip').click();
     await expect(row).toBeVisible();
 
     await row.getByRole('link').click();
@@ -419,19 +422,24 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     await expect(page.getByTestId('finding-facts')).toContainText(`w7-${tag}-0.example.org`);
     await expect(page.getByTestId('evidence-event')).toHaveCount(5);
     // Alice's personal conversation is not an Admin's to open: its id, and no link to it or to its run.
-    const cell = page.getByTestId('finding-conversation');
-    await expect(cell).toContainText(conversation.id);
-    await expect(cell.getByRole('link')).toHaveCount(0);
-    await expect(page.getByTestId('finding-run').getByRole('link')).toHaveCount(0);
+    const said = page.getByTestId('finding-run');
+    await expect(said).toContainText(conversation.id.slice(0, 8));
+    await expect(said.getByRole('link')).toHaveCount(0);
     await check(page, testInfo, 'finding');
     await shoot(page, testInfo, SLICE, 'finding', { dark: true });
 
-    await page.getByTestId('status-form').getByLabel('Status').selectOption('CONFIRMED');
-    await page.getByLabel('Note').fill('Asked the agent’s owner');
-    await settled(page.getByTestId('save-status'));
-    await page.getByTestId('save-status').click();
-    await expect(page.getByTestId('finding-status')).toHaveText('Confirmed');
-    await expect(page.getByTestId('status-set')).toContainText('Confirmed, set by');
+    await page.getByTestId('decide-CONFIRMED').click();
+    const decision = page.getByTestId('decide-finding');
+    await decision.getByLabel('Note').fill('Asked the agent’s owner');
+    await settled(decision.getByTestId('save-status'));
+    await check(page, testInfo, 'finding-decide');
+    await decision.getByTestId('save-status').click();
+    await expect(decision).toBeHidden();
+    // Where the finding covers its list, deciding it leads back there: it is no longer among the open ones.
+    await expect(row).toHaveCount(0);
+    await page.goto(appPath(`/findings/${findingId}`));
+    await expect(page.getByTestId('finding-decided')).toContainText('Confirmed, says');
+    await expect(page.getByTestId('finding-decided')).toContainText('Asked the agent’s owner');
     await check(page, testInfo, 'finding-confirmed');
 
     // The change is in the audit log, without the note.
