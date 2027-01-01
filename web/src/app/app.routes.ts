@@ -1,6 +1,6 @@
 import type { Routes, UrlMatchResult, UrlSegment } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
-import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
+import { companyAdminGuard, companySystemsGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
@@ -173,16 +173,29 @@ export const companyRoutes: Routes = [
 
   // --- Company: OWNER and ADMIN ------------------------------------------------------------
   {
-    path: 'systems',
-    title: 'Systems',
+    path: 'systems/new',
+    title: 'Add a system',
     canActivate: [companyAdminGuard],
-    loadComponent: () => import('./pages/company/systems/systems').then((m) => m.Systems),
+    data: { screen: 'page' },
+    loadComponent: () => import('./pages/company/systems/new-system').then((m) => m.NewSystem),
   },
   // A member reaches their own MCP server's page from Accounts; the server answers 404 otherwise.
   {
-    path: 'systems/:systemId',
-    title: 'System',
-    loadComponent: () => import('./pages/company/systems/system-page').then((m) => m.SystemPage),
+    path: 'systems',
+    title: 'Systems',
+    canActivate: [companySystemsGuard],
+    runGuardsAndResolvers: 'always',
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/systems/systems').then((m) => m.Systems),
+    children: [
+      {
+        path: ':systemId',
+        title: 'System',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/systems/system-page').then((m) => m.SystemPage),
+      },
+    ],
   },
   {
     path: 'service-identities',

@@ -9,10 +9,8 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideDownload, lucideKeyRound, lucidePencil } from '@ng-icons/lucide';
+import { lucideAppWindow, lucideCable, lucideDownload, lucideKeyRound } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../../api/generated/api';
@@ -24,10 +22,13 @@ import type {
 } from '../../../../api/generated/models';
 import { mapSubmissionError } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
-import { CopyButton } from '../../../../shared/copy-button';
 import { ErrorAlert } from '../../../../shared/error-alert';
 import { saveFile } from '../../../../shared/files/save-file';
-import { firstError } from '../../../../shared/forms';
+import { shownError } from '../../../../shared/forms';
+import { CopyLine } from '../../../../shared/place/copy-line';
+import { FIELDS } from '../../../../shared/place/fields';
+import { PANEL } from '../../../../shared/place/panel';
+import { SetupRow } from '../setup-row';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
 
 type SecretName = 'signingSecret' | 'appToken';
@@ -119,52 +120,88 @@ export function manifestFile(manifest: ChatManifest): Blob {
 }
 
 /**
- * How a chat system is installed (package 5, §5.1): the app made from Tinfirm's manifest (Slack) or
- * its app package (Teams), the URLs to set on the platform, how Slack's events arrive, and Slack's
- * own secrets, written and never shown again. The bot is its own card (`app-chat-bot`).
+ * How a chat system is installed (package 5, §5.1), lines of its Setup: the app made from Tinfirm's
+ * manifest (Slack) or its app package (Teams), with the URLs to set on the platform; how Slack's
+ * events arrive; and Slack's own secrets, written and never shown again. The bot is a line of its own
+ * (`app-chat-bot`).
  */
 @Component({
   selector: 'app-chat-setup',
   imports: [
+    CopyLine,
+    ErrorAlert,
     FormField,
-    NgIcon,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
     HlmSpinner,
-    CopyButton,
-    ErrorAlert,
+    NgIcon,
+    SetupRow,
+    ...FIELDS,
+    ...PANEL,
   ],
-  providers: [provideIcons({ lucideDownload, lucideKeyRound, lucidePencil })],
+  providers: [provideIcons({ lucideAppWindow, lucideCable, lucideDownload, lucideKeyRound })], // gitleaks:allow (icon names)
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: { class: 'block divide-y', 'data-testid': 'chat-setup' },
   template: `
     @let s = system();
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="chat-setup-title"
-      data-testid="chat-setup"
+    <app-setup-row
+      icon="lucideAppWindow"
+      data-testid="chat-app"
+      [name]="'The app in ' + platform()"
+      [value]="
+        s.kind === 'TEAMS'
+          ? 'Its app package, and the Azure Bot’s endpoint'
+          : 'Its manifest' + (urls().length ? ' and the addresses it calls' : '')
+      "
+      [opens]="canManage()"
+      (picked)="appOpen.set(true)"
+    />
+    @if (s.kind === 'SLACK') {
+      <app-setup-row
+        icon="lucideCable"
+        name="Events arrive by"
+        data-testid="chat-transport"
+        [value]="
+          s.chat?.transport === 'SOCKET_MODE'
+            ? 'Socket Mode: Tinfirm opens the connection'
+            : 'Events API: Slack calls Tinfirm'
+        "
+        [opens]="canManage()"
+        (picked)="changeTransport.emit()"
+      />
+      @for (row of secrets(); track row.name) {
+        <app-setup-row
+          icon="lucideKeyRound"
+          [name]="row.label"
+          [attr.data-testid]="'secret-' + row.name"
+          [attr.data-set]="row.set"
+          [tone]="row.needed && !row.set && canManage() ? 'human' : 'muted'"
+          [value]="
+            row.needed
+              ? row.set
+                ? 'Stored'
+                : 'Not stored yet: nothing arrives without it'
+              : (row.set ? 'Stored, not' : 'Not') + ' needed with ' + transportLabel()
+          "
+          [opens]="canManage()"
+          (picked)="openSecret(row)"
+        />
+      }
+    }
+
+    <app-panel
+      testId="chat-app-dialog"
+      [heading]="'The app in ' + platform()"
+      [open]="appOpen()"
+      (closed)="appOpen.set(false)"
     >
-      <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5 sm:pt-5">
-        <div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-          <h2 id="chat-setup-title" class="text-base font-bold">{{ platform() }} app</h2>
-          <p class="text-muted-foreground text-sm text-pretty">
-            @if (s.kind === 'TEAMS') {
-              Upload Tinfirm's app package to Teams, and point the Azure Bot at Tinfirm. Teams
-              always reaches in: Tinfirm must be reachable from the internet.
-            } @else {
-              Create the Slack app from Tinfirm's manifest, then install it in your workspace.
-            }
-          </p>
-        </div>
-        @if (canManage()) {
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-col items-start gap-2">
           <button
             hlmBtn
             variant="outline"
-            size="sm"
-            class="max-sm:h-11"
             type="button"
+            class="max-md:h-11 max-md:w-full"
             data-testid="download-manifest"
             [disabled]="downloading()"
             (click)="download()"
@@ -176,168 +213,88 @@ export function manifestFile(manifest: ChatManifest): Blob {
             }
             {{ s.kind === 'TEAMS' ? 'Download the app package' : 'Download the manifest' }}
           </button>
+          <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+            {{
+              s.kind === 'TEAMS'
+                ? 'Upload it to Teams, and point the Azure Bot at Tinfirm. Teams always reaches in: Tinfirm must be reachable from the internet.'
+                : 'Make an app from it at api.slack.com, then install it in your workspace.'
+            }}
+            @if (s.chat?.transport === 'SOCKET_MODE') {
+              Turn Socket Mode on in its settings: no address to set, nothing reaches in.
+            }
+          </p>
+        </div>
+        @for (url of urls(); track url.label; let i = $index) {
+          <app-field [name]="url.label" [labelId]="'chat-url-' + i" [hint]="url.where">
+            <app-copy-line
+              [value]="url.value"
+              [label]="'the ' + url.label"
+              [labelledBy]="'chat-url-' + i"
+              [testId]="'chat-url-' + i"
+            />
+          </app-field>
         }
       </div>
+    </app-panel>
 
-      @if (s.kind === 'SLACK') {
-        <div
-          class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t px-4 py-3.5 text-sm sm:px-5"
-          data-testid="chat-transport"
+    <app-panel
+      testId="secret-dialog"
+      width="narrow"
+      [heading]="secretFor()?.label ?? ''"
+      [open]="secretOpen()"
+      (closed)="closeSecret()"
+    >
+      <form id="secret-form" class="flex flex-col gap-4" novalidate (submit)="onSecret($event)">
+        <app-error-alert testId="secret-error" [message]="secretError()" />
+        <app-field
+          for="chat-secret"
+          [name]="secretFor()?.label ?? ''"
+          [hint]="secretFor()?.hint + ' Tinfirm keeps it in its vault and never shows it again.'"
+          [error]="shownError(secretForm.value)"
         >
-          <p class="text-muted-foreground">
-            Events arrive by
-            <strong class="text-foreground font-semibold">{{ transportLabel() }}</strong>
-          </p>
-          @if (canManage()) {
-            <button
-              hlmBtn
-              variant="ghost"
-              size="xs"
-              class="max-sm:h-11"
-              type="button"
-              data-testid="change-transport"
-              (click)="changeTransport.emit()"
-            >
-              <ng-icon name="lucidePencil" aria-hidden="true" />
-              Change
-            </button>
-          }
-          <p class="text-muted-foreground basis-full text-[0.8125rem] text-pretty">
-            @if (s.chat?.transport === 'SOCKET_MODE') {
-              Tinfirm opens the connection to Slack with the app-level token: no URL to set, nothing
-              reaches in. Turn Socket Mode on in the app's settings.
-            } @else {
-              Slack posts each event to the URLs below, signed with the app's signing secret.
-            }
-          </p>
-        </div>
-      }
-
-      @if (canManage() && urls().length) {
-        <div data-testid="chat-urls">
-          @for (url of urls(); track url.label; let i = $index) {
-            <div
-              class="grid gap-x-8 gap-y-2 border-t px-4 py-3.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:px-5"
-            >
-              <div class="min-w-0">
-                <span class="block text-sm font-semibold" [id]="'chat-url-' + i">{{
-                  url.label
-                }}</span>
-                <p class="text-muted-foreground mt-0.5 text-[0.8125rem] text-pretty">
-                  {{ url.where }}
-                </p>
-              </div>
-              <div class="flex min-w-0 items-center gap-1.5">
-                <code
-                  class="bg-muted/50 min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 font-mono text-xs break-all select-all"
-                  [attr.aria-labelledby]="'chat-url-' + i"
-                  [attr.data-testid]="'chat-url-' + i"
-                  >{{ url.value }}</code
-                >
-                <app-copy-button [value]="url.value" [ariaLabel]="'Copy the ' + url.label" />
-              </div>
-            </div>
-          }
-        </div>
-      }
-
-      @if (s.kind === 'SLACK') {
-        <div class="border-t" data-testid="chat-secrets">
-          <h3 class="px-4 pt-4 pb-2.5 text-sm font-bold sm:px-5" id="chat-secrets-title">
-            Secrets
-          </h3>
-          <ul aria-labelledby="chat-secrets-title">
-            @for (row of secrets(); track row.name) {
-              <li
-                class="flex flex-wrap items-start gap-x-3 gap-y-1 border-t px-4 py-3 sm:px-5"
-                [attr.data-testid]="'secret-' + row.name"
-                [attr.data-set]="row.set"
-              >
-                <div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-                  <span class="flex flex-wrap items-center gap-2 text-sm">
-                    <span class="font-semibold">{{ row.label }}</span>
-                    <span
-                      class="inline-flex h-5 items-center rounded-full border px-2 text-xs font-semibold"
-                      [class]="
-                        row.set
-                          ? 'text-success border-success/40'
-                          : 'text-muted-foreground bg-muted'
-                      "
-                      >{{ row.set ? 'Stored' : 'Not stored' }}</span
-                    >
-                    @if (!row.needed) {
-                      <span class="text-muted-foreground text-xs">
-                        Not needed with {{ transportLabel() }}
-                      </span>
-                    }
-                  </span>
-                  <span class="text-muted-foreground text-xs text-pretty">{{ row.hint }}</span>
-                </div>
-                @if (canManage()) {
-                  <button
-                    hlmBtn
-                    size="sm"
-                    class="max-sm:h-11"
-                    type="button"
-                    [variant]="row.needed && !row.set ? 'default' : 'ghost'"
-                    [attr.data-testid]="'set-' + row.name"
-                    (click)="openSecret(row)"
-                  >
-                    <ng-icon name="lucideKeyRound" aria-hidden="true" />
-                    {{ row.set ? 'Replace' : 'Store' }}
-                  </button>
-                }
-              </li>
-            }
-          </ul>
-        </div>
-      }
-    </section>
-
-    <hlm-dialog [state]="secretOpen() ? 'open' : 'closed'" (closed)="closeSecret()">
-      <hlm-dialog-content *hlmDialogPortal="let ctx" class="sm:max-w-md">
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>
-            {{ secretFor()?.set ? 'Replace' : 'Store' }} the {{ secretFor()?.label?.toLowerCase() }}
-          </h2>
-          <p hlmDialogDescription>
-            {{ secretFor()?.hint }} Tinfirm keeps it in its vault and never shows it again.
-          </p>
-        </hlm-dialog-header>
-        <form id="secret-form" class="flex flex-col gap-4" novalidate (submit)="onSecret($event)">
-          <app-error-alert [message]="secretError()" testId="secret-error" />
-          <div hlmField>
-            <label hlmFieldLabel for="chat-secret">{{ secretFor()?.label }}</label>
-            <input
-              hlmInput
-              id="chat-secret"
-              type="password"
-              class="font-mono"
-              autocomplete="off"
-              spellcheck="false"
-              [placeholder]="secretFor()?.name === 'appToken' ? 'xapp-…' : ''"
-              [formField]="secretForm.value"
-            />
-            <hlm-field-error>{{ firstError(secretForm.value) }}</hlm-field-error>
-          </div>
-        </form>
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="secret-form"
-            data-testid="secret-save"
-            [disabled]="secretForm().submitting()"
-          >
-            @if (secretForm().submitting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Store
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+          <input
+            hlmInput
+            id="chat-secret"
+            type="password"
+            class="font-mono"
+            autocomplete="off"
+            spellcheck="false"
+            [placeholder]="
+              secretFor()?.set
+                ? 'Stored. Paste a new one to replace it'
+                : secretFor()?.name === 'appToken'
+                  ? 'xapp-…'
+                  : ''
+            "
+            [formField]="secretForm.value"
+          />
+        </app-field>
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="closeSecret()"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="secret-form"
+        class="max-md:flex-1"
+        data-testid="secret-save"
+        [disabled]="secretForm().submitting()"
+      >
+        @if (secretForm().submitting()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Save
+      </button>
+    </app-panel>
   `,
 })
 export class ChatSetup {
@@ -348,11 +305,12 @@ export class ChatSetup {
   readonly system = input.required<ExternalSystem>();
   readonly canManage = input(false);
   /** The system after a secret was stored. */
-  readonly changed = output<ExternalSystem>();
-  /** "Change" beside the transport: the page opens its change dialog, which holds it. */
+  readonly saved = output<ExternalSystem>();
+  /** How its events arrive is changed in the system's own form. */
   readonly changeTransport = output<void>();
 
-  protected readonly firstError = firstError;
+  protected readonly shownError = shownError;
+  protected readonly appOpen = signal(false);
   protected readonly platform = computed(() => chatPlatform(this.system().kind));
   protected readonly urls = computed(() => platformUrls(this.system()));
   protected readonly secrets = computed(() => secretRows(this.system()));
@@ -423,7 +381,7 @@ export class ChatSetup {
           body,
         });
         this.closeSecret();
-        this.changed.emit(saved);
+        this.saved.emit(saved);
         this.notify.success(`The ${row.label.toLowerCase()} is stored`);
         return undefined;
       } catch (error) {

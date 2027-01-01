@@ -43,6 +43,7 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { systemAnswers } from './mock-systems';
 import { triggerAnswers } from './mock-triggers';
 
 /**
@@ -78,6 +79,7 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
   ];
 
   const answers: [RegExp, (path: string) => unknown][] = [
+    ...systemAnswers(company),
     ...triggerAnswers(company),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],

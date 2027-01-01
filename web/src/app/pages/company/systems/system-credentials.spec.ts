@@ -1,7 +1,8 @@
-import { HttpErrorResponse } from '@angular/common/http';
+import { HttpErrorResponse, type HttpRequest } from '@angular/common/http';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import type {
@@ -33,18 +34,20 @@ import {
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { formatDay } from '../../../shared/time';
+import { formatShort } from '../../../shared/time';
 import {
   checkMessages,
   credentialProblem,
   credentialState,
+  lentLine,
   memberAccountsLine,
   triggersActing,
   triggersFollowing,
   triggersPausing,
 } from './credential-labels';
 import { borrowedElsewhere } from './credential-lend-dialog';
-import { removalLines, SystemCredentials, withdrawalText } from './system-credentials';
+import { removalLines, withdrawalText } from './credential-panel';
+import { SystemCredentials } from './system-credentials';
 
 const API = '/api/companies/c1';
 const GITHUB = `${API}/systems/${IDS.github}`;
@@ -74,7 +77,7 @@ const ACME_APP = aSystemCredential({
     'GitHub refused to mint a token of the installation: GitHub answered 401: Bad credentials',
 });
 
-describe('credential words', () => {
+describe('the words of an account', () => {
   it.each`
     case                    | credential                                                    | label                  | tone
     ${'working'}            | ${aSystemCredential()}                                        | ${'Working'}           | ${'success'}
@@ -118,13 +121,13 @@ describe('credential words', () => {
 
   it('says what withdrawing one pauses, by how many triggers act with it', () => {
     expect(withdrawalText(aCredentialLending(), 'GitHub')).toBe(
-      'svc-reader borrows no credential on GitHub then. 2 triggers of svc-reader act with it and pause until their authors name another.',
+      'svc-reader borrows no account on GitHub then. 2 triggers of svc-reader act with it and pause until their authors name another.',
     );
     expect(withdrawalText(aCredentialLending({ triggers: 1 }), 'GitHub')).toBe(
-      'svc-reader borrows no credential on GitHub then. 1 trigger of svc-reader acts with it and pauses until its author names another.',
+      'svc-reader borrows no account on GitHub then. 1 trigger of svc-reader acts with it and pauses until its author names another.',
     );
     expect(withdrawalText(aCredentialLending({ triggers: 0 }), 'GitHub')).toBe(
-      'svc-reader borrows no credential on GitHub then. No trigger of svc-reader acts with it.',
+      'svc-reader borrows no account on GitHub then. No trigger of svc-reader acts with it.',
     );
     expect(triggersPausing(aCredentialLending({ triggers: 0 }))).toBeNull();
     expect(triggersFollowing(aCredentialLending(), 'CI bot')).toBe(
@@ -139,13 +142,23 @@ describe('credential words', () => {
   });
 
   it.each`
-    count                  | line
-    ${{ ok: 0, notOk: 0 }} | ${'No member connects their own account on GitHub yet.'}
-    ${{ ok: 1, notOk: 0 }} | ${'1 member connects their own account on GitHub.'}
-    ${{ ok: 2, notOk: 1 }} | ${'3 members connect their own account on GitHub (1 needs signing in again).'}
-    ${{ ok: 0, notOk: 2 }} | ${'2 members connect their own account on GitHub (2 need signing in again).'}
-  `('counts the members’ own accounts: $line', ({ count, line }) => {
-    expect(memberAccountsLine(count as MemberAccountCount, 'GitHub')).toBe(line);
+    count                  | name                                         | value
+    ${{ ok: 0, notOk: 0 }} | ${'Nobody uses an account of their own yet'} | ${'Each person connects one under their name, Accounts'}
+    ${{ ok: 1, notOk: 0 }} | ${'1 person uses an account of their own'}   | ${'See who under People'}
+    ${{ ok: 2, notOk: 1 }} | ${'3 people use an account of their own'}    | ${'1 needs to sign in again. See who under People'}
+    ${{ ok: 0, notOk: 2 }} | ${'2 people use an account of their own'}    | ${'2 need to sign in again. See who under People'}
+  `('counts the members’ own accounts: $name', ({ count, name, value }) => {
+    expect(memberAccountsLine(count as MemberAccountCount)).toEqual({ name, value });
+  });
+
+  it('says whom one is lent to, with the triggers that act with it', () => {
+    expect(lentLine(aSystemCredential())).toBe('Lent to svc-reader and Analysts, 2 triggers');
+    expect(lentLine(CI_BOT)).toBe('Lent to nobody yet');
+    expect(lentLine(aSystemCredential({ bot: true }))).toBe('The chat’s bot');
+    const grants = ['A', 'B', 'C', 'D'].map((groupName) => aCredentialGrant({ groupName }));
+    expect(lentLine(aSystemCredential({ serviceAccounts: [], grants }))).toBe(
+      'Lent to A, B and 2 more',
+    );
   });
 
   it('finds what a service account borrows on the system now, other than this one', () => {
@@ -155,7 +168,7 @@ describe('credential words', () => {
     expect(borrowedElsewhere(credentials, CI_BOT.id, 'p-svc-ops')).toBeNull();
   });
 
-  it('says a member’s user taken for a credential without naming them, and a refused token', () => {
+  it('says a member’s user taken for the company’s without naming them, and a refused token', () => {
     const inUse = (details: Record<string, unknown>) =>
       new HttpErrorResponse({
         status: 409,
@@ -166,7 +179,7 @@ describe('credential words', () => {
     );
     expect(
       credentialProblem(inUse({ holder: 'CREDENTIAL', credentialName: 'CI bot' }), 'GitHub'),
-    ).toBe('This GitHub user is already the credential “CI bot”.');
+    ).toBe('This GitHub user is already the company’s account “CI bot”.');
     const refused = new HttpErrorResponse({
       status: 400,
       error: problem(400, 'ACCOUNT_REFUSED', 'GitHub answered 401'),
@@ -263,61 +276,94 @@ describe('SystemCredentials', () => {
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
   const inOverlay = <T extends HTMLElement = HTMLElement>(selector: string) =>
     overlay()?.querySelector<T>(selector) ?? null;
-  const pick = (selector: string, value: string) => {
-    const select = inOverlay<HTMLSelectElement>(selector)!;
+  const q = (testId: string) => inOverlay(`[data-testid="${testId}"]`);
+  const around = (id: string) => words(inOverlay(`#${id}`)?.closest('app-field'));
+  const pick = async (id: string, value: string) => {
+    const select = inOverlay<HTMLSelectElement>(`select[id="${id}"]`)!;
     select.value = value;
     select.dispatchEvent(new Event('change'));
+    await settle();
   };
+
+  /** Opens an account of the list. */
+  async function show(id: string): Promise<void> {
+    row(id).querySelector('button')!.click();
+    await settle();
+  }
+
+  async function press(testId: string): Promise<void> {
+    q(testId)!.click();
+    await settle();
+  }
+
+  /** What the page's button does. */
+  async function openAdd(): Promise<void> {
+    component().openAdd();
+    await settle();
+  }
+
+  const component = () =>
+    harness.routeDebugElement!.query(By.directive(SystemCredentials))
+      .componentInstance as SystemCredentials;
+
+  async function save(form = 'credential-form'): Promise<void> {
+    submitForm(inOverlay(`#${form}`));
+    await settle();
+  }
 
   afterEach(() => {
     http.verify();
     overlay()?.replaceChildren();
   });
 
-  it('lists each credential: its state, who it is, the groups and service accounts it is lent to', async () => {
+  const READER = IDS.readerGithubAccount;
+
+  it('lists the accounts, what needs the reader first, each with whom it is lent to', async () => {
     await open();
-    expect(words(el().querySelector('h2'))).toBe('Credentials 2');
-    const reader = IDS.readerGithubAccount;
-    expect(words(inRow(reader, 'credential-name'))).toBe('svc-reader');
-    expect(words(inRow(reader, 'credential-state'))).toBe('Working');
-    expect(words(inRow(reader, 'credential-login'))).toBe('svc-reader');
-    expect(words(row(reader))).toContain('by Olga Owner');
-    // Its grant to Analysts, read-only, as pills; svc-reader borrows it with writes.
-    const grant = inRow(reader, 'credential-grant')!;
+    expect([...el().querySelectorAll('app-row-group h2')].map((h) => words(h))).toEqual([
+      'Needs you',
+      'Of the company',
+      'Of its members',
+    ]);
+    const needs = el().querySelector('[data-testid=credentials-need-you]')!;
+    expect(needs.contains(row(CI_BOT.id))).toBe(true);
+    expect(inRow(CI_BOT.id, 'credential-state')?.getAttribute('data-tone')).toBe('human');
+    expect(words(row(CI_BOT.id))).toContain('Sign in again');
+    expect(words(inRow(CI_BOT.id, 'credential-lent'))).toBe('Lent to nobody yet');
+    expect(words(inRow(READER, 'credential-state'))).toBe('Working');
+    expect(words(inRow(READER, 'credential-lent'))).toBe(
+      'Lent to svc-reader and Analysts, 2 triggers',
+    );
+    // The page learns them, for the tools' and the test's choice.
+    expect(host.read()?.map((c) => c.id)).toEqual([READER, CI_BOT.id]);
+    // The members' own accounts here, counted, with the way to whose they are.
+    const members = el().querySelector('[data-testid=credentials-member-count]');
+    expect(words(members)).toContain('3 people use an account of their own');
+    expect(members?.getAttribute('href')).toBe('/c/c1/members');
+  });
+
+  it('opens one: who it is, who connected it, and what it is lent to since when', async () => {
+    await open();
+    await show(READER);
+    const dialog = words(q('account-dialog'));
+    expect(words(q('credential-login'))).toBe('svc-reader');
+    expect(dialog).toContain('by Olga Owner');
+    const grant = q('credential-grant')!;
     expect(grant.getAttribute('data-group')).toBe('Analysts');
-    expect(grant.querySelector<HTMLInputElement>('input[value=READ]')!.checked).toBe(true);
-    const lending = inRow(reader, 'credential-lending')!;
+    expect(grant.querySelector('select')!.value).toBe('READ');
+    const lending = q('credential-lending')!;
     expect(lending.querySelector('a')?.getAttribute('href')).toBe(
       `/c/c1/service-identities/${IDS.svcReader}`,
     );
-    expect(lending.querySelector<HTMLInputElement>('input[value=WRITE]')!.checked).toBe(true);
-    // Since when each is lent, and how many of the service account's triggers act with it.
-    const since = formatDay(AT.earlier);
-    expect(words(grant.querySelector('[data-testid=grant-since]'))).toBe(`Lent since ${since}`);
+    expect(lending.querySelector('select')!.value).toBe('WRITE');
+    const since = formatShort(new Date(AT.earlier));
+    expect(words(grant.querySelector('[data-testid=grant-since]'))).toBe(`Group, since ${since}`);
     expect(words(lending.querySelector('[data-testid=lending-since]'))).toBe(
-      `Lent since ${since} · 2 triggers act with it`,
-    );
-
-    // A refused sign-in is the admin's to act on: orange, with its fix at hand.
-    expect(inRow(CI_BOT.id, 'credential-state')?.getAttribute('data-tone')).toBe('human');
-    expect(words(inRow(CI_BOT.id, 'credential-error'))).toBe('The grant expired');
-    expect(words(inRow(CI_BOT.id, 'credential-fix'))).toBe('Sign in again');
-    expect(words(inRow(CI_BOT.id, 'credential-groups'))).toContain('Lent to no group yet');
-    expect(words(inRow(CI_BOT.id, 'credential-service-accounts'))).toContain(
-      'Borrowed by no service account',
-    );
-    // The page learns them, for the tools' and the test's choice.
-    expect(host.read()?.map((c) => c.id)).toEqual([reader, CI_BOT.id]);
-    // The members' own accounts here, counted, with the way to whose they are.
-    expect(words(el().querySelector('[data-testid=credentials-member-count]'))).toBe(
-      '3 members connect their own account on GitHub (1 needs signing in again).',
-    );
-    expect(el().querySelector('[data-testid=credentials-members] a')?.getAttribute('href')).toBe(
-      '/c/c1/members',
+      `Service account, 2 triggers, since ${since}`,
     );
   });
 
-  it('names the triggers anyone may drive that act with a credential through its lendings (D2)', async () => {
+  it('names the triggers anyone may start that act with an account through its lendings (D2)', async () => {
     await open([
       aSystemCredential({
         openTriggers: [
@@ -330,75 +376,65 @@ describe('SystemCredentials', () => {
           },
         ],
       }),
-      CI_BOT,
+      aSystemCredential({ id: 'cred-other', name: 'Other' }),
     ]);
-    const open$ = inRow(IDS.readerGithubAccount, 'credential-open-triggers')!;
-    expect(words(open$)).toBe(
-      'A trigger anyone may drive acts with it Mentioned: anyone who may write to its issues drives it, through svc-reader',
+    await show(READER);
+    const box = q('credential-open-triggers')!;
+    expect(words(box)).toBe(
+      'A trigger anyone may start acts with it Mentioned: anyone who may write to its issues starts it, through svc-reader',
     );
-    expect(open$.querySelector('a')?.getAttribute('href')).toBe('/c/c1/triggers/t-mentioned');
-    expect(inRow(CI_BOT.id, 'credential-open-triggers')).toBeNull();
+    expect(box.querySelector('a')?.getAttribute('href')).toBe('/c/c1/triggers/t-mentioned');
   });
 
-  it('says no member connects their own account yet, with nothing to check on Members', async () => {
+  it('says no member connects their own account yet, with nothing to see under People', async () => {
     await open([aSystemCredential()], aSystem(), '', aMemberAccountCount({ ok: 0, notOk: 0 }));
-    expect(words(el().querySelector('[data-testid=credentials-member-count]'))).toBe(
-      'No member connects their own account on GitHub yet.',
-    );
-    expect(el().querySelector('[data-testid=credentials-members] a')).toBeNull();
+    const members = el().querySelector('[data-testid=credentials-member-count]');
+    expect(words(members)).toContain('Nobody uses an account of their own yet');
+    expect(members?.getAttribute('href')).toBeNull();
   });
 
-  it('brings the credential a link names into view, once read', async () => {
+  it('opens the account a link names, once read: what it asks for at once', async () => {
     await open(undefined, aSystem(), `#credential-${CI_BOT.id}`);
-    await settle();
-    harness.detectChanges();
-    expect(document.activeElement).toBe(row(CI_BOT.id));
+    expect(words(q('credential-dialog'))).toContain('GitHub refused it: The grant expired.');
   });
 
-  it('says there is none yet, and offers to add one', async () => {
+  it('says there is none yet', async () => {
     await open([]);
     expect(words(el().querySelector('[data-testid=credentials-empty]'))).toContain(
-      'No credential yet. Add one, then lend it',
+      'The company has no account on GitHub yet. Add one, then lend it',
     );
-    expect(el().querySelector('[data-testid=add-credential]')).not.toBeNull();
   });
 
-  it('adds a credential by token: a taken name on its field, a refusal in the system’s words', async () => {
+  it('adds an account by token: a taken name on its field, a refusal in the system’s words', async () => {
     await open([aSystemCredential()], aJiraSystem());
-    el().querySelector<HTMLButtonElement>('[data-testid=add-credential]')!.click();
-    await settle();
+    await openAdd();
     // Jira Cloud has no app here: a token, or a service account's client credentials; a token first.
     expect(inOverlay<HTMLInputElement>('#credential-method-token')!.checked).toBe(true);
     expect(inOverlay('#credential-method-client')).not.toBeNull();
     expect(inOverlay('#credential-method-sign-in')).toBeNull();
-    expect(words(inOverlay('[data-testid=credential-dialog]'))).toContain(
-      'The Atlassian account’s email and an API token',
-    );
+    expect(around('credential-token')).toContain('The Atlassian account’s email and an API token');
 
     // Nothing goes without a name and a token.
-    submitForm(inOverlay('#credential-form'));
-    await settle();
-    expect(words(inOverlay('[data-testid=credential-name-error]'))).toBe('Name the credential.');
-    expect(words(inOverlay('[data-testid=credential-token-error]'))).toBe('Paste the token.');
+    await save();
+    expect(around('credential-name')).toContain('Name the account.');
+    expect(around('credential-token')).toContain('Paste the token.');
 
     typeInto(inOverlay('#credential-name'), 'svc-reader');
     typeInto(inOverlay('#credential-token'), 'jira-token');
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const taken = http.expectOne(`${API}/systems/${IDS.jira}/credentials`);
     expect(taken.request.method).toBe('POST');
     expect(taken.request.body).toEqual({ name: 'svc-reader', token: 'jira-token' });
     taken.flush(problem(409, 'DUPLICATE_CREDENTIAL_NAME'), { status: 409, statusText: 'Conflict' });
     await settle();
-    expect(words(inOverlay('[data-testid=credential-name-error]'))).toContain(
-      'The system has a credential of this name already.',
-    );
+    expect(around('credential-name')).toContain('The system has an account of this name already.');
 
     typeInto(inOverlay('#credential-name'), 'Triage bot');
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
+    const post = (r: HttpRequest<unknown>) =>
+      r.url === `${API}/systems/${IDS.jira}/credentials` && r.method === 'POST';
     http
-      .expectOne((r) => r.url === `${API}/systems/${IDS.jira}/credentials` && r.method === 'POST')
+      .expectOne(post)
       .flush(
         problem(
           400,
@@ -408,13 +444,10 @@ describe('SystemCredentials', () => {
         { status: 400, statusText: 'Bad Request' },
       );
     await settle();
-    expect(words(inOverlay('[data-testid=credential-error]'))).toBe(
-      'Jira answered 401 when asked whose the token is.',
-    );
+    expect(words(q('credential-error'))).toBe('Jira answered 401 when asked whose the token is.');
     expect(words(overlay())).not.toContain('jira-token');
 
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const added = aSystemCredential({
       id: 'cred-triage',
       systemId: IDS.jira,
@@ -423,44 +456,37 @@ describe('SystemCredentials', () => {
       grants: [],
       serviceAccounts: [],
     });
-    http
-      .expectOne((r) => r.url === `${API}/systems/${IDS.jira}/credentials` && r.method === 'POST')
-      .flush(added);
+    http.expectOne(post).flush(added);
     await reread([aSystemCredential(), added], aJiraSystem());
-    expect(inOverlay('[data-testid=credential-dialog]')).toBeNull();
-    expect(row('cred-triage')).not.toBeNull();
     expect(notify.success).toHaveBeenCalledWith(
       'Triage bot is added to Jira',
       'As triage. Lend it to a group or a service account next.',
     );
+    // It opens, to be lent.
+    await settle();
+    expect(words(q('account-dialog'))).toContain('Triage bot');
+    expect(words(q('credential-lent-none'))).toContain('Nobody yet, so nothing acts with it.');
   });
 
   it('adds a Jira Cloud service account by its client credentials, never showing the secret', async () => {
     await open([], aJiraSystem());
-    el().querySelector<HTMLButtonElement>('[data-testid=add-credential]')!.click();
-    await settle();
+    await openAdd();
     inOverlay<HTMLInputElement>('#credential-method-client')!.click();
     await settle();
     expect(inOverlay('#credential-token')).toBeNull();
-    expect(words(inOverlay('[data-testid=credential-dialog]'))).toContain(
+    expect(around('credential-client-secret')).toContain(
       'An Atlassian service account’s OAuth 2.0 credential',
     );
 
     // Nothing goes without a name, a client ID and a secret.
-    submitForm(inOverlay('#credential-form'));
-    await settle();
-    expect(words(inOverlay('[data-testid=credential-client-id-error]'))).toBe(
-      'Paste the client ID.',
-    );
-    expect(words(inOverlay('[data-testid=credential-client-secret-error]'))).toBe(
-      'Paste the client secret.',
-    );
+    await save();
+    expect(around('credential-client-id')).toContain('Paste the client ID.');
+    expect(around('credential-client-secret')).toContain('Paste the client secret.');
 
     typeInto(inOverlay('#credential-name'), 'Service account');
     typeInto(inOverlay('#credential-client-id'), ' test-client ');
     typeInto(inOverlay('#credential-client-secret'), 'test-client-secret');
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const refused = http.expectOne(`${API}/systems/${IDS.jira}/credentials/client`);
     expect(refused.request.method).toBe('POST');
     expect(refused.request.body).toEqual({
@@ -477,13 +503,10 @@ describe('SystemCredentials', () => {
       { status: 400, statusText: 'Bad Request' },
     );
     await settle();
-    expect(words(inOverlay('[data-testid=credential-error]'))).toBe(
-      'The token endpoint answered 401 (access_denied).',
-    );
+    expect(words(q('credential-error'))).toBe('The token endpoint answered 401 (access_denied).');
     expect(words(overlay())).not.toContain('test-client-secret');
 
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const added = aSystemCredential({
       id: 'cred-service',
       systemId: IDS.jira,
@@ -495,8 +518,8 @@ describe('SystemCredentials', () => {
     });
     http.expectOne(`${API}/systems/${IDS.jira}/credentials/client`).flush(added);
     await reread([added], aJiraSystem());
-    expect(inOverlay('[data-testid=credential-dialog]')).toBeNull();
-    expect(words(row('cred-service'))).toContain('Client credentials');
+    await settle();
+    expect(words(q('account-dialog'))).toContain('Tinfirm service, with client credentials');
   });
 
   it('stores new client credentials for a refused service account, keeping what it is lent to', async () => {
@@ -509,20 +532,16 @@ describe('SystemCredentials', () => {
       grants: [],
       serviceAccounts: [],
     });
-    expect(credentialState(refused)).toEqual({
-      label: 'Store new client credentials',
-      tone: 'human',
-    });
     await open([refused], aJiraSystem());
-    expect(words(inRow(refused.id, 'credential-fix'))).toContain('Store new client credentials');
-    inRow(refused.id, 'credential-fix')!.click();
-    await settle();
-    expect(words(inOverlay('h2'))).toBe('Store new client credentials for Service account');
+    expect(words(inRow(refused.id, 'credential-state'))).toBe('Store new client credentials');
+    await show(refused.id);
+    expect(words(q('credential-about'))).toContain(
+      'Jira refused it. What it is lent to stays, and its triggers go on once it works.',
+    );
     expect(inOverlay('#credential-name')).toBeNull();
     typeInto(inOverlay('#credential-client-id'), 'test-client');
     typeInto(inOverlay('#credential-client-secret'), 'test-client-secret-2');
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const stored = http.expectOne(`${API}/systems/${IDS.jira}/credentials/${refused.id}/client`);
     expect(stored.request.method).toBe('PUT');
     expect(stored.request.body).toEqual({
@@ -531,19 +550,18 @@ describe('SystemCredentials', () => {
     });
     stored.flush({ ...refused, status: 'OK' });
     await reread([{ ...refused, status: 'OK' }], aJiraSystem());
-    expect(inOverlay('[data-testid=credential-dialog]')).toBeNull();
+    expect(inOverlay('#credential-form')).toBeNull();
+    expect(notify.success).toHaveBeenCalledWith('Service account works again', 'As svc-reader.');
   });
 
-  it('signs in with the system’s app for a new credential, coming back to this page', async () => {
+  it('signs in with the system’s app for a new account, coming back to this page', async () => {
     await open([]);
-    el().querySelector<HTMLButtonElement>('[data-testid=add-credential]')!.click();
-    await settle();
+    await openAdd();
     inOverlay<HTMLInputElement>('#credential-method-sign-in')!.click();
     await settle();
     expect(inOverlay('#credential-token')).toBeNull();
     typeInto(inOverlay('#credential-name'), 'Release bot');
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    await save();
     const start = http.expectOne(`${GITHUB}/credentials/oauth`);
     expect(start.request.body).toEqual({
       name: 'Release bot',
@@ -556,40 +574,49 @@ describe('SystemCredentials', () => {
     );
   });
 
-  it('signs a refused credential in again, keeping what it is lent to', async () => {
+  it('signs a refused account in again, or takes a token instead, or shows the rest about it', async () => {
     await open();
-    inRow(CI_BOT.id, 'credential-fix')!.click();
-    await settle();
-    expect(words(inOverlay('h2'))).toBe('Sign CI bot in again');
+    await show(CI_BOT.id);
     expect(inOverlay('#credential-name')).toBeNull();
-    submitForm(inOverlay('#credential-form'));
-    await settle();
+    expect(words(q('credential-save'))).toBe('Sign in with GitHub');
+    await press('credential-token-instead');
+    expect(inOverlay('#credential-token')).not.toBeNull();
+    await press('credential-sign-in-instead');
     const start = http.expectOne(`${GITHUB}/credentials/${CI_BOT.id}/oauth`);
     expect(start.request.body).toEqual({ returnTo: `/c/c1/systems/${IDS.github}` });
     start.flush({ authorizationUrl: 'https://github.test/authorize' });
     await settle();
     expect(navigation.assign).toHaveBeenCalledWith('https://github.test/authorize');
+
+    await press('credential-details');
+    expect(words(q('credential-error'))).toContain('The grant expired');
+    expect(words(q('credential-reconnect'))).toBe('Sign in again');
   });
 
   it('says what a sign-in came back with, once', async () => {
     await open([aSystemCredential()], aSystem(), '?account=name_taken');
     expect(words(el().querySelector('[data-testid=credential-sign-in-result]'))).toBe(
-      'Another credential of the system took this name in the meantime, so nothing was added. Add it again under another name.',
+      'Another account of the system took this name in the meantime, so nothing was added. Add it again under another name.',
     );
     expect(TestBed.inject(Router).url).toBe(`/c/c1/systems/${IDS.github}`);
   });
 
-  it('says a sign-in connected a credential, which its read shows', async () => {
+  it('says a sign-in connected an account, which its read shows', async () => {
     await open([CI_BOT], aSystem(), `?account=connected&system=${IDS.github}`);
     expect(words(el().querySelector('[data-testid=credential-sign-in-result]'))).toBe(
-      'The credential is connected. Lend it to a group or a service account.',
+      'The account is connected. Lend it to a group or a service account.',
     );
     expect(row(CI_BOT.id)).not.toBeNull();
   });
 
-  it('lends a credential to a group, offering only the groups it is not lent to', async () => {
+  const IDENTITIES = (r: HttpRequest<unknown>) => r.url === `${API}/service-identities`;
+
+  it('lends an account to a group, offering only the groups it is not lent to', async () => {
     await open();
-    inRow(IDS.readerGithubAccount, 'lend-group')!.click();
+    await show(READER);
+    await press('lend-credential');
+    http.expectOne(IDENTITIES).flush({ items: [aServiceIdentity()] });
+    inOverlay<HTMLInputElement>('#lend-to-group')!.click();
     await settle();
     http
       .expectOne((r) => r.url === `${API}/groups`)
@@ -600,27 +627,19 @@ describe('SystemCredentials', () => {
         ],
       });
     await settle();
-    expect(words(inOverlay('h2'))).toBe('Lend svc-reader to a group');
     expect(
       Array.from(inOverlay('#lend-group')!.querySelectorAll('option')).map((o) => words(o)),
     ).toEqual(['Pick a group', 'Ops']);
-    submitForm(inOverlay('#lend-form'));
-    await settle();
-    expect(words(overlay())).toContain('Pick the group to lend it to.');
+    await save('lend-form');
+    expect(around('lend-group')).toContain('Pick the group to lend it to.');
 
-    pick('#lend-group', 'g-ops');
-    await settle();
-    submitForm(inOverlay('#lend-form'));
-    await settle();
+    await pick('lend-group', 'g-ops');
+    await save('lend-form');
     const req = http.expectOne((r) => r.url === `${API}/grants` && r.method === 'POST');
-    expect(req.request.body).toEqual({
-      credentialId: IDS.readerGithubAccount,
-      groupId: 'g-ops',
-      access: 'READ',
-    });
+    expect(req.request.body).toEqual({ credentialId: READER, groupId: 'g-ops', access: 'READ' });
     req.flush({
       id: 'grant-ops',
-      credentialId: IDS.readerGithubAccount,
+      credentialId: READER,
       systemId: IDS.github,
       systemName: 'GitHub',
       credentialName: 'svc-reader',
@@ -637,48 +656,41 @@ describe('SystemCredentials', () => {
       CI_BOT,
     ]);
     expect(notify.success).toHaveBeenCalledWith('svc-reader is lent to Ops', 'Read-only');
-    expect(
-      row(IDS.readerGithubAccount).querySelectorAll('[data-testid=credential-grant]'),
-    ).toHaveLength(2);
+    // Back on the account, which shows it.
+    expect(overlay().querySelectorAll('[data-testid=credential-grant]')).toHaveLength(2);
   });
 
-  it('lends a credential to a service account, saying what it replaces there', async () => {
+  it('lends an account to a service account, saying what it replaces there', async () => {
     await open();
-    inRow(CI_BOT.id, 'lend-service-account')!.click();
+    await show(CI_BOT.id);
+    await press('credential-details');
+    await press('lend-credential');
+    http.expectOne(IDENTITIES).flush({
+      items: [
+        aServiceIdentity(),
+        aServiceIdentity({ id: 'p-svc-ops', name: 'svc-ops', status: 'SUSPENDED' }),
+      ],
+    });
     await settle();
-    http
-      .expectOne((r) => r.url === `${API}/service-identities`)
-      .flush({
-        items: [
-          aServiceIdentity(),
-          aServiceIdentity({ id: 'p-svc-ops', name: 'svc-ops', status: 'SUSPENDED' }),
-        ],
-      });
-    await settle();
-    expect(words(inOverlay('h2'))).toBe('Lend CI bot to a service account');
     expect(
       Array.from(inOverlay('#lend-service-account')!.querySelectorAll('option')).map((o) =>
         words(o),
       ),
     ).toEqual(['Pick a service account', 'svc-reader', 'svc-ops (suspended)']);
-    // A service account's own credential was always WRITE: the default.
+    // A service account's own account was always WRITE: the default.
     expect(inOverlay<HTMLInputElement>('#lend-access-WRITE')!.checked).toBe(true);
 
-    pick('#lend-service-account', IDS.svcReader);
-    await settle();
+    await pick('lend-service-account', IDS.svcReader);
     // It borrows svc-reader on GitHub now, for 2 triggers: one per system, so this one replaces
     // it and they switch to it.
-    expect(words(inOverlay('[data-testid=lend-replaces]'))).toBe(
-      'svc-reader borrows svc-reader on GitHub now. Lending it CI bot replaces svc-reader: 2 triggers of svc-reader act with it and switch to CI bot; their authors are told.',
+    expect(words(q('lend-replaces'))).toBe(
+      'svc-reader borrows “svc-reader” on GitHub now. This one replaces it: 2 triggers of svc-reader act with it and switch to CI bot; their authors are told.',
     );
-    pick('#lend-service-account', 'p-svc-ops');
-    await settle();
-    expect(inOverlay('[data-testid=lend-replaces]')).toBeNull();
+    await pick('lend-service-account', 'p-svc-ops');
+    expect(q('lend-replaces')).toBeNull();
 
-    pick('#lend-service-account', IDS.svcReader);
-    await settle();
-    submitForm(inOverlay('#lend-form'));
-    await settle();
+    await pick('lend-service-account', IDS.svcReader);
+    await save('lend-form');
     const req = http.expectOne(
       `${GITHUB}/credentials/${CI_BOT.id}/service-accounts/${IDS.svcReader}`,
     );
@@ -692,30 +704,26 @@ describe('SystemCredentials', () => {
     expect(notify.success).toHaveBeenCalledWith('svc-reader borrows CI bot now', 'Read and write');
   });
 
-  it('says a replaced credential that no trigger acts with pauses nothing', async () => {
+  it('says a replaced account that no trigger acts with pauses nothing', async () => {
+    const other = aSystemCredential({ id: 'cred-2', name: 'Other', serviceAccounts: [] });
     await open([
       aSystemCredential({ serviceAccounts: [aCredentialLending({ triggers: 0 })] }),
-      CI_BOT,
+      other,
     ]);
-    inRow(CI_BOT.id, 'lend-service-account')!.click();
+    await show(other.id);
+    await press('lend-credential');
+    http.expectOne(IDENTITIES).flush({ items: [aServiceIdentity()] });
     await settle();
-    http
-      .expectOne((r) => r.url === `${API}/service-identities`)
-      .flush({ items: [aServiceIdentity()] });
-    await settle();
-    pick('#lend-service-account', IDS.svcReader);
-    await settle();
-    expect(words(inOverlay('[data-testid=lend-replaces]'))).toBe(
-      'svc-reader borrows svc-reader on GitHub now. Lending it CI bot replaces svc-reader; no trigger acts with it.',
+    await pick('lend-service-account', IDS.svcReader);
+    expect(words(q('lend-replaces'))).toBe(
+      'svc-reader borrows “svc-reader” on GitHub now. This one replaces it; no trigger acts with it.',
     );
   });
 
   it('changes a grant’s access in place, and withdraws a lending after saying what pauses', async () => {
     await open();
-    inRow(IDS.readerGithubAccount, 'credential-grant')!
-      .querySelector<HTMLInputElement>('input[value=WRITE]')!
-      .click();
-    await settle();
+    await show(READER);
+    await pick(`grant-access-${IDS.analystsGrant}`, 'WRITE');
     const change = http.expectOne(`${API}/grants/${IDS.analystsGrant}`);
     expect(change.request.method).toBe('PATCH');
     expect(change.request.body).toEqual({ access: 'WRITE' });
@@ -723,23 +731,19 @@ describe('SystemCredentials', () => {
     await reread([aSystemCredential({ grants: [aCredentialGrant({ access: 'WRITE' })] }), CI_BOT]);
     expect(notify.success).toHaveBeenCalledWith(
       'Analysts now has read and write access to svc-reader',
-      'It applies at the credential’s next use.',
+      'It applies at the account’s next use.',
     );
 
-    row(IDS.readerGithubAccount)
-      .querySelector<HTMLButtonElement>('button[aria-label="Withdraw svc-reader from svc-reader"]')!
-      .click();
+    inOverlay('button[aria-label="Withdraw svc-reader from svc-reader"]')!.click();
     await settle();
-    expect(words(inOverlay('[data-testid=withdraw-effects]'))).toBe(
-      'svc-reader borrows no credential on GitHub then. 2 triggers of svc-reader act with it and pause until their authors name another.',
+    expect(words(q('withdraw-effects'))).toBe(
+      'svc-reader borrows no account on GitHub then. 2 triggers of svc-reader act with it and pause until their authors name another.',
     );
-    inOverlay<HTMLButtonElement>('[data-testid=confirm-withdraw]')!.click();
-    await settle();
+    await press('confirm-withdraw');
     http
       .expectOne(
         (r) =>
-          r.url ===
-            `${GITHUB}/credentials/${IDS.readerGithubAccount}/service-accounts/${IDS.svcReader}` &&
+          r.url === `${GITHUB}/credentials/${READER}/service-accounts/${IDS.svcReader}` &&
           r.method === 'DELETE',
       )
       .flush(null);
@@ -747,21 +751,29 @@ describe('SystemCredentials', () => {
     expect(notify.success).toHaveBeenCalledWith('svc-reader is withdrawn from svc-reader');
   });
 
+  it('sets a refused change of access back', async () => {
+    await open();
+    await show(READER);
+    const id = `lending-access-${READER}:${IDS.svcReader}`;
+    await pick(id, 'READ');
+    http
+      .expectOne(`${GITHUB}/credentials/${READER}/service-accounts/${IDS.svcReader}`)
+      .flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+    await settle();
+    expect(notify.error).toHaveBeenCalled();
+    expect(inOverlay<HTMLSelectElement>(`select[id="${id}"]`)!.value).toBe('WRITE');
+  });
+
   it('has GitHub asked again for an installation it refused, which then works as it was lent', async () => {
     await open([ACME_APP, CI_BOT]);
-    // It takes no token or sign-in: the one thing to do is to have GitHub asked again.
     expect(words(inRow(ACME_APP.id, 'credential-state'))).toBe('Check again');
-    expect(inRow(ACME_APP.id, 'credential-fix')).toBeNull();
-    expect(inRow(CI_BOT.id, 'credential-check')).toBeNull();
-    inRow(ACME_APP.id, 'credential-menu')!.click();
-    await settle();
-    expect(inOverlay('[data-testid=credential-reconnect]')).toBeNull();
-    overlay().replaceChildren();
+    await show(ACME_APP.id);
+    // It takes no token or sign-in: the one thing to do is to have GitHub asked again.
+    expect(q('credential-reconnect')).toBeNull();
 
-    // While GitHub refuses: its own answer, and the credential stays as it is.
+    // While GitHub refuses: its own answer, and the account stays as it is.
     const check = { method: 'POST', url: `${GITHUB}/credentials/${ACME_APP.id}/app` };
-    inRow(ACME_APP.id, 'credential-check')!.click();
-    await settle();
+    await press('credential-check');
     http
       .expectOne(check)
       .flush(problem(400, 'GITHUB_APP_REFUSED', 'GitHub answered 401: Bad credentials'), {
@@ -769,72 +781,62 @@ describe('SystemCredentials', () => {
         statusText: 'Bad Request',
       });
     await settle();
-    harness.detectChanges();
     expect(notify.error).toHaveBeenCalledWith(
       'Acme App does not work yet',
       expect.anything(),
       expect.objectContaining({ GITHUB_APP_REFUSED: 'GitHub answered 401: Bad credentials.' }),
     );
-    expect(words(inRow(ACME_APP.id, 'credential-state'))).toBe('Check again');
+    expect(words(q('credential-state'))).toBe('Check again');
 
     // Once GitHub mints for it again, it works, with the grant and the lending it had.
-    inRow(ACME_APP.id, 'credential-check')!.click();
-    await settle();
+    await press('credential-check');
     const works = aSystemCredential({ ...ACME_APP, status: 'OK', lastError: null });
     const asked = http.expectOne(check);
     expect(asked.request.body).toBeNull();
     asked.flush(works);
     await reread([works, CI_BOT]);
     expect(notify.success).toHaveBeenCalledWith('Acme App works again', 'As acme.');
-    expect(words(inRow(ACME_APP.id, 'credential-state'))).toBe('Working');
-    expect(inRow(ACME_APP.id, 'credential-check')).toBeNull();
-    expect(inRow(ACME_APP.id, 'credential-grant')?.getAttribute('data-group')).toBe('Analysts');
-    expect(inRow(ACME_APP.id, 'credential-lending')).not.toBeNull();
+    expect(words(q('credential-state'))).toBe('Working');
+    expect(q('credential-grant')?.getAttribute('data-group')).toBe('Analysts');
+    expect(q('credential-lending')).not.toBeNull();
   });
 
-  it('offers no check of a disabled installation, and none while the system is paused', async () => {
-    const off = aSystemCredential({
-      ...ACME_APP,
-      id: 'cred-app-off',
-      name: 'Old App',
-      enabled: false,
-    });
-    await open([ACME_APP, off], aSystem({ paused: true }));
-    expect(words(inRow(off.id, 'credential-state'))).toBe('Disabled');
-    expect(inRow(off.id, 'credential-check')).toBeNull();
-    expect(inRow(ACME_APP.id, 'credential-check')?.hasAttribute('disabled')).toBe(true);
+  it('checks none while the system is paused', async () => {
+    await open([ACME_APP], aSystem({ paused: true }));
+    await show(ACME_APP.id);
+    expect(q('credential-check')?.hasAttribute('disabled')).toBe(true);
   });
 
-  it('disables and removes a credential from its menu', async () => {
+  it('renames, disables and removes an account', async () => {
     await open();
-    inRow(IDS.readerGithubAccount, 'credential-menu')!.click();
-    await settle();
-    inOverlay('[data-testid=credential-toggle]')!.click();
-    await settle();
-    const disable = http.expectOne(`${GITHUB}/credentials/${IDS.readerGithubAccount}`);
+    await show(READER);
+    await press('credential-rename');
+    typeInto(inOverlay('#rename-credential-name'), 'Reader');
+    await save('rename-credential-form');
+    const rename = http.expectOne(`${GITHUB}/credentials/${READER}`);
+    expect(rename.request.body).toEqual({ name: 'Reader' });
+    rename.flush(aSystemCredential({ name: 'Reader' }));
+    await reread([aSystemCredential({ name: 'Reader' }), CI_BOT]);
+
+    await press('credential-toggle');
+    const disable = http.expectOne(`${GITHUB}/credentials/${READER}`);
     expect(disable.request.method).toBe('PATCH');
     expect(disable.request.body).toEqual({ enabled: false });
     disable.flush(aSystemCredential({ enabled: false }));
     await reread([aSystemCredential({ enabled: false }), CI_BOT]);
-    expect(words(inRow(IDS.readerGithubAccount, 'credential-state'))).toBe('Disabled');
+    expect(words(q('credential-state'))).toBe('Disabled');
+    expect(words(q('credential-toggle'))).toBe('Enable');
 
-    inRow(IDS.readerGithubAccount, 'credential-menu')!.click();
-    await settle();
-    inOverlay('[data-testid=credential-remove]')!.click();
-    await settle();
-    expect(words(inOverlay('[data-testid=remove-credential-effects]'))).toContain(
+    await press('credential-remove');
+    expect(words(q('remove-credential-effects'))).toContain(
       'Analysts no longer acts with it: its grant goes first.',
     );
-    inOverlay<HTMLButtonElement>('[data-testid=confirm-remove-credential]')!.click();
-    await settle();
+    await press('confirm-remove-credential');
     http
-      .expectOne(
-        (r) =>
-          r.url === `${GITHUB}/credentials/${IDS.readerGithubAccount}` && r.method === 'DELETE',
-      )
+      .expectOne((r) => r.url === `${GITHUB}/credentials/${READER}` && r.method === 'DELETE')
       .flush(null);
     await reread([CI_BOT]);
-    expect(row(IDS.readerGithubAccount)).toBeNull();
+    expect(row(READER)).toBeNull();
     expect(notify.success).toHaveBeenCalledWith('svc-reader is removed');
   });
 
@@ -852,14 +854,14 @@ describe('SystemCredentials', () => {
       ],
     });
     await open([bot], slack);
-    expect(words(inRow(bot.id, 'credential-bot'))).toBe('Chat bot');
-    expect(inRow(bot.id, 'credential-menu')).toBeNull();
-    expect(inRow(bot.id, 'credential-fix')).toBeNull();
-    expect(inRow(bot.id, 'lend-group')).toBeNull();
-    expect(inRow(bot.id, 'lend-service-account')).toBeNull();
-    expect(words(inRow(bot.id, 'credential-bot-note'))).toContain('Borrowed by svc-slack-bot.');
-    expect(inRow(bot.id, 'credential-bot-link')?.getAttribute('href')).toBe(
-      `/c/c1/systems/${slack.id}?tab=bot`,
+    expect(words(inRow(bot.id, 'credential-lent'))).toBe('The chat’s bot');
+    await show(bot.id);
+    for (const change of ['lend-credential', 'credential-toggle', 'credential-remove']) {
+      expect(q(change)).toBeNull();
+    }
+    expect(words(q('credential-bot-note'))).toContain('Borrowed by svc-slack-bot.');
+    expect(q('credential-bot-link')?.getAttribute('href')).toBe(
+      `/c/c1/systems/${slack.id}?tab=setup`,
     );
   });
 });

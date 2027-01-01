@@ -1,12 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideKeyRound } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import type {
   WebhookSignatureSettings,
   WebhookSystemDetails,
 } from '../../../../api/generated/models';
-import { CopyButton } from '../../../../shared/copy-button';
+import { CopyLine } from '../../../../shared/place/copy-line';
+import { FIELDS } from '../../../../shared/place/fields';
+import { Notice } from '../../../../shared/place/notice';
 
 export type WebhookScheme = WebhookSystemDetails['scheme'];
 
@@ -45,62 +44,48 @@ export function proofLabel(proof: Proof): string {
 
 /**
  * A webhook system's secret, shown once (package 5, §5.12): on its registration and after a
- * rotation. Tinfirm keeps it in its vault and never answers it again, so the person copies it now.
+ * rotation. Tinfirm keeps it in its vault and never answers it again, so the person copies it now,
+ * and says so (`copied`) before the host lets them go on.
  */
 @Component({
   selector: 'app-webhook-secret',
-  imports: [NgIcon, HlmAlertImports, CopyButton],
-  providers: [provideIcons({ lucideKeyRound })],
+  imports: [CopyLine, Notice, ...FIELDS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-4' },
   template: `
-    <div hlmAlert class="border-human" data-testid="webhook-secret-once">
-      <ng-icon name="lucideKeyRound" class="text-human" aria-hidden="true" />
-      <h3 hlmAlertTitle>Copy the secret now</h3>
-      <p hlmAlertDescription>
-        Tinfirm shows it only this once. Give it to the sender with the URL below.
-        @if (previousUntil(); as until) {
-          The previous secret still works until {{ until }}, while you update the sender.
-        }
-      </p>
-    </div>
-    <div class="flex flex-col gap-1">
-      <span class="text-muted-foreground text-xs font-semibold" id="webhook-secret-label"
-        >Secret</span
-      >
-      <div class="bg-muted/50 flex items-center gap-2 rounded-lg border px-3 py-1.5">
-        <code
-          class="min-w-0 flex-1 font-mono text-xs break-all select-all"
-          aria-labelledby="webhook-secret-label"
-          data-testid="webhook-secret"
-          >{{ secret() }}</code
-        >
-        <app-copy-button [value]="secret()" ariaLabel="Copy the secret" />
-      </div>
-    </div>
+    <app-notice tone="human" heading="Copy the secret now" data-testid="webhook-secret-once">
+      Tinfirm shows it only this once.
+      @if (previousUntil(); as until) {
+        The previous one still works until {{ until }}, while you update the sender.
+      }
+    </app-notice>
     @if (url(); as u) {
-      <div class="flex flex-col gap-1">
-        <span class="text-muted-foreground text-xs font-semibold" id="webhook-secret-url-label"
-          >Delivery URL</span
-        >
-        <div class="bg-muted/50 flex items-center gap-2 rounded-lg border px-3 py-1.5">
-          <code
-            class="min-w-0 flex-1 font-mono text-xs break-all select-all"
-            aria-labelledby="webhook-secret-url-label"
-            >{{ u }}</code
-          >
-          <app-copy-button [value]="u" ariaLabel="Copy the delivery URL" />
-        </div>
-      </div>
+      <app-field name="Delivery URL" labelId="webhook-secret-url-label">
+        <app-copy-line label="the delivery URL" labelledBy="webhook-secret-url-label" [value]="u" />
+      </app-field>
     }
-    <p class="text-muted-foreground text-xs text-pretty">{{ instructions() }}</p>
-    @if (created() && proof().scheme === 'BODY_SIGNATURE') {
-      <p class="text-xs text-pretty" data-testid="webhook-own-secret-hint">
-        <strong class="font-semibold">Does the sender make its own secret?</strong>
-        Then you need not copy this one: give the sender the URL, and enter its secret on the
-        system’s page, under <strong class="font-semibold">Rotate the secret</strong>.
+    <app-field name="Secret" labelId="webhook-secret-label">
+      <app-copy-line
+        label="the secret"
+        labelledBy="webhook-secret-label"
+        testId="webhook-secret"
+        [value]="secret()"
+      />
+    </app-field>
+    <p class="text-muted-foreground text-sm text-pretty">{{ instructions() }}</p>
+    @if (sender() && proof().scheme === 'BODY_SIGNATURE') {
+      <p class="text-muted-foreground text-sm text-pretty" data-testid="webhook-own-secret-hint">
+        Does {{ sender() }} make its own secret? Then give it only the URL, and enter its secret
+        under Setup, Secret.
       </p>
     }
+    <app-option
+      many
+      heading="I have copied the secret"
+      inputId="webhook-secret-copied"
+      [checked]="copied()"
+      (picked)="copied.set(!copied())"
+    />
   `,
 })
 export class WebhookSecret {
@@ -108,10 +93,11 @@ export class WebhookSecret {
   readonly url = input<string | null>(null);
   /** How the sender proves its deliveries: what it does with the secret. */
   readonly proof = input<Proof>({ scheme: 'STANDARD' });
-  /** The system was just registered, so its sender may not have a secret of its own yet. */
-  readonly created = input(false);
+  /** The system just added, whose sender may not have a secret of its own yet. */
+  readonly sender = input('');
   /** After a rotation: until when the previous secret works, already in words. */
   readonly previousUntil = input<string | null>(null);
+  readonly copied = model(false);
 
   protected readonly instructions = computed(() => senderInstructions(this.proof()));
 }

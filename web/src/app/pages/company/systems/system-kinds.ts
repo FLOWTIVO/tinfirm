@@ -45,8 +45,6 @@ export interface SystemKindInfo {
   readonly authHeader: boolean;
   /** What an account's token is, where it is pasted. */
   readonly tokenHint: string;
-  /** Registered on the Systems page; Buzz is parked. */
-  readonly registrable: boolean;
   /**
    * Accounts connect on it by a token or a sign-in. A chat's accounts are its bot, set on its
    * page, and its members' links, made from the chat (package 5a).
@@ -54,17 +52,8 @@ export interface SystemKindInfo {
   readonly accounts: boolean;
 }
 
-/** The sections of the Systems page, in order. */
+/** What kind of thing a system is. */
 export type SystemGroup = 'tracker' | 'code' | 'mcp' | 'chat' | 'webhook' | 'other';
-
-export const SYSTEM_GROUP_LABELS: Record<SystemGroup, string> = {
-  tracker: 'Trackers',
-  code: 'Code hosts',
-  mcp: 'MCP servers',
-  chat: 'Chats',
-  webhook: 'Webhooks and feeds',
-  other: 'Other',
-};
 
 const NOT_YET = {
   baseUrl: null,
@@ -74,7 +63,6 @@ const NOT_YET = {
   appWhere: '',
   authHeader: false,
   tokenHint: '',
-  registrable: false,
   accounts: false,
 } as const;
 
@@ -96,7 +84,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: 'Jira (Administration › Applications › Application links)',
     authHeader: false,
     tokenHint: 'A personal access token of the Jira user.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -116,7 +103,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     authHeader: false,
     tokenHint:
       'The Atlassian account’s email and an API token, joined by a colon: email:api-token.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -135,7 +121,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: 'Linear (Settings › Administration › API)',
     authHeader: false,
     tokenHint: 'A personal API key of the Linear user.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -157,7 +142,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: 'GitHub (Settings › Developer settings › OAuth Apps)',
     authHeader: false,
     tokenHint: 'A personal access token of the GitHub user.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -179,7 +163,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: 'GitLab (User settings › Applications)',
     authHeader: false,
     tokenHint: 'A personal access token of the GitLab user.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -203,7 +186,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
       'Give the consumer the permissions Account: Read, Repositories: Write and Pull requests: Write.',
     authHeader: false,
     tokenHint: 'An API token with scopes of the Atlassian account, for the app Bitbucket.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -227,7 +209,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
       'Create the link as an external application, incoming, with the permission Repositories: Write.',
     authHeader: false,
     tokenHint: 'A personal HTTP access token of the Bitbucket user, with repository write.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -245,7 +226,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: '',
     authHeader: false,
     tokenHint: 'A token that clones and pushes the repositories.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -265,7 +245,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     appWhere: 'the server’s authorization server',
     authHeader: true,
     tokenHint: 'The token the server takes.',
-    registrable: true,
     accounts: true,
   },
   {
@@ -280,7 +259,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     tools: 'fixed',
     app: true,
     appWhere: 'Slack (api.slack.com › Your Apps › the app › Basic Information)',
-    registrable: true,
   },
   {
     ...NOT_YET,
@@ -289,7 +267,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     description:
       'A Microsoft Teams tenant: members chat with Tinfirm’s bot, and agents answer as them.',
     group: 'chat',
-    registrable: true,
   },
   {
     ...NOT_YET,
@@ -298,7 +275,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
     description:
       'Any other software posts its events to Tinfirm, signed; a webhook trigger’s agent acts on them.',
     group: 'webhook',
-    registrable: true,
   },
   {
     ...NOT_YET,
@@ -312,7 +288,6 @@ export const SYSTEM_KINDS: readonly SystemKindInfo[] = [
       placeholder: 'https://example.com/feed.xml',
       hint: 'An RSS, Atom or JSON Feed document, as you would give a feed reader. If it is not public, add its token on the system’s page once it is here. Tinfirm reads it while a trigger on it is active; its first read only notes what the feed lists, so only items that appear after it start anything.',
     },
-    registrable: true,
   },
   {
     ...NOT_YET,
@@ -335,19 +310,6 @@ export function systemKind(kind: SystemKind): SystemKindInfo {
       group: 'other',
     }
   );
-}
-
-/** The kinds the Register dialog offers, by group, in order. */
-export function registrableKinds(): {
-  group: SystemGroup;
-  label: string;
-  kinds: SystemKindInfo[];
-}[] {
-  return (['tracker', 'code', 'mcp', 'chat', 'webhook'] as const).map((group) => ({
-    group,
-    label: SYSTEM_GROUP_LABELS[group],
-    kinds: SYSTEM_KINDS.filter((kind) => kind.registrable && kind.group === group),
-  }));
 }
 
 /** A chat system (package 5): its bot and secrets are set on its page, its accounts are links. */
@@ -408,21 +370,6 @@ export const FEED_URL_PATTERN = /^https?:\/\/[^\s/@?#]+([/?][^\s#]*)?$/;
 /** A header name: printable ASCII without whitespace or a colon. */
 export const HEADER_NAME_PATTERN = /^[!-9;-~]{1,64}$/;
 
-/** The system's status as its chip reads, and its tone (DESIGN.md: neutral, success, destructive). */
-export function systemStatus(system: Pick<ExternalSystem, 'status'>): {
-  label: string;
-  tone: 'neutral' | 'success' | 'destructive';
-} {
-  switch (system.status) {
-    case 'OK':
-      return { label: 'Reachable', tone: 'success' };
-    case 'ERROR':
-      return { label: 'Unreachable', tone: 'destructive' };
-    default:
-      return { label: 'Not tested yet', tone: 'neutral' };
-  }
-}
-
 /**
  * The callback URL to register at the system for its app: the server says it to whoever manages a
  * system whose accounts may sign in with OAuth, before the app is set as after
@@ -442,10 +389,7 @@ export function managesSystem(
   return system.personal || managesCompany;
 }
 
-/**
- * The kinds whose issues Tinfirm polls for triggers (package 4; `ExternalSystem.pollIntervalSeconds`
- * is set for these and null for the others).
- */
+/** The kinds whose issues Tinfirm polls for triggers (package 4). */
 const POLLED_KINDS: ReadonlySet<SystemKind> = new Set([
   'JIRA_DC',
   'JIRA_CLOUD',
@@ -456,27 +400,27 @@ const POLLED_KINDS: ReadonlySet<SystemKind> = new Set([
   'BITBUCKET_DC',
 ]);
 
-export function pollsIssues(kind: SystemKind | ''): boolean {
-  return kind !== '' && POLLED_KINDS.has(kind);
-}
-
 /**
  * Whether Tinfirm reads the system on an interval its admins set: a tracker's issues, and a feed
- * (ADR-0129), which Tinfirm reads while a trigger on it is active.
+ * (ADR-0129), which Tinfirm reads while a trigger on it is active. `ExternalSystem.pollIntervalSeconds`
+ * is set for these and null for the others.
  */
-export function readsOnInterval(kind: SystemKind | ''): boolean {
-  return pollsIssues(kind) || kind === 'FEED';
+export function readsOnInterval(kind: SystemKind): boolean {
+  return POLLED_KINDS.has(kind) || kind === 'FEED';
 }
 
-/** How often a tracker is polled, in seconds: the server's range and default. */
-export const POLL_INTERVAL = { min: 30, max: 3600, default: 60 } as const;
+/** How often a tracker is polled unless set, in seconds. */
+export const TRACKER_POLL_DEFAULT = 60;
+
+/** The intervals a form offers, in seconds: the server takes 30 to 3600. */
+export const POLL_INTERVALS: readonly number[] = [30, 60, 120, 300, 600, 900, 1800, 3600];
 
 /** How often a feed is read unless set, in seconds (ADR-0129): within the tracker's range. */
 export const FEED_POLL_DEFAULT = 300;
 
 /** The interval a system of the kind is read at unless set. */
-export function pollDefault(kind: SystemKind | ''): number {
-  return kind === 'FEED' ? FEED_POLL_DEFAULT : POLL_INTERVAL.default;
+export function pollDefault(kind: SystemKind): number {
+  return kind === 'FEED' ? FEED_POLL_DEFAULT : TRACKER_POLL_DEFAULT;
 }
 
 /** "every minute", "every 30 seconds", "every 5 minutes", "every hour", "every 90 seconds". */
@@ -485,16 +429,6 @@ export function pollIntervalPhrase(seconds: number): string {
   if (seconds === 60) return 'every minute';
   if (seconds % 60 === 0) return `every ${seconds / 60} minutes`;
   return `every ${seconds} seconds`;
-}
-
-/** The interval as typed: null when it may be sent (empty keeps the default), else what is wrong. */
-export function pollIntervalError(text: string): string | null {
-  const value = text.trim();
-  if (!value) return null;
-  const n = /^\d+$/.test(value) ? Number(value) : NaN;
-  return n >= POLL_INTERVAL.min && n <= POLL_INTERVAL.max
-    ? null
-    : `A whole number of seconds from ${POLL_INTERVAL.min} to ${POLL_INTERVAL.max} (an hour).`;
 }
 
 /**

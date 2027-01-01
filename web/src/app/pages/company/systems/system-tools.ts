@@ -18,17 +18,15 @@ import { NgTemplateOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideChevronDown,
-  lucideChevronRight,
   lucideCircleAlert,
   lucideCircleCheck,
   lucideEye,
-  lucideKeyRound,
-  lucidePencil,
+  lucidePencilLine,
   lucidePlus,
   lucideRefreshCw,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
+import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmSwitch } from '@spartan-ng/helm/switch';
@@ -52,8 +50,12 @@ import { sameParams } from '../../../core/paged-resource';
 import { Notify } from '../../../core/notify';
 import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
 import { Time } from '../../../shared/time';
-import { plural } from '../../../shared/words';
+import { matchesSearch, plural, withPeriod } from '../../../shared/words';
 import { CredentialDialog } from './credential-dialog';
 import { credentialState, holdsCredentials } from './credential-labels';
 import { systemKind } from './system-kinds';
@@ -75,30 +77,30 @@ export function asksForCredential(
 }
 
 /**
- * What the tools were read with, after the summary: the credential, by the name the server gives,
- * the reader's own account, or nothing.
+ * What the tools were read with, after the summary: the company's account, by the name the server
+ * gives, the reader's own, or nothing.
  */
 export function readWith(
   result: Pick<SystemToolRefresh, 'withAccount' | 'credentialId' | 'credentialName'>,
 ): string {
   if (result.credentialId) {
     return result.credentialName
-      ? `Read with the credential ${result.credentialName}.`
-      : 'Read with one of its credentials.';
+      ? `Read with the account ${result.credentialName}.`
+      : 'Read with one of the company’s accounts.';
   }
   return result.withAccount ? 'Read with your own account.' : 'Read without an account.';
 }
 
-/** What a refresh found, in one sentence; `ok: false` keeps the catalogue as it was. */
+/** What a refresh found, in a few words; `ok: false` keeps the tools as they were. */
 export function refreshSummary(result: SystemToolRefresh): string {
   if (asksForCredential(result)) {
-    return 'The server asks for a credential, and none was given: you hold no account of your own on it, and it has no working credential to read it with. The catalogue stays as it was.';
+    return 'The server asks for an account, and there was none: you have none of your own on it, and the company has none that works. The tools stay as they were.';
   }
   if (!result.ok && result.credentialRequired) {
-    return `The server refused the account it was read with: ${result.message ?? 'no reason given'}. Sign it in again, or store a new token. The catalogue stays as it was.`;
+    return `The server refused the account it was read with: ${result.message ?? 'no reason given'}. Sign it in again, or store a new token. The tools stay as they were.`;
   }
   if (!result.ok) {
-    return `Couldn't read the server's tools: ${result.message ?? 'no reason given'}. The catalogue stays as it was.`;
+    return `Couldn't read the server's tools: ${result.message ?? 'no reason given'}. The tools stay as they were.`;
   }
   const parts: string[] = [];
   if (result.added.length) parts.push(`${plural(result.added.length, 'tool')} added`);
@@ -107,7 +109,7 @@ export function refreshSummary(result: SystemToolRefresh): string {
   const lost = result.unconfirmed.length
     ? ` ${result.unconfirmed.join(', ')} changed (description, schema or hints), so ${result.unconfirmed.length === 1 ? 'its effect needs' : 'their effects need'} confirming again.`
     : '';
-  return `Read the tools again. ${changes}.${lost}`;
+  return `${changes}.${lost}`;
 }
 
 /** What the hints suggest, as a short phrase; null without hints or where the effect is known. */
@@ -185,14 +187,20 @@ export interface ToolsSummary {
   readonly toConfirm: number;
 }
 
+/** The tools to confirm that show at once; a button shows the rest. */
+const PENDING_SHOWN = 3;
+
+/** From how many tools on a field finds one. */
+const FIND_FROM = 10;
+
 /**
- * A system's tools (the web plan §5, Systems), one compact row each: its name as a run calls it, its
- * label and whether it reads or writes, its description on expand. A tracker's are Tinfirm's own,
- * fixed, each with its known effect. An MCP server's are its catalogue as it was last read: each tool
- * counts as a write until whoever manages the system says what it does (`UNKNOWN`, the one thing here
- * waiting on a person, so those come first, orange, under "To confirm"), and each can be switched off
+ * A system's tools (the web plan §5, Systems), a row each: its name as a run calls it, and whether it
+ * reads or writes; it opens with its description. A tracker's are Tinfirm's own, fixed, each with its
+ * known effect. An MCP server's are its catalogue as it was last read: each tool counts as a write
+ * until whoever manages the system says what it does (`UNKNOWN`, the one thing here waiting on a
+ * person, so those come first, orange, with the two answers on the row), and each can be switched off
  * for every agent. Tinfirm reads the catalogue by itself (ADR-0134), and the section follows a read
- * that is due and says when the next one is, or what it lacks for it; a refresh reads it at once. New
+ * that is due and says when the next one is, or what it lacks for it; Refresh reads it at once. New
  * tools come unconfirmed, and a tool whose description, schema or hints changed loses its
  * confirmation (security review, row 13): it comes first, and says when it changed.
  */
@@ -203,237 +211,77 @@ export interface ToolsSummary {
     NgIcon,
     RouterLink,
     HlmButton,
+    HlmInput,
     HlmNativeSelectImports,
     HlmSpinner,
     HlmSwitch,
     CredentialDialog,
     ErrorState,
+    ListSkeleton,
     Time,
+    ...FIELDS,
+    ...PANEL,
+    ...ROWS,
   ],
   providers: [
     provideIcons({
-      lucideChevronDown,
-      lucideChevronRight,
       lucideCircleAlert,
       lucideCircleCheck,
       lucideEye,
-      lucideKeyRound,
-      lucidePencil,
+      lucidePencilLine,
       lucidePlus,
       lucideRefreshCw,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: { class: 'block', 'data-testid': 'system-tools' },
   template: `
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="tools-title"
-      data-testid="system-tools"
-    >
-      <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5 sm:pt-5">
-        <div class="flex min-w-0 flex-1 basis-72 flex-col gap-0.5">
-          <h2 id="tools-title" class="flex flex-wrap items-center gap-2 text-base font-bold">
-            Tools
-            @if (tools().length) {
-              <span class="text-muted-foreground font-mono text-xs font-medium">{{
-                tools().length
-              }}</span>
-            }
-            @if (toConfirm() > 0) {
-              <span
-                class="inline-flex h-6 items-center rounded-full px-2.5 text-xs font-semibold"
-                [class]="
-                  canManage() ? 'bg-human-soft text-human' : 'bg-muted text-muted-foreground'
-                "
-                data-testid="tools-to-confirm"
-                >{{ toConfirm() }} to confirm</span
-              >
-            }
-          </h2>
-          <p class="text-muted-foreground text-sm text-pretty">
-            @if (catalogue()) {
-              What the server lists. An unconfirmed tool counts as a write everywhere, so agents ask
-              before every call to it. The token stays with Tinfirm; agents never see it. In a run
-              they are named
-            } @else {
-              Tinfirm's own tools for {{ kindLabel() }}, each with what it does. An agent gets the
-              ones its definition names; in a run they are named
-            }
-            <code class="text-foreground font-mono text-[0.8125rem]" data-testid="tools-handle"
-              >{{ system().handle }}_…</code
-            >.
-          </p>
-          @if (catalogue() && list(); as read) {
-            <p
-              class="text-muted-foreground mt-1 flex items-start gap-2 text-[0.8125rem] text-pretty"
-              role="status"
-              data-testid="tools-read"
-            >
-              @if (reading()) {
-                <hlm-spinner class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-                <span>Tinfirm is reading the tools from the server…</span>
-              } @else {
-                <span>
-                  @if (read.readAt) {
-                    Last read <app-time [value]="read.readAt" />.
-                  } @else if (read.readPending || read.nextReadAt || notRead() === 'own') {
-                    Not read yet.
-                  }
-                  @if (read.readPending) {
-                    Tinfirm reads them {{ read.readAt ? 'again' : '' }} shortly.
-                  } @else if (read.nextReadAt) {
-                    Tinfirm reads them {{ read.readAt ? 'again' : '' }} by itself
-                    <app-time [value]="read.nextReadAt" />.
-                  } @else if (read.readAt || notRead() === 'own') {
-                    @switch (notRead()) {
-                      @case ('paused') {
-                        They are read again once it is resumed.
-                      }
-                      @case ('own') {
-                        {{ system().name }} has no working credential to read them with, so your own
-                        account reads them when you open them here, once a day.
-                      }
-                      @case ('credential') {
-                        Tinfirm reads them by itself once {{ system().name }} has a working
-                        credential.
-                      }
-                      @case ('account') {
-                        Tinfirm reads them by itself once your account on it works.
-                      }
-                    }
-                  }
-                </span>
-              }
-            </p>
-          }
-        </div>
-        @if (catalogue() && canManage()) {
-          <div class="flex flex-wrap items-center gap-2">
-            @if (pickable().length > 1) {
-              <label class="sr-only" for="tools-credential">Read the tools with</label>
-              <hlm-native-select
-                size="sm"
-                class="w-full sm:w-56"
-                selectId="tools-credential"
-                data-testid="tools-credential"
-                [value]="credentialId()"
-                (valueChange)="credentialId.set($event ?? '')"
-              >
-                <option value="" [title]="defaultTitle">With the usual account</option>
-                @for (c of pickable(); track c.id) {
-                  <option [value]="c.id">With {{ c.name }}{{ c.note }}</option>
-                }
-              </hlm-native-select>
-            }
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              class="max-sm:h-11"
-              type="button"
-              data-testid="refresh-tools"
-              [disabled]="refreshing()"
-              (click)="refresh()"
-            >
-              @if (refreshing()) {
-                <hlm-spinner aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideRefreshCw" aria-hidden="true" />
-              }
-              Refresh tools
-            </button>
-          </div>
-        }
-      </div>
+    @if (catalogue() && canManage() && !system().accountsRequired && pending().length) {
+      <p class="border-b px-4 py-3 text-sm text-pretty @2xl:px-4.5" data-testid="tools-no-account">
+        {{ system().name }} needs no account. Say here what each of its tools does.
+      </p>
+    }
 
-      <div role="status" aria-live="polite" class="empty:hidden">
-        @if (readError(); as reason) {
-          <p
-            class="bg-muted/50 flex items-start gap-2.5 border-t px-4 py-2.5 text-[0.8125rem] text-pretty sm:px-5"
-            data-testid="tools-read-error"
-          >
-            <ng-icon
-              name="lucideCircleAlert"
-              class="text-destructive mt-0.5 shrink-0"
-              aria-hidden="true"
-            />
-            <span class="min-w-0 break-words"
-              >Tinfirm couldn’t read the tools at its last try, so they stay as they were.
-              {{ reason }}</span
-            >
-          </p>
-        }
-        @if (refreshed(); as result) {
-          <p
-            class="bg-muted/50 flex items-start gap-2.5 border-t px-4 py-2.5 text-[0.8125rem] text-pretty sm:px-5"
-            data-testid="refresh-result"
-            [attr.data-ok]="result.ok"
-          >
-            <ng-icon
-              [name]="result.ok ? 'lucideCircleCheck' : 'lucideCircleAlert'"
-              class="mt-0.5 shrink-0"
-              [class]="result.ok ? 'text-success' : 'text-destructive'"
-              aria-hidden="true"
-            />
-            <span class="flex min-w-0 flex-col gap-2">
-              <span>{{ refreshText(result) }}</span>
-              @if (asksForCredential(result)) {
-                @if (offersCredential()) {
-                  <span
-                    class="flex flex-wrap items-center gap-2"
-                    data-testid="tools-credential-required"
-                  >
-                    <span class="text-muted-foreground"
-                      >Add one here, and the tools are read with it at once.</span
-                    >
-                    <button
-                      hlmBtn
-                      size="sm"
-                      type="button"
-                      class="max-sm:h-11"
-                      data-testid="add-credential-for-tools"
-                      (click)="addOpen.set(true)"
-                    >
-                      <ng-icon name="lucidePlus" aria-hidden="true" />
-                      Add a credential
-                    </button>
-                  </span>
-                } @else if (system().personal) {
-                  <span class="text-muted-foreground" data-testid="tools-credential-required"
-                    ><a
-                      class="text-foreground underline underline-offset-4"
-                      [routerLink]="accountsLink()"
-                      [queryParams]="{ tab: 'systems' }"
-                      [fragment]="'system-' + system().id"
-                      >Connect your own account on it</a
-                    >
-                    under Accounts: the tools are then read with it.</span
-                  >
-                }
-              }
-            </span>
-          </p>
-        }
-      </div>
-
-      @if (toolsRes.error() && !toolsRes.hasValue()) {
-        <div class="px-4 pb-4 sm:px-5">
-          <app-error-state
-            [error]="toolsRes.error()"
-            heading="Couldn't load the tools"
-            (retry)="toolsRes.reload()"
-          />
-        </div>
-      } @else if (toolsRes.isLoading() && !toolsRes.hasValue()) {
-        <p class="text-muted-foreground border-t px-4 py-4 text-sm sm:px-5" role="status">
-          Loading the tools…
-        </p>
-      } @else if (tools().length === 0) {
+    <div role="status" aria-live="polite" class="empty:hidden">
+      @if (readError(); as reason) {
         <p
-          class="text-muted-foreground mx-4 mb-4 rounded-lg border border-dashed px-3 py-4 text-center text-sm sm:mx-5 sm:mb-5"
-          data-testid="tools-empty"
+          class="flex items-start gap-2.5 border-b px-4 py-3 text-sm text-pretty @2xl:px-4.5"
+          data-testid="tools-read-error"
         >
+          <ng-icon
+            name="lucideCircleAlert"
+            class="text-destructive mt-1 shrink-0"
+            aria-hidden="true"
+          />
+          <span class="min-w-0 wrap-anywhere"
+            >Tinfirm couldn’t read the tools at its last try, so they stay as they were.
+            {{ reason }}</span
+          >
+        </p>
+      }
+      @if (!refreshOpen() && refreshed()) {
+        <div class="border-b px-4 py-3 @2xl:px-4.5">
+          <ng-container *ngTemplateOutlet="outcome" />
+        </div>
+      }
+    </div>
+
+    @if (toolsRes.error() && !toolsRes.hasValue()) {
+      <div class="p-4">
+        <app-error-state
+          [error]="toolsRes.error()"
+          heading="Couldn't load the tools"
+          (retry)="toolsRes.reload()"
+        />
+      </div>
+    } @else if (toolsRes.isLoading() && !toolsRes.hasValue()) {
+      <app-list-skeleton label="Loading the tools" />
+    } @else if (tools().length === 0) {
+      <div
+        class="text-muted-foreground flex flex-col items-center gap-3 px-6 py-10 text-center text-sm text-pretty"
+        data-testid="tools-empty"
+      >
+        <p class="max-w-[52ch]">
           @if (catalogue()) {
             @if (reading()) {
               Its tools appear here in a moment.
@@ -447,42 +295,26 @@ export interface ToolsSummary {
                     Tinfirm reads them once {{ system().name }} is resumed.
                   }
                   @case ('credential') {
-                    {{ system().name }} asks for an account. With a credential of the company’s,
-                    Tinfirm reads its tools by itself; with
+                    {{ system().name }} asks for an account. With one of the company’s, Tinfirm
+                    reads its tools by itself; with
                     <a
                       class="text-foreground underline underline-offset-4"
                       [routerLink]="accountsLink()"
-                      [queryParams]="{ tab: 'systems' }"
                       [fragment]="'system-' + system().id"
                       >your own account</a
                     >, when you open them here.
-                    @if (!asksForCredential(refreshed())) {
-                      <button
-                        hlmBtn
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        class="mx-auto mt-3 flex w-fit max-sm:h-11"
-                        data-testid="add-credential-for-tools"
-                        (click)="addOpen.set(true)"
-                      >
-                        <ng-icon name="lucidePlus" aria-hidden="true" />
-                        Add a credential
-                      </button>
-                    }
                   }
                   @case ('account') {
                     <a
                       class="text-foreground underline underline-offset-4"
                       data-testid="connect-account-for-tools"
                       [routerLink]="accountsLink()"
-                      [queryParams]="{ tab: 'systems' }"
                       [fragment]="'system-' + system().id"
                       >Connect your account on it</a
                     >, and Tinfirm reads them with it by itself.
                   }
                   @default {
-                    Refresh them once the server answers.
+                    Read them once the server answers.
                   }
                 }
               }
@@ -491,246 +323,447 @@ export interface ToolsSummary {
             This kind of system has no tools of its own.
           }
         </p>
-      } @else {
-        @if (pending().length) {
-          <div
-            class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t px-4 pt-4 pb-2.5 sm:px-5"
-          >
-            <h3 class="text-sm font-bold" id="tools-pending-title">
-              To confirm
-              <span class="text-human font-mono font-medium">{{ pending().length }}</span>
-            </h3>
-            <span class="text-muted-foreground text-[0.8125rem]"
-              >Say whether each tool only reads or also writes.</span
-            >
-          </div>
-          <ul aria-labelledby="tools-pending-title">
-            @for (tool of pending(); track tool.name) {
-              @let open = isOpen(tool.name);
-              @let busy = busyTool() === tool.name;
-              <li
-                class="border-t"
-                [attr.data-testid]="'tool-' + tool.name"
-                [attr.data-effect]="tool.effect"
-                [attr.data-enabled]="tool.enabled"
+        @if (catalogue() && canManage() && !reading()) {
+          <span class="flex flex-wrap justify-center gap-2">
+            @if (notRead() === 'credential' && !asksForCredential(refreshed())) {
+              <button
+                hlmBtn
+                type="button"
+                data-testid="add-credential-for-tools"
+                (click)="addOpen.set(true)"
               >
-                <div
-                  class="flex min-h-15 flex-wrap items-center gap-x-3 gap-y-2 py-2.5 ps-4 pe-3 sm:ps-5 sm:pe-4"
-                >
-                  <span class="flex min-w-0 flex-1 basis-72 flex-col">
-                    <span class="flex min-w-0 flex-wrap items-baseline gap-x-3">
-                      <code class="font-mono text-[0.8125rem] font-medium break-all">{{
-                        tool.name
-                      }}</code>
-                      @if (tool.title) {
-                        <span class="text-sm font-semibold">{{ tool.title }}</span>
-                      }
-                    </span>
-                    <span class="text-muted-foreground text-xs text-pretty">
-                      <span class="text-human font-semibold" data-testid="tool-effect"
-                        >Counts as a write until you say</span
-                      >
-                      @if (tool.confirmationLostAt; as changedAt) {
-                        ·
-                        <span data-testid="tool-changed"
-                          >Changed on the server <app-time [value]="changedAt" />, so it needs
-                          confirming again</span
-                        >
-                      } @else if (isNew(tool.name)) {
-                        · New at the last refresh
-                      }
-                      · <span data-testid="tool-suggestion">{{ suggestionOf(tool) }}</span>
-                    </span>
-                  </span>
-                  <button
-                    hlmBtn
-                    variant="outline"
-                    size="sm"
-                    type="button"
-                    class="border-human/40 bg-human-soft text-human hover:border-human hover:bg-human-soft hover:text-human aria-expanded:bg-human-soft aria-expanded:text-human max-sm:h-11"
-                    data-testid="confirm-effect"
-                    [id]="'tool-ask-' + tool.name"
-                    [attr.aria-expanded]="open"
-                    [attr.aria-controls]="'tool-choices-' + tool.name"
-                    (click)="toggle(tool.name)"
-                  >
-                    Reads or writes?
-                    <ng-icon
-                      name="lucideChevronDown"
-                      class="transition-transform motion-reduce:transition-none"
-                      [class.rotate-180]="open"
-                      aria-hidden="true"
-                    />
-                  </button>
-                  <ng-container
-                    *ngTemplateOutlet="offered; context: { $implicit: tool, busy: busy }"
-                  />
-                </div>
-                @if (open) {
-                  <div
-                    class="border-human mx-4 mb-4 rounded-xl border p-3.5 sm:mx-5"
-                    [id]="'tool-choices-' + tool.name"
-                  >
-                    @if (tool.description) {
-                      <p class="text-muted-foreground text-[0.8125rem] text-pretty">
-                        {{ tool.description }}
-                      </p>
-                    }
-                    <p class="mt-3 mb-2 text-sm font-semibold first:mt-0">
-                      What does <code class="font-mono text-[0.8125rem]">{{ tool.name }}</code> do?
-                    </p>
-                    <div
-                      class="grid gap-2 sm:grid-cols-2"
-                      role="group"
-                      [attr.aria-label]="'What ' + tool.name + ' does'"
-                    >
-                      @for (choice of effectChoices; track choice.value) {
-                        <button
-                          type="button"
-                          class="bg-card hover:bg-accent focus-visible:ring-ring/50 flex min-h-11 flex-col items-start gap-1 rounded-[10px] border px-3.5 py-3 text-start outline-none focus-visible:ring-3 disabled:opacity-50"
-                          [attr.data-testid]="'confirm-' + choice.value"
-                          [disabled]="busy"
-                          (click)="confirm(tool, choice.value)"
-                        >
-                          <span class="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                            <ng-icon [name]="choice.icon" size="14" aria-hidden="true" />
-                            {{ choice.ask }}
-                            @if (tool.suggestedEffect === choice.value) {
-                              <span
-                                class="text-muted-foreground inline-flex h-5 items-center rounded-full border px-2 text-[0.6875rem] font-semibold"
-                                >Its hints say so</span
-                              >
-                            }
-                          </span>
-                          <span class="text-muted-foreground text-xs text-pretty">{{
-                            choice.means
-                          }}</span>
-                        </button>
-                      }
-                    </div>
-                  </div>
-                }
-              </li>
+                <ng-icon name="lucidePlus" aria-hidden="true" />
+                Add an account
+              </button>
             }
-          </ul>
-        } @else if (catalogue() && canManage()) {
-          <p
-            class="flex items-center gap-2.5 border-t px-4 py-3.5 text-sm sm:px-5"
-            data-testid="tools-all-confirmed"
-          >
-            <ng-icon name="lucideCircleCheck" class="text-success" aria-hidden="true" />
-            Every tool’s effect is confirmed.
-          </p>
+            @if (notRead() !== 'paused') {
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                data-testid="refresh-tools"
+                (click)="openRefresh()"
+              >
+                <ng-icon name="lucideRefreshCw" aria-hidden="true" />
+                Read them now
+              </button>
+            }
+          </span>
         }
-
-        @if (catalogue() && canManage() && rest().length) {
-          <div
-            class="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t px-4 pt-4 pb-2.5 sm:px-5"
+      </div>
+    } @else {
+      @if (tools().length > FIND_FROM) {
+        <div class="border-b px-4 py-3 @2xl:px-4.5">
+          <input
+            hlmInput
+            type="search"
+            class="w-full"
+            autocomplete="off"
+            aria-label="Find a tool"
+            placeholder="Find a tool"
+            data-testid="tools-find"
+            [value]="query()"
+            (input)="query.set($any($event.target).value)"
+          />
+        </div>
+      }
+      @if (pendingFound().length) {
+        <app-row-group
+          tone="human"
+          data-testid="tools-pending"
+          [heading]="pending().length + ' to confirm'"
+        >
+          <span
+            groupAction
+            class="text-muted-foreground text-xs font-normal max-sm:text-end"
+            data-testid="tools-pending-note"
+            >Until then they count as writes</span
           >
-            <h3 class="text-sm font-bold" id="tools-confirmed-title">
-              Confirmed
-              <span class="text-muted-foreground font-mono font-medium">{{ rest().length }}</span>
-            </h3>
-            <span class="text-muted-foreground text-[0.8125rem]"
-              >Offered: an agent whose definition names it gets it. Off: no agent gets it.</span
-            >
-          </div>
-        }
-        <ul [attr.aria-labelledby]="restTitle()">
-          @for (tool of rest(); track tool.name) {
-            @let open = isOpen(tool.name);
-            @let busy = busyTool() === tool.name;
-            @let editable = !tool.fixed && canManage();
+          @for (tool of pendingShown(); track tool.name) {
             <li
-              class="border-t"
+              class="flex flex-col gap-2 px-4 py-3 @2xl:px-4.5"
               [attr.data-testid]="'tool-' + tool.name"
               [attr.data-effect]="tool.effect"
               [attr.data-enabled]="tool.enabled"
             >
-              <div class="flex items-center gap-2 pe-3 sm:pe-4">
-                <button
-                  type="button"
-                  class="hover:bg-muted/50 focus-visible:ring-ring/50 flex min-h-13 min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 py-2 ps-4 pe-2 text-start outline-none focus-visible:ring-3 focus-visible:ring-inset sm:ps-5"
-                  [class.text-muted-foreground]="!tool.enabled"
-                  [id]="'tool-row-' + tool.name"
-                  [attr.aria-expanded]="open"
-                  [attr.aria-controls]="'tool-details-' + tool.name"
-                  (click)="toggle(tool.name)"
-                >
-                  <ng-icon
-                    name="lucideChevronRight"
-                    class="text-muted-foreground shrink-0 transition-transform motion-reduce:transition-none"
-                    [class.rotate-90]="open"
-                    aria-hidden="true"
-                  />
-                  <code class="shrink-0 font-mono text-[0.8125rem] font-medium break-all sm:w-52">{{
-                    tool.name
-                  }}</code>
-                  @if (tool.title) {
-                    <span class="min-w-0 flex-1 basis-40 text-sm font-semibold">{{
-                      tool.title
-                    }}</span>
-                  }
-                </button>
+              <button
+                type="button"
+                class="hover:bg-accent/50 focus-visible:ring-ring/50 -mx-2 -my-1 flex flex-col rounded-lg px-2 py-1 text-start outline-none focus-visible:ring-3"
+                data-testid="open-tool"
+                (click)="openTool(tool)"
+              >
+                <code class="font-mono text-[0.84375rem] leading-5 wrap-anywhere">{{
+                  tool.name
+                }}</code>
                 <span
-                  class="bg-card text-muted-foreground inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2.5 text-xs font-semibold whitespace-nowrap"
-                  data-testid="tool-effect"
+                  class="text-muted-foreground line-clamp-2 text-[0.8125rem] leading-[1.125rem]"
+                  data-testid="tool-says"
                 >
-                  @if (tool.effect === 'READ') {
-                    <ng-icon name="lucideEye" size="12" aria-hidden="true" />
-                  } @else {
-                    <ng-icon name="lucidePencil" size="12" aria-hidden="true" />
-                  }
-                  {{ effectLabel(tool.effect) }}
-                </span>
-                @if (editable) {
-                  <ng-container
-                    *ngTemplateOutlet="offered; context: { $implicit: tool, busy: busy }"
-                  />
-                } @else if (!tool.enabled) {
-                  <span
-                    class="bg-muted text-muted-foreground inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-xs font-semibold"
-                    >Off</span
-                  >
-                }
-              </div>
-              @if (open) {
-                <div
-                  class="flex flex-wrap items-center gap-x-6 gap-y-2.5 ps-11 pe-4 pb-3.5 sm:ps-12 sm:pe-5"
-                  [id]="'tool-details-' + tool.name"
-                >
-                  <p
-                    class="text-muted-foreground max-w-[72ch] min-w-0 flex-1 basis-80 text-[0.8125rem] text-pretty"
-                  >
-                    {{ tool.description || 'It gives no description.' }}
-                  </p>
-                  @if (editable) {
-                    <div
-                      class="bg-muted inline-flex shrink-0 rounded-full p-[3px]"
-                      role="group"
-                      [attr.aria-label]="'What ' + tool.name + ' does'"
+                  {{ says(tool) ? period(says(tool)) : '' }}
+                  @if (tool.confirmationLostAt; as changedAt) {
+                    <span data-testid="tool-changed"
+                      >Changed on the server <app-time [value]="changedAt" />.</span
                     >
-                      @for (choice of effectChoices; track choice.value) {
-                        <button
-                          type="button"
-                          class="text-muted-foreground hover:text-foreground aria-pressed:bg-card aria-pressed:text-foreground focus-visible:ring-ring/50 h-7 rounded-full px-3 text-xs font-semibold outline-none focus-visible:ring-3 disabled:opacity-50 aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.08)] max-sm:h-9"
-                          [attr.aria-pressed]="tool.effect === choice.value"
-                          [attr.data-testid]="'confirm-' + choice.value"
-                          [disabled]="busy"
-                          (click)="confirm(tool, choice.value)"
-                        >
-                          {{ choice.label }}
-                        </button>
-                      }
-                    </div>
+                  } @else if (isNew(tool.name)) {
+                    New.
                   }
-                </div>
+                </span>
+              </button>
+              <span
+                class="flex items-center gap-2"
+                role="group"
+                [attr.aria-label]="'What ' + tool.name + ' does'"
+              >
+                @for (choice of effectChoices; track choice.value) {
+                  <button
+                    hlmBtn
+                    variant="outline"
+                    type="button"
+                    class="max-md:h-11 max-md:flex-1 md:h-8.5"
+                    [id]="'tool-ask-' + choice.value + '-' + tool.name"
+                    [attr.data-testid]="'confirm-' + choice.value"
+                    [disabled]="busyTool() === tool.name"
+                    (click)="confirm(tool, choice.value)"
+                  >
+                    <ng-icon aria-hidden="true" [name]="choice.icon" />
+                    {{ choice.label }}
+                  </button>
+                }
+                @if (busyTool() === tool.name) {
+                  <hlm-spinner class="size-4 max-md:hidden" aria-hidden="true" />
+                }
+              </span>
+            </li>
+          }
+          @if (pendingFound().length > pendingShown().length) {
+            <li class="flex justify-center px-4 py-1">
+              <button
+                hlmBtn
+                variant="ghost"
+                type="button"
+                data-testid="tools-pending-more"
+                (click)="allPending.set(true)"
+              >
+                {{ pendingFound().length - pendingShown().length }} more
+              </button>
+            </li>
+          }
+        </app-row-group>
+      }
+
+      @for (group of groups(); track group.key) {
+        <app-row-group [heading]="group.heading" [attr.data-testid]="'tools-' + group.key">
+          @if (group.refreshes) {
+            <button
+              groupAction
+              type="button"
+              class="text-primary focus-visible:ring-ring/50 -my-2 rounded-md px-1 py-2 text-[0.8125rem] font-semibold outline-none hover:underline focus-visible:ring-3"
+              data-testid="refresh-tools"
+              (click)="openRefresh()"
+            >
+              Refresh
+            </button>
+          }
+          @for (tool of group.tools; track tool.name) {
+            <li
+              class="flex items-center gap-3 pe-4 @2xl:pe-4.5"
+              [attr.data-testid]="'tool-' + tool.name"
+              [attr.data-effect]="tool.effect"
+              [attr.data-enabled]="tool.enabled"
+            >
+              <button
+                type="button"
+                class="hover:bg-accent/50 focus-visible:ring-ring/50 flex min-h-13 min-w-0 flex-1 flex-col justify-center py-2 ps-4 text-start outline-none focus-visible:ring-3 focus-visible:ring-inset @2xl:ps-4.5"
+                data-testid="open-tool"
+                [class.text-muted-foreground]="!tool.enabled"
+                [id]="'tool-row-' + tool.name"
+                (click)="openTool(tool)"
+              >
+                <code class="truncate font-mono text-[0.84375rem] leading-5">{{ tool.name }}</code>
+                <span class="text-muted-foreground truncate text-[0.8125rem] leading-[1.125rem]">
+                  <span data-testid="tool-effect">{{ effectLabel(tool.effect) }}</span>
+                  @if (says(tool); as text) {
+                    · {{ text }}
+                  }
+                </span>
+              </button>
+              @if (!tool.fixed && canManage()) {
+                <label class="sr-only" [for]="'tool-enabled-' + tool.name"
+                  >Offer {{ tool.name }} to agents</label
+                >
+                <hlm-switch
+                  #enabledSwitch
+                  [inputId]="'tool-enabled-' + tool.name"
+                  [checked]="tool.enabled"
+                  [disabled]="busyTool() === tool.name"
+                  (checkedChange)="setEnabled(tool, $event, enabledSwitch)"
+                />
+              } @else if (!tool.enabled) {
+                <span class="text-muted-foreground text-[0.8125rem]">Off</span>
               }
             </li>
           }
-        </ul>
+        </app-row-group>
       }
-    </section>
+      @if (!pendingFound().length && !groups().length) {
+        <p
+          class="text-muted-foreground px-4 py-8 text-center text-sm"
+          data-testid="tools-none-found"
+        >
+          No tool has “{{ query() }}” in it.
+        </p>
+      }
+    }
+
+    @if (catalogue() && list(); as read) {
+      <p
+        class="text-muted-foreground flex items-start gap-2 border-t px-4 py-3 text-[0.8125rem] text-pretty empty:hidden @2xl:px-4.5"
+        role="status"
+        data-testid="tools-read"
+      >
+        @if (reading()) {
+          <hlm-spinner class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span>Tinfirm is reading the tools from the server…</span>
+        } @else {
+          <span>
+            @if (read.readAt) {
+              Last read <app-time [value]="read.readAt" />.
+            } @else if (read.readPending || read.nextReadAt || notRead() === 'own') {
+              Not read yet.
+            }
+            @if (read.readPending) {
+              Tinfirm reads them {{ read.readAt ? 'again' : '' }} shortly.
+            } @else if (read.nextReadAt) {
+              Tinfirm reads them {{ read.readAt ? 'again' : '' }} by itself
+              <app-time [value]="read.nextReadAt" />.
+            } @else if (read.readAt || notRead() === 'own') {
+              @switch (notRead()) {
+                @case ('paused') {
+                  They are read again once it is resumed.
+                }
+                @case ('own') {
+                  The company has no working account on {{ system().name }} to read them with, so
+                  your own reads them when you open them here, once a day.
+                }
+                @case ('credential') {
+                  Tinfirm reads them by itself once the company has a working account on
+                  {{ system().name }}.
+                }
+                @case ('account') {
+                  Tinfirm reads them by itself once your account on it works.
+                }
+              }
+            }
+          </span>
+        }
+      </p>
+    }
+
+    <ng-template #outcome>
+      @if (refreshed(); as result) {
+        <div
+          class="flex items-start gap-2.5 text-sm text-pretty"
+          data-testid="refresh-result"
+          [attr.data-ok]="result.ok"
+        >
+          <ng-icon
+            class="mt-1 shrink-0"
+            aria-hidden="true"
+            [name]="result.ok ? 'lucideCircleCheck' : 'lucideCircleAlert'"
+            [class]="result.ok ? 'text-success' : 'text-destructive'"
+          />
+          <span class="flex min-w-0 flex-col items-start gap-2">
+            <span class="wrap-anywhere">{{ refreshText(result) }}</span>
+            @if (asksForCredential(result)) {
+              @if (offersCredential()) {
+                <span data-testid="tools-credential-required">
+                  <button
+                    hlmBtn
+                    size="sm"
+                    type="button"
+                    class="max-sm:h-11"
+                    data-testid="add-credential-for-tools"
+                    (click)="refreshOpen.set(false); addOpen.set(true)"
+                  >
+                    <ng-icon name="lucidePlus" aria-hidden="true" />
+                    Add an account
+                  </button>
+                </span>
+              } @else if (system().personal) {
+                <span class="text-muted-foreground" data-testid="tools-credential-required"
+                  ><a
+                    class="text-foreground underline underline-offset-4"
+                    [routerLink]="accountsLink()"
+                    [fragment]="'system-' + system().id"
+                    >Connect your own account on it</a
+                  >: the tools are then read with it.</span
+                >
+              }
+            }
+          </span>
+        </div>
+      }
+    </ng-template>
+
+    <app-panel
+      heading="Read the tools again"
+      testId="refresh-dialog"
+      width="narrow"
+      [open]="refreshOpen()"
+      (closed)="refreshOpen.set(false)"
+    >
+      @if (refreshOpen()) {
+        <div class="flex flex-col gap-4">
+          @if (pickable().length > 1) {
+            <app-field name="Read the tools with" for="tools-credential">
+              <hlm-native-select
+                selectId="tools-credential"
+                data-testid="tools-credential"
+                [value]="credentialId()"
+                (valueChange)="credentialId.set($event ?? '')"
+              >
+                <option value="">The usual account</option>
+                @for (c of pickable(); track c.id) {
+                  <option [value]="c.id">{{ c.name }}{{ c.note }}</option>
+                }
+              </hlm-native-select>
+            </app-field>
+          }
+          <p class="text-muted-foreground text-sm text-pretty">
+            @if (pickable().length > 1) {
+              The usual account is your own, else the company’s only working one, else none.
+            } @else {
+              With your own account on it, else the company’s only working one, else none.
+            }
+            @if (list()?.readAt; as at) {
+              Last read <app-time [value]="at" />.
+            }
+          </p>
+          <div role="status" aria-live="polite" class="bg-agent-soft rounded-xl p-3.5 empty:hidden">
+            @if (refreshed()) {
+              <ng-container *ngTemplateOutlet="outcome" />
+            }
+          </div>
+        </div>
+      }
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="refreshOpen.set(false)"
+      >
+        Close
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="button"
+        class="max-md:flex-1"
+        data-testid="read-tools"
+        [disabled]="refreshing()"
+        (click)="refresh()"
+      >
+        @if (refreshing()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Read them
+      </button>
+    </app-panel>
+
+    <app-panel
+      testId="tool-dialog"
+      [heading]="picked()?.name ?? 'Tool'"
+      [open]="!!picked()"
+      (closed)="pickedName.set(null)"
+    >
+      @if (picked(); as tool) {
+        <div class="flex flex-col gap-4">
+          <div class="flex flex-col gap-2">
+            <p class="text-[0.9375rem] leading-[1.375rem] text-pretty wrap-anywhere">
+              @if (tool.title) {
+                <span class="block font-semibold">{{ tool.title }}</span>
+              }
+              {{ tool.description || 'It gives no description.' }}
+            </p>
+            <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+              In a run it is named
+              <code class="text-foreground font-mono" data-testid="tool-run-name"
+                >{{ system().handle }}_{{ tool.name }}</code
+              >.
+              @if (tool.confirmationLostAt; as changedAt) {
+                It changed on the server <app-time [value]="changedAt" />, so say again what it
+                does.
+              }
+              @if (!editable()) {
+                {{ effectSentence(tool.effect) }}
+                @if (!tool.enabled) {
+                  It is off: no agent gets it.
+                }
+              }
+            </p>
+          </div>
+          @if (editable()) {
+            <fieldset class="flex flex-col gap-2.5">
+              <legend class="sr-only">What {{ tool.name }} does</legend>
+              @for (choice of effectChoices; track choice.value) {
+                <app-option
+                  framed
+                  group="tool-effect"
+                  [heading]="choice.ask"
+                  [note]="
+                    choice.means +
+                    (tool.suggestedEffect === choice.value ? ' Its own hints say this.' : '')
+                  "
+                  [value]="choice.value"
+                  [checked]="draftEffect() === choice.value"
+                  [inputId]="'tool-effect-' + choice.value"
+                  [testId]="'tool-effect-' + choice.value"
+                  (picked)="draftEffect.set(choice.value)"
+                />
+              }
+            </fieldset>
+            @if (!tool.suggestedEffect && suggestionOf(tool); as hint) {
+              <p class="text-muted-foreground text-[0.8125rem]" data-testid="tool-suggestion">
+                {{ hint }}
+              </p>
+            }
+            <app-switch
+              heading="Offer it to agents"
+              note="Off: no agent gets it."
+              inputId="tool-offered"
+              testId="tool-offered"
+              [checked]="draftEnabled()"
+              (picked)="draftEnabled.set($event)"
+            />
+          }
+        </div>
+      }
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="pickedName.set(null)"
+      >
+        {{ editable() ? 'Cancel' : 'Close' }}
+      </button>
+      @if (editable()) {
+        <button
+          panelFoot
+          hlmBtn
+          type="button"
+          class="max-md:flex-1"
+          data-testid="tool-save"
+          [disabled]="busyTool() === picked()?.name"
+          (click)="saveTool()"
+        >
+          Save
+        </button>
+      }
+    </app-panel>
 
     @if (offersCredential()) {
       <app-credential-dialog
@@ -740,28 +773,6 @@ export interface ToolsSummary {
         (saved)="onCredentialAdded($event)"
       />
     }
-
-    <ng-template #offered let-tool let-busy="busy">
-      <span class="flex shrink-0 items-center gap-2">
-        @if (busy) {
-          <hlm-spinner class="size-4" aria-hidden="true" />
-        }
-        <label
-          class="text-muted-foreground w-[3.6em] text-end text-xs font-semibold"
-          [for]="'tool-enabled-' + tool.name"
-          >{{ tool.enabled ? 'Offered' : 'Off'
-          }}<span class="sr-only"> : offer {{ tool.name }} to agents</span></label
-        >
-        <hlm-switch
-          #enabledSwitch
-          size="sm"
-          [inputId]="'tool-enabled-' + tool.name"
-          [checked]="tool.enabled"
-          [disabled]="busy"
-          (checkedChange)="setEnabled(tool, $event, enabledSwitch)"
-        />
-      </span>
-    </ng-template>
   `,
 })
 export class SystemTools {
@@ -786,7 +797,8 @@ export class SystemTools {
   readonly catalogueRead = output<void>();
 
   protected readonly asksForCredential = asksForCredential;
-  protected readonly defaultTitle = 'Your own account, else the only working credential, else none';
+  protected readonly FIND_FROM = FIND_FROM;
+  protected readonly period = withPeriod;
 
   protected readonly effectChoices: readonly {
     value: Exclude<ToolEffect, 'UNKNOWN'>;
@@ -797,23 +809,23 @@ export class SystemTools {
   }[] = [
     {
       value: 'READ',
-      label: 'Reads',
+      label: 'Only reads',
       ask: 'It only reads',
-      means: 'Agents may run it without asking, where their definition says so.',
+      means: 'Agents call it without asking, where their settings say so.',
       icon: 'lucideEye',
     },
     {
       value: 'WRITE',
       label: 'Writes',
       ask: 'It writes',
-      means: 'It counts as a write: a read-only grant never calls it.',
-      icon: 'lucidePencil',
+      means:
+        'Agents ask first where their settings say so. Where they may only read, they never call it.',
+      icon: 'lucidePencilLine',
     },
   ];
   protected readonly catalogue = computed(
     () => systemKind(this.system().kind).tools === 'catalogue',
   );
-  protected readonly kindLabel = computed(() => systemKind(this.system().kind).label);
 
   private readonly key = computed(
     () => ({ companyId: this.companyId(), systemId: this.system().id }),
@@ -839,12 +851,43 @@ export class SystemTools {
     return this.tools().filter((tool) => !pending.has(tool));
   });
 
-  /** What names the list of the rest: "Confirmed" beside those to confirm, else the section. */
-  protected readonly restTitle = computed(() =>
-    this.catalogue() && this.canManage() && this.rest().length
-      ? 'tools-confirmed-title'
-      : 'tools-title',
+  protected readonly query = signal('');
+  private readonly found = (tool: SystemTool) =>
+    matchesSearch(this.query(), [tool.name, tool.title, tool.description]);
+  protected readonly pendingFound = computed(() => this.pending().filter(this.found));
+  /** The reader asked for every tool to confirm. */
+  protected readonly allPending = signal(false);
+  protected readonly pendingShown = computed(() =>
+    this.allPending() ? this.pendingFound() : this.pendingFound().slice(0, PENDING_SHOWN),
   );
+  /** The rest: an MCP server's as one list, Tinfirm's own by what they do. */
+  protected readonly groups = computed(() => {
+    const found = this.rest().filter(this.found);
+    const of = (key: string, heading: string, tools: readonly SystemTool[], refreshes = false) =>
+      tools.length || refreshes ? [{ key, heading, tools, refreshes }] : [];
+    if (!this.catalogue()) {
+      const reads = found.filter((tool) => tool.effect === 'READ');
+      const writes = found.filter((tool) => tool.effect !== 'READ');
+      return [
+        ...of('reads', `${reads.length} read`, reads),
+        ...of('writes', `${writes.length} write`, writes),
+      ];
+    }
+    if (!this.canManage()) return of('all', plural(found.length, 'tool'), found);
+    return of('confirmed', `${found.length} confirmed`, found, !this.query());
+  });
+
+  // --- One tool -----------------------------------------------------------------------------------
+
+  protected readonly pickedName = signal<string | null>(null);
+  protected readonly picked = computed(
+    () => this.tools().find((tool) => tool.name === this.pickedName()) ?? null,
+  );
+  protected readonly editable = computed(
+    () => !!this.picked() && !this.picked()?.fixed && this.canManage(),
+  );
+  protected readonly draftEffect = signal<ToolEffect>('UNKNOWN');
+  protected readonly draftEnabled = signal(true);
 
   /** A company system's credentials are added here too; a personal server holds none. */
   protected readonly offersCredential = computed(
@@ -878,7 +921,7 @@ export class SystemTools {
   protected readonly refreshing = signal(false);
   protected readonly refreshed = signal<SystemToolRefresh | null>(null);
   protected readonly busyTool = signal<string | null>(null);
-  private readonly opened = signal<ReadonlySet<string>>(new Set());
+  protected readonly refreshOpen = signal(false);
 
   // --- Tinfirm's own reads (ADR-0134) -----------------------------------------------------------
 
@@ -994,16 +1037,28 @@ export class SystemTools {
     });
   }
 
-  protected isOpen(name: string): boolean {
-    return this.opened().has(name);
+  protected openRefresh(): void {
+    this.refreshed.set(null);
+    this.refreshOpen.set(true);
   }
 
-  protected toggle(name: string): void {
-    this.opened.update((opened) => {
-      const next = new Set(opened);
-      if (!next.delete(name)) next.add(name);
-      return next;
-    });
+  protected openTool(tool: SystemTool): void {
+    this.draftEffect.set(tool.effect);
+    this.draftEnabled.set(tool.enabled);
+    this.pickedName.set(tool.name);
+  }
+
+  /** What was said about the tool that is open: only what changed is sent. */
+  protected async saveTool(): Promise<void> {
+    const tool = this.picked();
+    if (!tool) return;
+    const effect = this.draftEffect();
+    const enabled = this.draftEnabled();
+    const body = {
+      ...(effect !== tool.effect && effect !== 'UNKNOWN' ? { effect } : {}),
+      ...(enabled !== tool.enabled ? { enabled } : {}),
+    };
+    if (!Object.keys(body).length || (await this.change(tool, body))) this.pickedName.set(null);
   }
 
   protected refreshText(result: SystemToolRefresh): string {
@@ -1017,6 +1072,22 @@ export class SystemTools {
 
   protected isNew(name: string): boolean {
     return newAtRefresh(name, this.refreshed());
+  }
+
+  /** A tool's line under its name: its title, else the first of its description. */
+  protected says(tool: SystemTool): string {
+    return tool.title || tool.description?.split('\n')[0] || '';
+  }
+
+  protected effectSentence(effect: ToolEffect): string {
+    switch (effect) {
+      case 'READ':
+        return 'It only reads.';
+      case 'WRITE':
+        return 'It writes.';
+      default:
+        return 'Nobody said yet whether it writes, so it counts as a write.';
+    }
   }
 
   protected effectLabel(effect: ToolEffect): string {
@@ -1035,7 +1106,7 @@ export class SystemTools {
     this.credentialAdded.emit(credential);
     this.notify.success(
       `${credential.name} is added to ${this.system().name}`,
-      'Its tools are read with it now. Lend it to groups and service accounts under Overview.',
+      'Its tools are read with it now. Lend it to groups and service accounts under Accounts.',
     );
     void this.readWithAdded(credential.id);
   }
@@ -1088,24 +1159,15 @@ export class SystemTools {
   }
 
   protected async confirm(tool: SystemTool, effect: Exclude<ToolEffect, 'UNKNOWN'>): Promise<void> {
-    const wasPending = tool.effect === 'UNKNOWN';
-    // Where the focus goes once a confirmed tool leaves "To confirm": the next one to confirm.
-    const pending = this.pending();
+    // Where the focus goes once the tool leaves those to confirm: the next one of them.
+    const pending = this.pendingFound();
     const next = pending[pending.indexOf(tool) + 1] ?? pending[pending.indexOf(tool) - 1];
     await this.change(tool, { effect }, () => {
       this.notify.success(
-        `${tool.name} ${effect === 'READ' ? 'reads' : 'writes'}`,
-        effect === 'READ'
-          ? 'Agents may run it without asking where their definition says so.'
-          : 'It counts as a write: a grant that is read-only never calls it.',
+        `${tool.name} ${effect === 'READ' ? 'only reads' : 'writes'}`,
+        this.effectChoices.find((choice) => choice.value === effect)?.means,
       );
-      if (!wasPending) return;
-      this.opened.update((opened) => {
-        const rest = new Set(opened);
-        rest.delete(tool.name);
-        return rest;
-      });
-      const focus = next ? `tool-ask-${next.name}` : `tool-row-${tool.name}`;
+      const focus = next ? `tool-ask-READ-${next.name}` : `tool-row-${tool.name}`;
       afterNextRender(() => this.document.getElementById(focus)?.focus(), {
         injector: this.injector,
       });

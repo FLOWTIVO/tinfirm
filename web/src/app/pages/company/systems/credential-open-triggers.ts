@@ -28,28 +28,38 @@ const OPEN_SOURCE: Record<TriggerSource, string> = {
   host: { class: 'block min-w-0' },
   template: `
     @if (triggers().length) {
-      <div class="flex min-w-0 flex-col gap-1 text-xs" data-testid="credential-open-triggers">
-        <span class="text-warning flex items-center gap-1.5 font-semibold">
-          <ng-icon name="lucideShieldAlert" class="shrink-0" aria-hidden="true" />
-          {{
-            triggers().length === 1
-              ? 'A trigger anyone may drive acts with it'
-              : triggers().length + ' triggers anyone may drive act with it'
-          }}
-        </span>
-        <ul class="flex min-w-0 flex-col gap-0.5">
-          @for (t of triggers(); track t.id) {
-            <li class="text-muted-foreground min-w-0 break-words" data-testid="open-trigger">
-              <a
-                class="text-foreground font-semibold underline-offset-2 hover:underline"
-                [routerLink]="['/c', companyId(), 'triggers', t.id]"
-                >{{ t.name }}</a
-              >: anyone who may write to {{ openSource[t.source] }} drives it{{
-                showIdentity() ? ', through ' + (t.serviceIdentityName ?? 'a service account') : ''
-              }}
-            </li>
-          }
-        </ul>
+      <div
+        class="bg-warning/10 flex min-w-0 items-start gap-2.5 rounded-[14px] px-3.5 py-3 text-sm leading-5"
+        data-testid="credential-open-triggers"
+      >
+        <ng-icon
+          name="lucideShieldAlert"
+          class="text-warning mt-px shrink-0 text-lg"
+          aria-hidden="true"
+        />
+        <div class="flex min-w-0 flex-col gap-1">
+          <p class="font-semibold">
+            {{
+              triggers().length === 1
+                ? 'A trigger anyone may start acts with it'
+                : triggers().length + ' triggers anyone may start act with it'
+            }}
+          </p>
+          <ul class="flex min-w-0 flex-col gap-0.5">
+            @for (t of triggers(); track t.id) {
+              <li class="min-w-0 text-pretty wrap-anywhere" data-testid="open-trigger">
+                <a
+                  class="font-semibold underline underline-offset-2"
+                  [routerLink]="['/c', companyId(), 'triggers', t.id]"
+                  >{{ t.name }}</a>: anyone who may write to {{ openSource[t.source] }} starts it{{
+                  showIdentity()
+                    ? ', through ' + (t.serviceIdentityName ?? 'a service account')
+                    : ''
+                }}
+              </li>
+            }
+          </ul>
+        </div>
       </div>
     }
   `,

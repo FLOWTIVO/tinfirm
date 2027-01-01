@@ -4,6 +4,7 @@ import { provideRouter } from '@angular/router';
 import type { ChatChannel, ExternalSystem } from '../../../../api/generated/models';
 import { aChatChannel, aNewSlackSystem, aSlackSystem, IDS } from '../../../../testing/fixtures';
 import { problem, provideTestHttp, settle } from '../../../../testing/test-helpers';
+import { words } from '../../../../testing/words';
 import { ChatChannels, channelState } from './chat-channels';
 
 const CHANNELS = `/api/companies/c1/systems/${IDS.slack}/chat/channels`;
@@ -12,10 +13,10 @@ describe('channelState', () => {
   it.each`
     case                     | channel                                                               | kind         | note
     ${'with its trigger'}    | ${aChatChannel()}                                                     | ${'Public'}  | ${null}
-    ${'private, no trigger'} | ${aChatChannel({ kind: 'PRIVATE', triggers: [], hasDefault: false })} | ${'Private'} | ${'No trigger yet: a mention gets a hint'}
+    ${'private, no trigger'} | ${aChatChannel({ kind: 'PRIVATE', triggers: [], hasDefault: false })} | ${'Private'} | ${null}
     ${'archived'}            | ${aChatChannel({ archived: true, available: false })}                 | ${'Public'}  | ${'Archived: no trigger answers here'}
     ${'shared'}              | ${aChatChannel({ kind: 'SHARED', available: false })}                 | ${'Shared'}  | ${'Shared with another organisation: no trigger answers here'}
-    ${'unavailable'}         | ${aChatChannel({ available: false })}                                 | ${'Public'}  | ${'Unavailable: no trigger answers here'}
+    ${'unavailable'}         | ${aChatChannel({ available: false })}                                 | ${'Public'}  | ${'The bot may not write here'}
   `('reads a channel $case', ({ channel, kind, note }) => {
     expect(channelState(channel)).toEqual({ kind, note });
   });
@@ -24,6 +25,7 @@ describe('channelState', () => {
 describe('ChatChannels', () => {
   let fixture: ComponentFixture<ChatChannels>;
   let http: HttpTestingController;
+  let counts: number[];
 
   const el = () => fixture.nativeElement as HTMLElement;
   const by = (testId: string) => el().querySelector<HTMLElement>(`[data-testid=${testId}]`);
@@ -35,6 +37,8 @@ describe('ChatChannels', () => {
     fixture = TestBed.createComponent(ChatChannels);
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('system', system);
+    counts = [];
+    fixture.componentInstance.count.subscribe((n) => counts.push(n));
     fixture.detectChanges();
     await settle();
     if (!system.chat?.botSet) {
@@ -52,9 +56,8 @@ describe('ChatChannels', () => {
 
   afterEach(() => http.verify());
 
-  it('lists the channels with their triggers, the default marked, each a link', async () => {
+  it('puts the channels where a trigger answers first, each a link to it', async () => {
     await create(aSlackSystem(), [
-      aChatChannel(),
       aChatChannel({
         channelId: 'C02OPS',
         name: 'ops',
@@ -62,18 +65,45 @@ describe('ChatChannels', () => {
         triggers: [],
         hasDefault: false,
       }),
+      aChatChannel(),
+      aChatChannel({
+        channelId: 'C03OLD',
+        name: 'old',
+        archived: true,
+        triggers: [],
+        hasDefault: false,
+      }),
     ]);
-    const rows = el().querySelectorAll('[data-testid=channel]');
-    expect(rows).toHaveLength(2);
-    const trigger = rows[0].querySelector<HTMLAnchorElement>('[data-testid=channel-trigger]')!;
-    expect(text(trigger)).toBe('Support desk · default');
+    expect(counts).toEqual([3]);
+    expect([...el().querySelectorAll('app-row-group h2')].map((h) => words(h))).toEqual([
+      'A trigger answers here',
+      'The bot is here, no trigger',
+      'No trigger may answer here',
+    ]);
+    const trigger = by('channels-answered')!.querySelector<HTMLAnchorElement>(
+      '[data-testid=channel-trigger]',
+    )!;
+    expect(words(trigger)).toContain('Support desk, default');
     expect(trigger.getAttribute('href')).toBe('/c/c1/triggers/t-support');
-    expect(text(rows[1])).toContain('No trigger yet');
+    expect(words(by('channels-silent'))).toContain('No trigger: a mention gets a hint');
+    expect(words(by('channels-closed'))).toContain('Archived: no trigger answers here');
+  });
+
+  it('links each of several triggers of one channel', async () => {
+    const channel = aChatChannel();
+    const second = { ...channel.triggers[0], triggerId: 't-night', name: 'Night', default: false };
+    await create(aSlackSystem(), [{ ...channel, triggers: [channel.triggers[0], second] }]);
+    const links = [...el().querySelectorAll<HTMLAnchorElement>('[data-testid=channel-trigger]')];
+    expect(links.map((link) => [words(link), link.getAttribute('href')])).toEqual([
+      ['Support desk', '/c/c1/triggers/t-support'],
+      ['Night', '/c/c1/triggers/t-night'],
+    ]);
+    expect(words(el())).toContain('(default)');
   });
 
   it('says a default trigger the reader does not see exists', async () => {
     await create(aSlackSystem(), [aChatChannel({ triggers: [] })]);
-    expect(text(by('chat-channels'))).toContain("Has a default trigger you don't see");
+    expect(words(by('channels-answered'))).toContain('Has a default trigger you do not see');
   });
 
   it.each`
@@ -88,7 +118,9 @@ describe('ChatChannels', () => {
   it('asks again with the query once the typing pauses', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      await create(aSlackSystem(), [aChatChannel()]);
+      // Few channels need no search.
+      const many = Array.from({ length: 8 }, (_, i) => aChatChannel({ channelId: `C${i}` }));
+      await create(aSlackSystem(), many);
       const input = by('channel-query') as HTMLInputElement;
       input.value = 'sup';
       input.dispatchEvent(new Event('input'));

@@ -8,7 +8,8 @@ import type {
 import { problemDetail, problemMessage, toProblem } from '../../../api/problem';
 import type { SegmentedOption } from '../../../shared/segmented';
 import { accountProblemMessage } from '../../../shared/token-hints';
-import { plural } from '../../../shared/words';
+import type { Tone } from '../../../shared/place/state-text';
+import { joinWords, plural } from '../../../shared/words';
 import { isChatKind, systemKind } from './system-kinds';
 
 /**
@@ -35,7 +36,7 @@ export const ACCESS_LABELS: Record<AccountAccess, string> = {
   WRITE: 'Read and write',
 };
 
-/** The access as the pills of a grant's or a lending's row. */
+/** The access as the choices of a grant's or a lending's row. */
 export const ACCESS_OPTIONS: readonly SegmentedOption[] = ACCESS_CHOICES.map((choice) => ({
   value: choice.value,
   label: choice.label,
@@ -119,15 +120,55 @@ export function triggersFollowing(
 }
 
 /**
- * How many members hold their own account on the system, as Members counts them (ADR-0072,
- * decision 11): "3 members connect their own account on GitHub (1 needs signing in again)."
+ * How many members act with an account of their own on the system, as People counts them (ADR-0072,
+ * decision 11), and how many of them must sign in again.
  */
-export function memberAccountsLine(count: MemberAccountCount, systemName: string): string {
+export function memberAccountsLine(count: MemberAccountCount): { name: string; value: string } {
   const total = count.ok + count.notOk;
-  if (!total) return `No member connects their own account on ${systemName} yet.`;
-  const again = count.notOk ? ` (${plural(count.notOk, 'needs', 'need')} signing in again)` : '';
-  return `${plural(total, 'member')} ${total === 1 ? 'connects' : 'connect'} their own account on ${systemName}${again}.`;
+  if (!total) {
+    return {
+      name: 'Nobody uses an account of their own yet',
+      value: 'Each person connects one under their name, Accounts',
+    };
+  }
+  const again = count.notOk ? `${plural(count.notOk, 'needs', 'need')} to sign in again. ` : '';
+  return {
+    name: `${plural(total, 'person uses', 'people use')} an account of their own`,
+    value: `${again}See who under People`,
+  };
 }
+
+/** "with a token": how an account was connected, after who it is at the system. */
+export const CREDENTIAL_KIND_WITH: Record<SystemCredential['kind'], string> = {
+  TOKEN: 'with a token',
+  OAUTH: 'signed in',
+  CLIENT: 'with client credentials',
+  APP: 'an installation of the GitHub App',
+};
+
+/** "Lent to Release robot and Analysts, 2 triggers": an account's row, after its state. */
+export function lentLine(credential: Pick<SystemCredential, 'bot' | 'grants' | 'serviceAccounts'>) {
+  if (credential.bot) return 'The chat’s bot';
+  const names = [
+    ...credential.serviceAccounts.map((l) => l.name),
+    ...credential.grants.map((g) => g.groupName),
+  ];
+  if (!names.length) return 'Lent to nobody yet';
+  const triggers = credential.serviceAccounts.reduce((sum, l) => sum + l.triggers, 0);
+  const to =
+    names.length > 3
+      ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+      : joinWords(names);
+  return `Lent to ${to}${triggers ? `, ${plural(triggers, 'trigger')}` : ''}`;
+}
+
+/** The tone of an account's state, in a row and in its panel. */
+export const CREDENTIAL_TONE: Record<CredentialTone, Tone> = {
+  success: 'good',
+  human: 'human',
+  destructive: 'fail',
+  neutral: 'muted',
+};
 
 /** Whether a credential on the system is added by pasting a token: never on a chat or webhook. */
 export function takesToken(system: Pick<ExternalSystem, 'kind'>): boolean {
@@ -145,9 +186,7 @@ export function takesClient(system: Pick<ExternalSystem, 'kind'>): boolean {
 
 /** The choice of a client's own credentials, among the ways a credential is added. */
 export function clientLabel(system: Pick<ExternalSystem, 'kind'>): string {
-  return system.kind === 'LINEAR'
-    ? 'Application (client credentials)'
-    : 'Service account (OAuth 2.0)';
+  return system.kind === 'LINEAR' ? 'Application' : 'Service account';
 }
 
 /** Where the client's credentials come from, under the field of its secret. */
@@ -181,20 +220,20 @@ export function holdsCredentials(system: Pick<ExternalSystem, 'kind' | 'personal
 /** Messages of a credential's changes, its grants and lendings, in the words of the system's page. */
 export const CREDENTIAL_MESSAGES: Record<string, string> = {
   DUPLICATE_CREDENTIAL_NAME:
-    'The system has a credential of this name already. Names are unique on a system, ignoring case.',
+    'The system has an account of this name already. Names are unique on a system, ignoring case.',
   PERSONAL_SYSTEM:
-    'A personal MCP server serves only its owner, so it holds no credential of the company.',
+    'A personal MCP server serves only its owner, so it holds no account of the company.',
   SYSTEM_KIND_INVALID:
-    'This system takes no token here: a chat’s bot is set under Bot, and a webhook holds no credential.',
+    'This system takes no token here: a chat’s bot is set under Setup, and a webhook has no accounts.',
   OAUTH_NOT_AVAILABLE: 'The system has no sign-in app yet. Paste a token, or set up its app first.',
   BOT_ACCOUNT_IN_USE:
-    'This is the chat system’s bot: it is set, replaced and removed under Bot, and lent to no one else.',
+    'This is the chat’s bot: it is set, replaced and removed under Setup, and lent to no one else.',
   BOT_ACCOUNT:
-    'This is the chat system’s bot: it only receives and posts in the chat, and is never lent to a group.',
-  DUPLICATE_GRANT: 'This credential is lent to this group already. Change its access in the list.',
-  GRANT_NOT_SERVICE: 'Only a system’s credential can be lent to a group.',
-  'status:403': 'Only owners and admins can manage the company’s credentials.',
-  'status:404': 'This credential, group or service account is gone. Reload the page.',
+    'This is the chat’s bot: it only receives and posts in the chat, and is never lent to a group.',
+  DUPLICATE_GRANT: 'This account is lent to this group already. Change its access in the list.',
+  GRANT_NOT_SERVICE: 'Only an account of the company’s can be lent to a group.',
+  'status:403': 'Only owners and admins can manage the company’s accounts.',
+  'status:404': 'This account, group or service account is gone. Reload the page.',
 };
 
 /**
@@ -223,7 +262,7 @@ export function credentialProblem(error: unknown, systemName: string): string {
     const holder = problemDetail(error, 'holder');
     const credential = problemDetail(error, 'credentialName');
     if (holder === 'CREDENTIAL' && credential) {
-      return `This ${systemName} user is already the credential “${credential}”.`;
+      return `This ${systemName} user is already the company’s account “${credential}”.`;
     }
     return (
       `This ${systemName} user is a member’s own account. Use a user of the company’s own, such ` +
