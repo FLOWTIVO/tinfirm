@@ -146,7 +146,12 @@ describe('NewSystem', () => {
     // On the company's own server it is another kind, and what was typed stays.
     typeInto(field('system-name'), 'Support Jira');
     field('system-runs-JIRA_DC')!.click();
+    // What is typed before the address of the page has followed stays too.
+    TestBed.tick();
+    typeInto(field('system-base-url'), 'https://jira.old.test');
     await settle();
+    expect(field('system-base-url')!.value).toBe('https://jira.old.test');
+    typeInto(field('system-base-url'), '');
     expect(url()).toBe('/c/c1/systems/new?kind=JIRA_DC');
     expect(field('system-name')!.value).toBe('Support Jira');
 

@@ -8,6 +8,7 @@ import {
   inject,
   Injector,
   input,
+  linkedSignal,
   output,
   resource,
   signal,
@@ -150,8 +151,8 @@ const LEVELS: readonly SecurityLevel[] = ['STANDARD', 'CONFIDENTIAL', 'RESTRICTE
             inputId="system-runs"
             labelledBy="system-runs-label"
             [options]="runs"
-            [value]="kind() ?? ''"
-            (valueChange)="kindPicked.emit($any($event))"
+            [value]="chosen() ?? ''"
+            (valueChange)="pickKind($any($event))"
           />
         </app-field>
       }
@@ -547,6 +548,8 @@ export class SystemForm {
   readonly saved = output<ExternalSystem>();
   /** Where a new one runs was picked: the same product's other kind. */
   readonly kindPicked = output<SystemKind>();
+  /** `kind`, or the one just picked: the form starts over at once, not after what was typed next. */
+  protected readonly chosen = linkedSignal(() => this.kind());
 
   protected readonly shownError = shownError;
   protected readonly transports = TRANSPORTS;
@@ -666,7 +669,7 @@ export class SystemForm {
    */
   private readonly declaredRes = resource({
     params: () =>
-      (this.system()?.kind ?? this.kind()) === 'MCP' && !this.system()?.personal
+      (this.system()?.kind ?? this.chosen()) === 'MCP' && !this.system()?.personal
         ? this.current.id()
         : undefined,
     loader: ({ params: companyId }) => this.api.invoke(listNetworks, { companyId }),
@@ -789,7 +792,7 @@ export class SystemForm {
   constructor() {
     effect(() => {
       const system = this.system();
-      const kind = this.kind();
+      const kind = this.chosen();
       untracked(() => this.start(system, kind));
     });
   }
@@ -811,6 +814,11 @@ export class SystemForm {
     this.systemForm().reset();
     this.formError.set(null);
     this.sender.set('');
+  }
+
+  protected pickKind(kind: SystemKind): void {
+    this.chosen.set(kind);
+    this.kindPicked.emit(kind);
   }
 
   protected setNetwork(network: string): void {
