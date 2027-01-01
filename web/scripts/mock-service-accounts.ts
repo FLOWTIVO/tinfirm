@@ -12,7 +12,7 @@ import {
   noSwitches,
   TRIGGER_IDS,
 } from '../src/app/testing/fixtures';
-import type { Answer } from './mock-answers';
+import type { Answer } from './mock-setup';
 
 /** The time the given days before now, as the API writes it. */
 function daysAgo(days: number): string {

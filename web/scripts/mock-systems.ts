@@ -22,7 +22,7 @@ import {
   IDS,
   TRIGGER_IDS,
 } from '../src/app/testing/fixtures';
-import type { Answer } from './mock-answers';
+import type { Answer } from './mock-setup';
 
 /** The time the given minutes before now, as the API writes it. */
 function ago(minutes: number): string {
@@ -190,15 +190,15 @@ const DELIVERIES: WebhookDelivery[] = [
 /** The answers of the systems' pages (tag `Systems`), for `mockApi`. */
 export function systemAnswers(company: string): Answer[] {
   const at = (rest: string) => `${company}${rest}`;
-  const one = (path: string) =>
-    SYSTEMS.find((s) => path.includes(`/systems/${s.id}`)) ?? SYSTEMS[0];
+  const one = (url: URL) =>
+    SYSTEMS.find((s) => url.pathname.includes(`/systems/${s.id}`)) ?? SYSTEMS[0];
   return [
     [at('/systems'), () => ({ items: SYSTEMS })],
     [at('/systems/*'), one],
     [
       at('/systems/*/tools'),
-      (path) => {
-        const system = one(path);
+      (url) => {
+        const system = one(url);
         if (system.kind !== 'MCP') return { items: TRACKER_TOOLS };
         return aCatalogue(
           system.id === 'sys-docs' ? DOCS_TOOLS : DOCS_TOOLS.filter((t) => t.effect !== 'UNKNOWN'),
@@ -216,7 +216,7 @@ export function systemAnswers(company: string): Answer[] {
     ],
     [
       at('/systems/*/credentials'),
-      (path) => aSystemCredentialList(one(path).kind === 'GITHUB' ? [...CREDENTIALS] : []),
+      (url) => aSystemCredentialList(one(url).kind === 'GITHUB' ? [...CREDENTIALS] : []),
     ],
     [
       at('/systems/*/github-app'),
@@ -253,11 +253,11 @@ export function systemAnswers(company: string): Answer[] {
     ],
     [
       at('/systems/*/webhook/deliveries'),
-      (path) => ({
+      (url) => ({
         items: DELIVERIES,
         lastSevenDays: { since: ago(7 * 24 * 60), deliveries: 38, failed: 1, refused: 3 },
         feed:
-          one(path).kind === 'FEED'
+          one(url).kind === 'FEED'
             ? { failures: 0, items: 120, lastReadAt: ago(4), nextReadAt: ago(-11), reading: true }
             : null,
       }),

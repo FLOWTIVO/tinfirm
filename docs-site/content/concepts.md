@@ -70,7 +70,7 @@ A trigger watches for an event: an issue created in Jira, a message in a chat ch
 
 An agent can keep short notes for one person or for one trigger, and read them in later conversations. Memory is off until you turn it on in **My settings** (a trigger's author turns it on in the trigger's settings), and you can read and delete the notes an agent keeps for you. A trigger's new notes wait for its author or team to accept them before any conversation reads them. [Agent memory](user-guide/memory.md) says more.
 
-## Model access, budgets and spend
+## Models, budgets and spend
 
 Every turn of an agent calls a model through the company's model gateway, and someone pays for it. Each member and each service account has a **budget** on the gateway; a member can also run turns on a subscription of their own on their own runner host. **Spend** shows what was spent, by person, agent, trigger and model. [Your budget and spend](user-guide/spend.md) and [Model access and budgets](admin-guide/model-access.md) say more.
 

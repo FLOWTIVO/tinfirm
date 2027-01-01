@@ -1,11 +1,11 @@
-import type { ModelAccessView, Role } from '../../../api/generated/models';
-import { plural } from '../../../shared/words';
-import { type BudgetMeter, budgetMeter } from './model-access-view';
+import type { ModelAccessView } from '../../../api/generated/models';
+import { formatDay } from '../../../shared/labels';
+import { type BudgetMeter, budgetMeter, budgetStateText, modelsPhrase } from './model-access-view';
 
 /**
- * The rows of Members' budgets (plan §5): every member with a principal and every service
+ * The rows of Budgets (ADR-0146): every member with a principal and every service
  * identity, and the company's own key (ADR-0065), each with its model access as read, in one list.
- * Pure functions, so that the order, the filters and the rail's counts are tested as tables.
+ * Pure functions, so that the order, the filters and the words are tested as tables.
  */
 
 /** The company key's row id: no principal's. */
@@ -20,7 +20,6 @@ export interface BudgetRow {
   readonly name: string;
   /** A member's email: what the row's test id names it by. */
   readonly email?: string;
-  readonly role?: Role;
   readonly suspended: boolean;
   readonly access: ModelAccessView | null;
   readonly error: string | null;
@@ -33,27 +32,14 @@ export interface ShownRow {
   readonly own: boolean;
 }
 
-export type BudgetFilter = 'all' | 'own' | 'near' | 'spent';
+/** Everyone, those near or past their limit, and those with a budget of their own. */
+export type BudgetFilter = 'all' | 'limit' | 'own';
 
 export const BUDGET_FILTERS: readonly { value: BudgetFilter; label: string }[] = [
   { value: 'all', label: 'All' },
-  { value: 'own', label: 'Their own budget' },
-  { value: 'near', label: 'Near the limit' },
-  { value: 'spent', label: 'Spent' },
+  { value: 'limit', label: 'Near or spent' },
+  { value: 'own', label: 'Own budget' },
 ];
-
-const KIND_LABELS: Record<Role, string> = {
-  OWNER: 'Owner',
-  ADMIN: 'Admin',
-  MEMBER: 'Member',
-  VIEWER: 'Viewer',
-};
-
-/** "Member", "Admin", "Owner", "Service account", "Tinfirm’s own requests". */
-export function kindLabel(row: BudgetRow): string {
-  if (row.kind === 'company') return 'Tinfirm’s own requests';
-  return row.kind === 'identity' ? 'Service account' : KIND_LABELS[row.role ?? 'MEMBER'];
-}
 
 export function shownRow(row: BudgetRow): ShownRow {
   return {
@@ -63,24 +49,42 @@ export function shownRow(row: BudgetRow): ShownRow {
   };
 }
 
+/** The state of a row's budget that its last line starts with, and the rest of the line. */
+export function rowWords(r: ShownRow): {
+  readonly state: { readonly tone: 'warn' | 'fail' | 'muted'; readonly text: string } | null;
+  readonly note: string;
+} {
+  const { row, own } = r;
+  const access = row.access;
+  const state = access ? budgetStateText(access) : null;
+  const resets = formatDay(access?.budgetResetsAt);
+  const parts = [
+    row.kind === 'identity' ? 'service account' : null,
+    row.kind === 'company' ? 'pays Tinfirm’s own requests' : null,
+    row.suspended && access?.keyStatus !== 'BLOCKED' ? 'suspended' : null,
+    // Among those of their own the group says it already.
+    own && r.meter?.state !== 'ok' ? 'own budget' : null,
+    access?.modelsOverridden ? lowerFirst(modelsPhrase(access.models)) : null,
+    access?.keyHint ? `key …${access.keyHint}` : null,
+    resets ? `resets ${resets}` : null,
+  ].filter((part): part is string => part !== null);
+  const note = parts.join(' · ');
+  return { state, note: state ? note : note.charAt(0).toUpperCase() + note.slice(1) };
+}
+
+const lowerFirst = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
 /** How many rows each filter shows. */
 export function budgetCounts(rows: readonly ShownRow[]): Record<BudgetFilter, number> {
   return {
     all: rows.length,
+    limit: rows.filter(nearOrSpent).length,
     own: rows.filter((r) => r.own).length,
-    near: rows.filter((r) => r.meter?.state === 'near').length,
-    spent: rows.filter((r) => r.meter?.state === 'spent').length,
   };
 }
 
-/** The rail's line: "3 of their own · 1 near its limit · 1 spent". */
-export function budgetsRailDetail(counts: Record<BudgetFilter, number>): string {
-  const parts = [`${counts.own} of their own`];
-  if (counts.near) {
-    parts.push(plural(counts.near, 'near its limit', 'near their limit'));
-  }
-  if (counts.spent) parts.push(`${counts.spent} spent`);
-  return parts.join(' · ');
+function nearOrSpent(r: ShownRow): boolean {
+  return !!r.meter && r.meter.state !== 'ok';
 }
 
 const RANK = { spent: 0, near: 1, ok: 2 } as const;
@@ -102,10 +106,8 @@ export function matchesRow(r: ShownRow, filter: BudgetFilter, query: string): bo
       return true;
     case 'own':
       return r.own;
-    case 'near':
-      return r.meter?.state === 'near';
-    case 'spent':
-      return r.meter?.state === 'spent';
+    case 'limit':
+      return nearOrSpent(r);
   }
 }
 
@@ -135,11 +137,11 @@ export function groupRows(
       id: 'attention',
       label: 'Near or past the limit',
       heading: true,
-      rows: shown.filter((r) => r.meter && r.meter.state !== 'ok'),
+      rows: shown.filter(nearOrSpent),
     },
     {
       id: 'own',
-      label: 'With their own budget',
+      label: 'Own budget',
       heading: true,
       rows: shown.filter((r) => r.meter?.state === 'ok' && r.own),
     },

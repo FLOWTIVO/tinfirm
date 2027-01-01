@@ -54,7 +54,7 @@ The app calls a credential one of the company's **accounts** on the system. Addi
 Creating one, its page, who may use it, its budget, suspending and deleting it are in [Service accounts](../../docs-site/content/admin-guide/service-accounts.md). Inside:
 
 - **Who may use it** is the groups whose members may pick it, its borrowed credentials and its budget, for what they set up; the Owner always may. **Change** replaces the groups, at most 100. Audited as `service_identity.users_changed`.
-- **Budget**: its own key at the company's model gateway, never shared, with its budget under **Model access**, **Members' budgets** ([litellm.md](litellm.md)).
+- **Budget**: its own key at the company's model gateway, never shared, with its budget under **Models and spend**, **Budgets** ([litellm.md](litellm.md)).
 - **Suspend** blocks its model key, makes the credentials it borrows act for nothing through it, and cancels the turns running as it or on its budget; groups that borrow the same credentials go on. Its triggers do not all pause (`TriggerGate`): those whose account rows act through it pause (`ACCOUNT_BROKEN`) and stay paused until a person resumes them; those it only pays for wait (`SUSPENDED`, from `ModelAccess.forRun`'s `PRINCIPAL_INACTIVE`) and go on by themselves once it is resumed. A paused trigger never resumes by itself; a waiting one does. Audited as `principal.suspended` and `principal.resumed`; a suspended service account is listed on **Kill switches**.
 - **Delete** withdraws the credentials it borrows, which stay with their systems. It is refused while a live trigger acts through it or is paid by it, or while it borrows a chat bot (`409 SERVICE_IDENTITY_IN_USE`). Audited as `principal.deleted`.
 

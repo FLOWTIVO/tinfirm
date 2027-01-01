@@ -216,7 +216,7 @@ type Open =
                     variant="outline"
                     size="sm"
                     class="bg-card"
-                    [routerLink]="['/c', companyId, 'model-access']"
+                    [routerLink]="['/c', companyId, 'models']"
                     >Set up models and budgets</a
                   >
                 }
@@ -232,7 +232,7 @@ type Open =
                 [amount]="b.left"
                 [note]="b.resets ?? ''"
                 [of]="'left of your ' + b.budget"
-                [routerLink]="['/c', companyId, 'spend']"
+                [routerLink]="['/c', companyId, 'accounts', 'spend']"
                 [spent]="b.share"
               ></a>
             </li>

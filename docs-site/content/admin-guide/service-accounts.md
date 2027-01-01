@@ -30,7 +30,7 @@ A new service account borrows nothing, and only Owners may use it. Then:
 
 1. Lend it an account on each system it acts on, from that system's page.
 2. Under **Used by**, **Groups that may use it**, pick the groups whose members may put it on their triggers.
-3. Check its **Budget**.
+3. Check its budget under **Models and spend**, **Budgets**.
 
 **Change**, behind the three dots, changes the name and the description.
 
@@ -64,7 +64,7 @@ When a member is no longer in any of its groups, their triggers that use the ser
 
 ## Its budget
 
-Each service account has its own key at the company's model gateway, never shared, and a budget that pays for every turn done as it. Until you give it a budget of its own, it has the company's default. Set it under **Model access**, **Members' budgets**, where service accounts are listed with the members ([Model access and budgets](model-access.md)). Its spend shows under **Spend**, apart from any person's.
+Each service account has its own key at the company's model gateway, never shared, and a budget that pays for every turn done as it. Until you give it a budget of its own, it has the company's default. Set it under **Models and spend**, **Budgets**, where service accounts are listed with the members ([Model access and budgets](model-access.md)). Its spend shows under **Spend**, apart from any person's.
 
 ## Use it on a trigger
 

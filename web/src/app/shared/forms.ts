@@ -5,7 +5,7 @@ export function firstError<T>(field: FieldTree<T>): string {
   return field().errors()[0]?.message ?? '';
 }
 
-/** The same once the person left the field or sent the form, for `<app-field>`'s `error`. */
+/** What is wrong with a field, once the reader left it or sent the form: for `app-field`. */
 export function shownError<T>(field: FieldTree<T>): string {
   return field().touched() ? firstError(field) : '';
 }

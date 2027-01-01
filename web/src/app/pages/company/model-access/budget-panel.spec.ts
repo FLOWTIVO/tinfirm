@@ -11,7 +11,7 @@ import {
   typeInto,
 } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { PrincipalBudgetDialog } from './principal-budget-dialog';
+import { BudgetPanel } from './budget-panel';
 
 const URL = `/api/companies/c1/principals/${IDS.svcReader}/model-access`;
 const OWN = aModelAccess({
@@ -22,10 +22,11 @@ const OWN = aModelAccess({
   modelsOverridden: true,
 });
 
-describe('PrincipalBudgetDialog', () => {
-  let fixture: ComponentFixture<PrincipalBudgetDialog>;
+describe('BudgetPanel', () => {
+  let fixture: ComponentFixture<BudgetPanel>;
   let http: HttpTestingController;
   let saved: ModelAccessView[];
+  let closed: number;
 
   async function open(
     view: ModelAccessView,
@@ -33,11 +34,11 @@ describe('PrincipalBudgetDialog', () => {
     provided = false,
   ) {
     TestBed.configureTestingModule({
-      imports: [PrincipalBudgetDialog],
+      imports: [BudgetPanel],
       providers: [...provideTestHttp(), fakeNotify().provider],
     });
     http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(PrincipalBudgetDialog);
+    fixture = TestBed.createComponent(BudgetPanel);
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('principal', { id: IDS.svcReader, name: 'svc-reader' });
     fixture.componentRef.setInput('view', view);
@@ -46,7 +47,9 @@ describe('PrincipalBudgetDialog', () => {
     fixture.componentRef.setInput('provided', provided);
     saved = [];
     fixture.componentInstance.saved.subscribe((v) => saved.push(v));
-    fixture.componentInstance.open.set(true);
+    closed = 0;
+    fixture.componentInstance.closed.subscribe(() => closed++);
+    fixture.componentRef.setInput('open', true);
     await settle();
     await fixture.whenStable();
   }
@@ -64,61 +67,57 @@ describe('PrincipalBudgetDialog', () => {
     document.querySelector('.cdk-overlay-container')?.replaceChildren();
   });
 
-  it('reads the defaults beside the choices', async () => {
+  it('reads the default beside the choices, and what is spent', async () => {
     await open(aModelAccess({ principalId: IDS.svcReader }));
-    const dialog = $('hlm-dialog-content')!;
-    expect(words($('#budget-default')!.closest('label'))).toBe(
-      'The company’s default $50.00 per 30 days',
-    );
-    expect(words($('#models-default')!.closest('label'))).toBe(
-      'The company’s default Every model the gateway serves',
-    );
+    expect(words($('[data-testid=budget-panel] h2'))).toBe('Budget of svc-reader');
+    expect(words($('#budget-default')!.closest('label'))).toBe('The default $50 every 30 days');
+    expect(words($('#budget-own')!.closest('label'))).toBe('A budget of its own');
     expect($<HTMLInputElement>('#budget-default')!.checked).toBe(true);
-    expect($<HTMLInputElement>('#models-default')!.checked).toBe(true);
-    expect(words(dialog)).toContain('may spend through the gateway per 30 days');
+    expect(words($('[data-testid=spent-now]'))).toBe('$11.80 of $50 spent Resets 1 Nov');
+    // The amount shows once its own budget is picked.
+    expect($('#budget-amount')).toBeNull();
   });
 
-  it('shows what is spent now against the budget as chosen, and what an own one was', async () => {
+  it('measures what is spent against the budget as chosen', async () => {
     await open(OWN);
-    const now = () => $('[data-testid=spent-now]')!;
-    expect(words(now())).toBe('Spent now $11.80 of $20.00 Resets 1 Nov');
+    const now = () => words($('[data-testid=spent-now]'));
+    expect(now()).toContain('$11.80 of $20 spent');
     expect($('[role=meter]')!.getAttribute('aria-valuenow')).toBe('59');
     typeInto($('#budget-amount'), '12');
     await settle();
     await fixture.whenStable();
-    expect(words(now())).toContain('$11.80 of $12.00');
-    expect(words($('#budget-amount')!.parentElement)).toContain('was $20.00');
+    expect(now()).toContain('$11.80 of $12 spent');
     await click('#budget-default');
-    expect(words(now())).toContain('$11.80 of $50.00');
+    expect(now()).toContain('$11.80 of $50 spent');
   });
 
   it.each<[string, string[], object]>([
     ['the budget back to the default', ['#budget-default'], { clearBudget: true }],
-    ['the models back to the default', ['#models-default'], { clearModels: true }],
+    ['the models back to the default', ['#budget-models-all'], { clearModels: true }],
     [
       'both back to the defaults',
-      ['#budget-default', '#models-default'],
+      ['#budget-default', '#budget-models-all'],
       { clearBudget: true, clearModels: true },
     ],
   ])('sends %s', async (_, clicks, body) => {
     await open(OWN);
     for (const selector of clicks) await click(selector);
-    submitForm($('#principal-budget-form'));
+    submitForm($('#budget-form'));
     await settle();
     const req = http.expectOne({ method: 'PATCH', url: URL });
     expect(req.request.body).toEqual(body);
     req.flush(aModelAccess({ principalId: IDS.svcReader }));
     await settle();
     expect(saved).toHaveLength(1);
-    expect(fixture.componentInstance.open()).toBe(false);
+    expect(closed).toBe(1);
   });
 
   it('closes without a request when nothing changed', async () => {
     await open(OWN);
-    submitForm($('#principal-budget-form'));
+    submitForm($('#budget-form'));
     await settle();
     http.expectNone(URL);
-    expect(fixture.componentInstance.open()).toBe(false);
+    expect(closed).toBe(1);
   });
 
   it.each<[string, () => Promise<void>, string]>([
@@ -133,25 +132,25 @@ describe('PrincipalBudgetDialog', () => {
     [
       'own models with none picked',
       async () => {
-        await click('#models-own');
+        await click('#budget-models-only');
       },
       'Pick at least one model.',
     ],
   ])('refuses %s', async (_, act, message) => {
     await open(aModelAccess({ principalId: IDS.svcReader }));
     await act();
-    submitForm($('#principal-budget-form'));
+    submitForm($('#budget-form'));
     await settle();
     await fixture.whenStable();
     http.expectNone(URL);
-    expect(words($('hlm-dialog-content'))).toContain(message);
+    expect(words($('[data-testid=budget-panel]'))).toContain(message);
   });
 
   it('says why the server refused', async () => {
     await open(aModelAccess({ principalId: IDS.svcReader }));
-    await click('#models-own');
+    await click('#budget-models-only');
     $<HTMLInputElement>('[aria-label="Models it may use"] input')!.click();
-    submitForm($('#principal-budget-form'));
+    submitForm($('#budget-form'));
     await settle();
     const req = http.expectOne({ method: 'PATCH', url: URL });
     expect(req.request.body).toEqual({ models: ['claude-sonnet-4-5'] });
@@ -164,22 +163,22 @@ describe('PrincipalBudgetDialog', () => {
 
   it('cannot limit the models before the gateway lists them', async () => {
     await open(aModelAccess({ principalId: IDS.svcReader }), []);
-    expect($<HTMLInputElement>('#models-own')!.disabled).toBe(true);
-    expect(words($('#models-own')!.closest('label'))).toBe(
-      'Only these The gateway lists its models once it passes its test.',
+    expect($<HTMLInputElement>('#budget-models-only')!.disabled).toBe(true);
+    expect(words($('[data-testid=models-note]'))).toBe(
+      'The gateway lists its models once it passes its test.',
     );
   });
 
   it('enters the key the gateway team made, and says when the gateway refuses it', async () => {
     await open(aModelAccess({ principalId: IDS.svcReader, keyStatus: 'ERROR' }), [], true);
-    const dialog = () => words($('hlm-dialog-content'));
+    const dialog = () => words($('[data-testid=budget-panel]'));
     expect(dialog()).toContain('Key of svc-reader');
     expect(words($('[data-testid=provided-key-state]'))).toBe(
       'No key yet: until one is entered, the work it pays for waits.',
     );
     // The gateway sets the budget: none to choose here.
     expect($('[data-testid=spent-now]')).toBeNull();
-    expect($('#budget-own')!.closest('fieldset')!.classList).toContain('hidden');
+    expect($('#budget-own')).toBeNull();
     expect($('[data-testid=remove-key]')).toBeNull();
 
     typeInto($('#provided-key'), 'sk-wrong-key-0000');
@@ -203,7 +202,7 @@ describe('PrincipalBudgetDialog', () => {
     entered.flush(aModelAccess({ principalId: IDS.svcReader, keyProvided: true, keyHint: 'a1b2' }));
     await settle();
     expect(saved.map((v) => v.keyHint)).toEqual(['a1b2']);
-    expect($<HTMLInputElement>('#provided-key')!.value).toBe('');
+    expect(closed).toBe(1);
   });
 
   it('removes a provided key', async () => {

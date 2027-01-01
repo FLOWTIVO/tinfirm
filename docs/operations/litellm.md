@@ -68,23 +68,23 @@ How to add providers and models, the providers' settings, the model names runtim
 - The provider prefixes of `litellm_params.model` are those of LiteLLM v1.105.1.
 - Settings that pay with a budget and name no model do not run: a runtime's own default changes with its releases and need not be one the gateway serves. The agent's readiness and the conversation's start refuse with `MODEL_REQUIRED`, a turn that gets that far fails with it, and a trigger's settings are not saved without a model.
 - When the gateway answers that it does not serve a model a run asked for, the run fails with `MODEL_NOT_SERVED` and names the model, whatever the runtime made of LiteLLM's error.
-- LiteLLM serves a model it has no price for and counts no spend, so the relay refuses it on every budget and the run fails with `MODEL_PRICE_MISSING` ([ADR-0135](../adr/0135-no-budget-pays-for-a-model-without-a-price.md)). A price of 0 is a price. Every deployment of a name needs one. A new price counts within a minute. A company's admin can allow such a model by its name under **Model access**, **Models without a price**; no budget limits it then.
+- LiteLLM serves a model it has no price for and counts no spend, so the relay refuses it on every budget and the run fails with `MODEL_PRICE_MISSING` ([ADR-0135](../adr/0135-no-budget-pays-for-a-model-without-a-price.md)). A price of 0 is a price. Every deployment of a name needs one. A new price counts within a minute. A company's admin can allow such a model by its name under **Models and spend**, **Models**; no budget limits it then.
 
 ## 5. Model access in Tinfirm
 
-The page **Model access** is in the public guide [Model access and budgets](../../docs-site/content/admin-guide/model-access.md). It takes `MANAGE_MODEL_ACCESS`. The API is `/api/companies/{companyId}/model-settings` and `…/model-access` (tags `ModelSettings` and `ModelAccess` in [api/openapi.yaml](../../api/openapi.yaml)).
+The pages **Budgets** and **Models** are in the public guide [Model access and budgets](../../docs-site/content/admin-guide/model-access.md). They take `MANAGE_MODEL_ACCESS`. The API is `/api/companies/{companyId}/model-settings` and `…/model-access` (tags `ModelSettings` and `ModelAccess` in [api/openapi.yaml](../../api/openapi.yaml)).
 
 ### 5.1 The gateway
 
 - A test that fails answers `502 GATEWAY_UNREACHABLE` with LiteLLM's reason.
 - Until the gateway passes its test, a conversation on a budget is refused with `GATEWAY_NOT_CONFIGURED`, and a trigger's editor with `MODEL_ACCESS_UNAVAILABLE` (reason `GATEWAY_NOT_CONFIGURED`).
-- The row **Relay** is `relayBaseUrl`. The settings are audited as `model_settings.changed`, never with a key; no setting lets a provider run a tool itself (section 2).
+- **Relay address** is `relayBaseUrl`. The settings are audited as `model_settings.changed`, never with a key; no setting lets a provider run a tool itself (section 2).
 
 ### 5.2 Budgets
 
 - **Period** is Tinfirm's own, in the words of LiteLLM's `budget_duration`: a number and `h`, `d`, `w` or `mo`, which the LiteLLM adapter writes as they are ([ADR-0094](../adr/0094-more-than-one-model-gateway.md)).
 - A key's own budget and models are saved with `PATCH /principals/{principalId}/model-access`, audited as `model_key.budget_changed`.
-- The statuses behind the notes of **Members' budgets** are `OK`, `BUDGET_SPENT`, `BLOCKED` and `ERROR`.
+- The statuses behind the notes of **Budgets** are `OK`, `BUDGET_SPENT`, `BLOCKED` and `ERROR`.
 - A trigger's payer, and the author's subscription where the company allows it: [ADR-0085](../adr/0085-claude-login-on-the-runner-host.md) and [triggers.md](triggers.md).
 - A spent budget: LiteLLM refuses the key's next request and the run fails with `USAGE_LIMIT`.
 

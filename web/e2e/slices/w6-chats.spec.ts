@@ -281,11 +281,10 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       await check(page, testInfo, 'accounts-chat-link', true);
       await (await api('alice')).put(apiPath('/me/chat'), { defaultAgentId: null });
 
-      // An admin sees the link on Members, and removes it.
+      // An admin sees the link on the member's page, and removes it.
       await adminPage.goto(appPath('/members'));
-      await adminPage.getByTestId('member-alice@acme.test').getByRole('button').click();
-      const panel = adminPage.getByTestId('member-dialog');
-      const chip = panel.locator(`[data-testid="member-account-Slack ${tag}"]`);
+      await adminPage.getByTestId('member-alice@acme.test').getByRole('link').click();
+      const chip = adminPage.locator(`[data-testid="member-account-Slack ${tag}"]`);
       await expect(chip).toBeVisible();
       await check(adminPage, testInfo, 'members-chat-link');
       await chip.getByTestId('remove-member-chat-account').click();

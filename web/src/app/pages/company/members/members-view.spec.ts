@@ -1,16 +1,20 @@
 import type { Member, MemberAccount, Role } from '../../../api/generated/models';
 import { aMember, aMemberAccount, aModelAccess, IDS } from '../../../testing/fixtures';
 import {
-  accountsLine,
   accountStatus,
+  accountsWords,
   addedOn,
-  budgetLine,
+  budgetWords,
   emptyTitle,
   filterCounts,
-  MEMBER_ACCOUNT_STATUS,
+  firstName,
+  lowersRole,
   matchesMember,
+  memberWords,
   onlyOwnerId,
-  roleChange,
+  pickNote,
+  roleChangeLabel,
+  roleChangePoints,
 } from './members-view';
 
 const owner = (userId: string): Member => aMember({ userId, role: 'OWNER' });
@@ -64,152 +68,143 @@ describe('the list’s search and filters', () => {
   });
 
   it('says who is missing', () => {
-    expect(emptyTitle('suspended', '')).toBe('Nobody is suspended.');
-    expect(emptyTitle('suspended', 'x')).toBe('No member matches.');
-    expect(emptyTitle('ADMIN', '')).toBe('No member matches.');
+    expect(emptyTitle('suspended', '')).toBe('Nobody is suspended');
+    expect(emptyTitle('suspended', 'x')).toBe('No member matches');
+    expect(emptyTitle('ADMIN', '')).toBe('No member matches');
   });
 });
 
 describe('a member’s accounts', () => {
-  it.each<[MemberAccount['status'], string, string]>([
-    ['OK', 'Connected', 'ok'],
-    ['RECONNECT', 'Must sign in again', 'warning'],
-    ['ERROR', 'Not working', 'destructive'],
-  ])('%s reads %s', (status, label, tone) => {
-    expect(MEMBER_ACCOUNT_STATUS[status]).toEqual({ label, tone });
-  });
+  const slack = aMemberAccount({ systemId: IDS.slack, systemName: 'Slack', systemKind: 'SLACK' });
 
-  it('calls a chat account in order linked', () => {
-    const slack = aMemberAccount({ systemId: IDS.slack, systemName: 'Slack', systemKind: 'SLACK' });
-    expect(accountStatus(slack)).toEqual({ label: 'Linked', tone: 'ok' });
-    expect(accountStatus({ ...slack, status: 'RECONNECT' }).label).toBe('Must sign in again');
+  it.each<[string, MemberAccount, string, string]>([
+    ['an account', aMemberAccount(), 'Connected', 'muted'],
+    ['a chat account', slack, 'Linked', 'muted'],
+    ['one to sign in again', { ...slack, status: 'RECONNECT' }, 'Must sign in again', 'warn'],
+    ['one that fails', aMemberAccount({ status: 'ERROR' }), 'Not working', 'fail'],
+  ])('says the state of %s', (_, account, text, tone) => {
+    expect(accountStatus(account)).toEqual({ text, tone });
   });
 
   it.each<[string, MemberAccount[], string, string]>([
     ['none', [], 'No account yet', 'muted'],
-    [
-      'in order',
-      [
-        aMemberAccount(),
-        aMemberAccount({ systemId: IDS.slack, systemName: 'Slack', systemKind: 'SLACK' }),
-      ],
-      'GitHub connected · Slack linked',
-      'muted',
-    ],
+    ['those in order', [aMemberAccount(), slack], '2 accounts', 'muted'],
     [
       'one to sign in again, first',
       [aMemberAccount(), aMemberAccount({ systemName: 'Jira', status: 'RECONNECT' })],
-      'Jira must sign in again · GitHub connected',
-      'warning',
+      'Must sign in to Jira again',
+      'warn',
     ],
     [
-      'one failing',
+      'two to sign in again',
+      [aMemberAccount({ status: 'RECONNECT' }), { ...slack, status: 'RECONNECT' }],
+      'Must sign in to 2 systems again',
+      'warn',
+    ],
+    [
+      'one failing before them',
       [
         aMemberAccount({ status: 'RECONNECT' }),
         aMemberAccount({ systemName: 'CRM', status: 'ERROR' }),
       ],
-      'CRM not working · GitHub must sign in again',
-      'destructive',
+      'CRM isn’t working',
+      'fail',
     ],
-  ])('sums up %s in one line', (_, accounts, text, tone) => {
-    expect(accountsLine(accounts)).toEqual({ text, tone });
+  ])('sums up %s in a few words', (_, accounts, text, tone) => {
+    expect(accountsWords(accounts)).toEqual({ text, tone });
+  });
+
+  const MANAGED = aMember({ roleManagedBy: { source: 'IDP', provider: 'okta', name: 'Okta' } });
+
+  it.each<[string, Member, MemberAccount[] | null, boolean, string]>([
+    ['a suspension first', aMember({ suspended: true }), [aMemberAccount()], false, 'Suspended'],
+    [
+      'an account that needs them before who manages them',
+      MANAGED,
+      [aMemberAccount({ systemName: 'Jira', status: 'RECONNECT' })],
+      false,
+      'Must sign in to Jira again',
+    ],
+    ['who manages them', MANAGED, [aMemberAccount()], false, 'Managed by Okta'],
+    ['how many accounts', aMember(), [aMemberAccount()], false, '1 account'],
+    ['nothing while they are read', aMember(), null, false, ''],
+    ['that they could not be read', aMember(), null, true, 'Couldn’t read the accounts'],
+  ])('says beside a role %s', (_, member, accounts, failed, text) => {
+    expect(memberWords(member, accounts, failed).text).toBe(text);
   });
 });
 
 describe('a change of role', () => {
-  it('says what making a member an admin grants', () => {
-    const change = roleChange('MEMBER', 'ADMIN', 'Alice Analyst', false);
-    expect(change.title).toBe('Make Alice Analyst an admin?');
-    expect(change.lead).toBe('What it grants Alice Analyst');
-    expect(change.confirm).toBe('Make admin');
-    expect(change.lowering).toBe(false);
-    expect(change.lines.every((l) => l.keep)).toBe(true);
-    expect(change.lines).toHaveLength(3);
-  });
+  const said = (from: Role, to: Role, self = false) =>
+    roleChangePoints(from, to, self).map((point) => [point.icon, point.text]);
 
-  it.each<[Role, Role, boolean, string, string, boolean]>([
-    ['ADMIN', 'MEMBER', false, 'Make Bob a member?', 'Make member', true],
-    ['OWNER', 'ADMIN', false, 'Make Bob an admin?', 'Make admin', true],
-    ['MEMBER', 'OWNER', false, 'Make Bob an owner?', 'Make owner', false],
-    ['ADMIN', 'MEMBER', true, 'Make yourself a member?', 'Make me a member', true],
-    ['OWNER', 'ADMIN', true, 'Make yourself an admin?', 'Make me an admin', true],
-  ])('%s to %s (yourself: %s)', (from, to, self, title, confirm, lowering) => {
-    const change = roleChange(from, to, 'Bob', self);
-    expect(change.title).toBe(title);
-    expect(change.confirm).toBe(confirm);
-    expect(change.lowering).toBe(lowering);
-    if (lowering) {
-      expect(change.lead).toBe(self ? 'What changes for you' : 'What changes');
-      expect(change.lines.map((l) => l.keep)).toEqual([true, false]);
-    }
+  it('says what making a member an admin gives', () => {
+    expect(said('MEMBER', 'ADMIN')).toEqual([
+      [
+        'lucidePlus',
+        'Gets to systems and their credentials, groups, everyone’s budget and the models',
+      ],
+      ['lucidePlus', 'Adds, suspends and removes members, except owners'],
+      ['lucidePlus', 'Sees every agent and reads the audit log'],
+      ['lucideMinus', 'Loses nothing'],
+    ]);
   });
 
   it('says what a viewer keeps and loses, and that the seat is freed (ADR-0077)', () => {
-    const change = roleChange('MEMBER', 'VIEWER', 'Bob', false);
-    expect(change.title).toBe('Make Bob a viewer?');
-    expect(change.confirm).toBe('Make viewer');
-    expect(change.lowering).toBe(true);
-    expect(change.lines).toEqual([
-      {
-        text: 'Bob keeps reading the conversations and results shared with their groups, and their inbox. A viewer holds no seat.',
-        keep: true,
-      },
-      {
-        text: 'Bob no longer starts or continues conversations, owns or edits agents, authors triggers, or answers and decides requests.',
-        keep: false,
-      },
+    expect(said('MEMBER', 'VIEWER')).toEqual([
+      ['lucideCheck', 'Keeps reading what is shared with their groups'],
+      [
+        'lucideMinus',
+        'Loses: starting and answering conversations, their agents and their triggers, and the seat',
+      ],
     ]);
     // An admin made a viewer also stops setting the company up.
-    expect(roleChange('ADMIN', 'VIEWER', 'Bob', false).lines.map((l) => l.keep)).toEqual([
-      true,
-      false,
-      false,
-    ]);
+    expect(said('ADMIN', 'VIEWER').filter(([icon]) => icon === 'lucideMinus')).toHaveLength(2);
   });
 
   it('says that a viewer made a member takes a seat', () => {
-    const change = roleChange('VIEWER', 'MEMBER', 'Bob', false);
-    expect(change.lowering).toBe(false);
-    expect(change.lead).toBe('What it grants Bob');
-    expect(change.lines.map((l) => l.text)).toEqual([
-      'Takes one of the licence’s seats.',
-      'Talks to agents, defines agents and triggers, answers and decides what is asked of them, and connects their own accounts and runner host.',
+    expect(said('VIEWER', 'MEMBER')).toContainEqual([
+      'lucidePlus',
+      'Takes one of the licence’s seats',
     ]);
-    expect(roleChange('VIEWER', 'OWNER', 'Bob', false).lines[0].text).toBe(
-      'Takes one of the licence’s seats.',
-    );
   });
 
-  it('tells you that lowering yourself closes this page', () => {
-    const lines = roleChange('ADMIN', 'MEMBER', 'Me', true).lines.map((l) => l.text);
-    expect(lines).toEqual([
-      'You keep talking to agents, defining agents and triggers, and connecting your own accounts and runner host.',
-      'You no longer set the company up: the Company pages close for you at once, this one too.',
-    ]);
+  it('tells you that lowering yourself closes these pages', () => {
+    const closes = ['lucideMinus', 'These pages close for you at once'];
+    expect(said('ADMIN', 'MEMBER', true)).toContainEqual(closes);
+    expect(said('OWNER', 'ADMIN', true)).not.toContainEqual(closes);
+  });
+
+  it.each<[Role, Role, boolean, string, boolean]>([
+    ['MEMBER', 'ADMIN', false, 'Make Bob an admin', false],
+    ['ADMIN', 'MEMBER', false, 'Make Bob a member', true],
+    ['MEMBER', 'VIEWER', false, 'Make Bob a viewer', true],
+    ['OWNER', 'ADMIN', true, 'Make me an admin', true],
+    ['VIEWER', 'OWNER', false, 'Make Bob an owner', false],
+  ])('%s to %s (yourself: %s) reads “%s”', (from, to, self, label, lowers) => {
+    expect(roleChangeLabel(to, 'Bob Marek', self)).toBe(label);
+    expect(lowersRole(from, to)).toBe(lowers);
   });
 });
 
-describe('a member’s budget and when they were added', () => {
-  it('reads the default or their own', () => {
+describe('a member’s budget, name and day', () => {
+  it('reads what is spent, and when it starts afresh', () => {
     expect(
-      budgetLine(
-        aModelAccess({
-          budgetUsd: 50,
-          budgetPeriod: '30d',
-          budgetOverridden: false,
-          budgetResetsAt: '2026-11-12T00:00:00Z',
-        }),
-      ),
-    ).toEqual({ whose: 'The default', amount: '$50.00', period: '30 days', resets: '12 Nov' });
-    expect(budgetLine(aModelAccess({ budgetOverridden: true, budgetResetsAt: null }))).toEqual(
-      expect.objectContaining({ whose: 'Their own', resets: null }),
+      budgetWords(aModelAccess({ spentUsd: 44.1, budgetResetsAt: '2026-11-12T00:00:00Z' })),
+    ).toEqual({ tone: 'warn', text: '$44.10 of $50 spent, resets 12 Nov' });
+    expect(budgetWords(aModelAccess({ spentUsd: 0, budgetResetsAt: null })).text).toBe(
+      '$0.00 of $50 spent',
     );
   });
 
-  it('gives the year only for another year', () => {
-    const now = new Date('2026-10-14T12:00:00Z');
-    expect(addedOn('2026-10-02T10:00:00Z', now)).toBe('2 Oct');
-    expect(addedOn('2026-09-21T10:00:00Z', now)).toBe('21 Sep');
-    expect(addedOn('2025-10-02T10:00:00Z', now)).toBe('2 Oct 2025');
+  it('writes the day with its year, and the first name on a button', () => {
+    expect(addedOn('2026-09-21T10:00:00Z')).toBe('21 Sep 2026');
+    expect(addedOn('no day')).toBe('no day');
+    expect(firstName('Dan Novak')).toBe('Dan');
+  });
+
+  it('says who is suspended where people are picked', () => {
+    expect(pickNote(aMember())).toBe('Member');
+    expect(pickNote(aMember({ role: 'ADMIN', suspended: true }))).toBe('Admin, suspended');
   });
 });

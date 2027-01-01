@@ -1,12 +1,20 @@
-import type {
-  CanActivateFn,
-  Routes,
-  UrlMatcher,
-  UrlMatchResult,
-  UrlSegment,
+import { inject } from '@angular/core';
+import {
+  type CanActivateFn,
+  type Params,
+  Router,
+  type Routes,
+  type UrlMatcher,
+  type UrlMatchResult,
+  type UrlSegment,
 } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
-import { companyAdminGuard, companySystemsGuard, companyWorkerGuard } from './core/company-guards';
+import {
+  companyAdminGuard,
+  companySpendGuard,
+  companySystemsGuard,
+  companyWorkerGuard,
+} from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
@@ -20,6 +28,24 @@ export function draftsMatcher(segments: UrlSegment[]): UrlMatchResult | null {
   if (page?.path !== 'drafts' || more.length > 0) return null;
   return { consumed: segments, posParams: draftId ? { draftId } : {} };
 }
+
+/** The page that holds what a section of Model access did, before ADR-0146 split it. */
+function modelAccessPage(params: Params, query: Params): string {
+  const pages: Record<string, string> = {
+    budgets: 'budgets',
+    defaults: 'budgets?open=default',
+    prices: 'models',
+    hosting: 'models',
+    spend: 'spend',
+  };
+  return `/c/${params['companyId']}/${pages[query['tab']] ?? 'models/gateway'}`;
+}
+
+/** The Groups tab of Members, before ADR-0146 gave the groups a page. */
+const groupsTabGuard: CanActivateFn = (route) =>
+  route.queryParamMap.get('tab') === 'groups'
+    ? inject(Router).createUrlTree(['/c', route.paramMap.get('companyId'), 'groups'])
+    : true;
 
 /**
  * A page under its list with the part of it that shows, in one route, so that the page stays when
@@ -204,6 +230,13 @@ export const companyRoutes: Routes = [
     loadComponent: () =>
       import('./pages/company/triggers/trigger-editor').then((m) => m.TriggerEditor),
   },
+  // The reader's own spend, from their accounts' budget and their profile.
+  {
+    path: 'accounts/spend',
+    title: 'My spend',
+    data: { screen: 'page' },
+    loadComponent: () => import('./pages/company/spend/my-spend').then((m) => m.MySpend),
+  },
   {
     path: 'triggers',
     title: 'Triggers',
@@ -274,12 +307,36 @@ export const companyRoutes: Routes = [
       },
     ],
   },
+  // The company's spend; everyone else has `accounts/spend` (ADR-0146).
   {
-    path: 'model-access',
-    title: 'Model access',
+    path: 'spend',
+    title: 'Spend',
+    canActivate: [companySpendGuard],
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/spend/spend-page').then((m) => m.SpendPage),
+  },
+  {
+    path: 'budgets',
+    title: 'Budgets',
     canActivate: [companyAdminGuard],
-    loadComponent: () =>
-      import('./pages/company/model-access/model-access').then((m) => m.ModelAccess),
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/model-access/budgets').then((m) => m.Budgets),
+  },
+  {
+    path: 'models',
+    title: 'Models',
+    canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/model-access/models').then((m) => m.Models),
+    children: [
+      {
+        path: 'gateway',
+        title: 'Model gateway',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/model-access/gateway-page').then((m) => m.GatewayPage),
+      },
+    ],
   },
   {
     path: 'runner-hosts',
@@ -298,18 +355,57 @@ export const companyRoutes: Routes = [
       },
     ],
   },
+  // Before ADR-0146 the groups were a tab of Members, and who left had a page under it.
+  {
+    path: 'members/departures/:principalId',
+    redirectTo: ({ params }) => `/c/${params['companyId']}/left/${params['principalId']}`,
+  },
   {
     path: 'members',
     title: 'Members',
-    canActivate: [companyAdminGuard],
+    canActivate: [groupsTabGuard, companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/members/members').then((m) => m.Members),
+    children: [
+      {
+        path: ':userId',
+        title: 'Member',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/members/member-page').then((m) => m.MemberPage),
+      },
+    ],
   },
   {
-    path: 'members/departures/:principalId',
-    title: 'A member who left',
+    path: 'groups',
+    title: 'Groups',
     canActivate: [companyAdminGuard],
-    loadComponent: () =>
-      import('./pages/company/members/departure-page').then((m) => m.DeparturePage),
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/groups/groups').then((m) => m.Groups),
+    children: [
+      {
+        path: ':groupId',
+        title: 'Group',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/groups/group-page').then((m) => m.GroupPage),
+      },
+    ],
+  },
+  {
+    path: 'left',
+    title: 'Who left',
+    canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/members/left').then((m) => m.Left),
+    children: [
+      {
+        path: ':principalId',
+        title: 'A member who left',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/members/departure-page').then((m) => m.DeparturePage),
+      },
+    ],
   },
   {
     path: 'audit',
@@ -336,12 +432,6 @@ export const companyRoutes: Routes = [
     title: 'Kill switches',
     loadComponent: () =>
       import('./pages/company/kill-switches/kill-switches').then((m) => m.KillSwitchesPage),
-  },
-  // Every member sees the spend within their scope (G1); admins reach it from Model access too.
-  {
-    path: 'spend',
-    title: 'Spend',
-    loadComponent: () => import('./pages/company/spend/spend-page').then((m) => m.SpendPage),
   },
   {
     path: 'retention',
@@ -422,9 +512,12 @@ export const companyRoutes: Routes = [
   { path: 'work/:workItemId', redirectTo: 'conversations' },
   { path: 'connections', redirectTo: 'systems' },
   { path: 'connections/:connectionId', redirectTo: 'systems' },
-  { path: 'credentials', redirectTo: 'model-access' },
+  { path: 'credentials', redirectTo: 'models' },
+  {
+    path: 'model-access',
+    redirectTo: ({ params, queryParams }) => modelAccessPage(params, queryParams),
+  },
   { path: 'runners', redirectTo: 'runner-hosts' },
-  { path: 'groups', redirectTo: ({ params }) => `/c/${params['companyId']}/members?tab=groups` },
   { path: 'secrets', redirectTo: 'settings/secrets' },
 ];
 

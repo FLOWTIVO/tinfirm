@@ -261,25 +261,27 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
     await expect(change).toHaveCount(0);
 
     // Where models run: the gateway's deployments suggest, and nothing counts until an admin confirms.
-    await page.goto(appPath('/model-access?tab=hosting'));
-    const hosting = page.getByTestId('model-hosting');
-    const qwen = hosting.locator('[data-model="qwen3-coder"]');
-    await expect(qwen.getByTestId('hosting-detail')).toContainText(
-      'suggested Self-hosted (hosted_vllm at vllm.internal: Self-hosted)',
-    );
-    await expect(
-      hosting.locator('[data-model="claude-sonnet-4-5"]').getByTestId('hosting-detail'),
-    ).toHaveText('Counts as Cloud · suggested Cloud (anthropic: Cloud)');
-    await check(page, testInfo, 'model-hosting');
+    await page.goto(appPath('/models'));
+    await page.locator('[data-model="qwen3-coder"]').getByRole('button').click();
+    const model = page.getByTestId('model-panel');
+    await expect(model.getByTestId('hosting-detail')).toContainText('hosted_vllm at vllm.internal');
+    await expect(model.getByRole('radio', { checked: true })).toHaveCount(0);
+    await check(page, testInfo, 'model-hosting', { dialog: true });
+    await page.keyboard.press('Escape');
+    await expect(model).toBeHidden();
 
     // A prefix of this test's own, confirmed and forgotten, so that the seeded models stay as they are.
     const prefix = `e2e-${suffix}/*`;
-    await hosting.getByLabel('A model or a prefix').fill(prefix);
-    await hosting.getByLabel('Where it runs').selectOption('SELF_HOSTED');
-    await hosting.getByRole('button', { name: 'Confirm' }).click();
-    const row = hosting.locator(`[data-model="${prefix}"]`);
-    await expect(row.getByTestId('hosting-detail')).toHaveText('Confirmed Self-hosted');
-    await row.getByLabel(`Where ${prefix} runs`).selectOption('');
+    await page.getByTestId('add-model').click();
+    await model.getByLabel('Its name at the gateway').fill(prefix);
+    await model.getByRole('radio', { name: /^Self-hosted/ }).check();
+    await model.getByTestId('save-model').click();
+    await expect(model).toBeHidden();
+    const row = page.locator(`[data-model="${prefix}"]`);
+    await expect(row).toContainText('Self-hosted');
+    await row.getByRole('button').click();
+    await model.getByRole('radio', { name: /^No answer of its own/ }).check();
+    await model.getByTestId('save-model').click();
     await expect(row).toHaveCount(0);
 
     await page.goto(appPath('/systems'));

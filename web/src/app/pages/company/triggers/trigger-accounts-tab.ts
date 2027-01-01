@@ -223,7 +223,7 @@ export class TriggerAccountsTab {
   protected readonly payerLink = computed<readonly unknown[] | null>(() => {
     const payer = this.trigger().payer;
     if (!payer) return null;
-    if (payer.principalId === this.reader()) return ['/c', this.companyId(), 'spend'];
+    if (payer.principalId === this.reader()) return ['/c', this.companyId(), 'accounts', 'spend'];
     return payer.kind === 'SERVICE' && this.admin()
       ? ['/c', this.companyId(), 'service-identities', payer.principalId]
       : null;

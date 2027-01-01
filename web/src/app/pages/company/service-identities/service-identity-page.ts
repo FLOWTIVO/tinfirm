@@ -209,7 +209,8 @@ import { IdentityUsersDialog } from './identity-users-dialog';
                     [of]="b.of"
                     [note]="b.resets"
                     [spent]="b.spent"
-                    [routerLink]="['/c', companyId, 'model-access']"
+                    [routerLink]="['/c', companyId, 'budgets']"
+                    [queryParams]="{ open: si.id }"
                   ></a>
                 } @else {
                   <p

@@ -15,10 +15,14 @@ function companyIdOf(route: ActivatedRouteSnapshot): string | undefined {
 
 /**
  * Lets through callers whose access in the route's company (`/c/:companyId/…`) passes `allowed`,
- * from the session's memberships; everyone else goes to that company's inbox. The server checks
- * every request again: the guard only keeps people off pages whose every call would be refused.
+ * from the session's memberships; everyone else goes to that company's inbox, or to `instead`. The
+ * server checks every request again: the guard only keeps people off pages whose every call would
+ * be refused.
  */
-export function companyAccessGuard(allowed: (access: CompanyAccess) => boolean): CanActivateFn {
+export function companyAccessGuard(
+  allowed: (access: CompanyAccess) => boolean,
+  instead = 'inbox',
+): CanActivateFn {
   return async (route) => {
     const session = inject(Session);
     const router = inject(Router);
@@ -29,12 +33,18 @@ export function companyAccessGuard(allowed: (access: CompanyAccess) => boolean):
       role: user.memberships.find((m) => m.companyId === companyId)?.role ?? null,
       instanceAdmin: user.instanceAdmin,
     };
-    return allowed(access) ? true : router.createUrlTree(['/c', companyId, 'inbox']);
+    return allowed(access) ? true : router.createUrlTree(['/c', companyId, ...instead.split('/')]);
   };
 }
 
 /** The company's setup pages: OWNER, ADMIN, and an instance admin acting in the company. */
 export const companyAdminGuard: CanActivateFn = companyAccessGuard(managesCompany);
+
+/** The company's spend: whoever does not manage the company has the page of their own (ADR-0146). */
+export const companySpendGuard: CanActivateFn = companyAccessGuard(
+  managesCompany,
+  'accounts/spend',
+);
 
 /**
  * The list of systems is for who manages the company; a page under it opens for every member, who

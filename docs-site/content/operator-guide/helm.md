@@ -74,7 +74,7 @@ Use the same passwords when you create the database roles, and sign in the first
 
 - A key id of the vault is 1 to 64 letters, digits, dots, dashes or underscores. [Rotate the vault master key](maintenance.md#rotate-the-vault-master-key) adds a second key later.
 - The bootstrap Secret is optional for the pods: they start without it. The server creates the first instance admin from it while the instance has no user, and at every start it also takes its email as the owner of each declared company that names no `owner` and has no Owner. Once the Secret is gone, such a company, one you declare later included, gets no Owner until you set its `owner` or an instance admin appoints one ([Open a company you are not a member of](instance-admin.md#open-a-company-you-are-not-a-member-of)). So set `owner` on every company before you delete the Secret. `bootstrap.existingSecret: ""` leaves the bootstrap variables out entirely.
-- Without the LiteLLM Secret, LiteLLM's pod does not start, and the server starts without a bundled gateway: **Model access** says "This deployment bundles none." until the Secret exists and the server restarts.
+- Without the LiteLLM Secret, LiteLLM's pod does not start, and the server starts without a bundled gateway: **Models** says of the bundled LiteLLM "This deployment comes with none" until the Secret exists and the server restarts.
 
 ## Choose the values
 
@@ -333,7 +333,7 @@ Nothing exposes LiteLLM outside the release: its Service is always `ClusterIP`, 
 
 | Value | Default | Meaning |
 |---|---|---|
-| `litellm.enabled` | `true` | `false` for a company that brings its own LiteLLM: no LiteLLM objects, and an admin enters the gateway's address and key on **Model access**. On the internet, the server reaches it over https by default; inside your network, it needs an egress rule ([What the server calls out to](#what-the-server-calls-out-to)). |
+| `litellm.enabled` | `true` | `false` for a company that brings its own LiteLLM: no LiteLLM objects, and an admin enters the gateway's address and key on **Models**. On the internet, the server reaches it over https by default; inside your network, it needs an egress rule ([What the server calls out to](#what-the-server-calls-out-to)). |
 | `litellm.image.repository`, `.tag`, `.digest` | LiteLLM's non-root image, `ghcr.io/berriai/litellm-non_root`, pinned by tag and digest | Change them only with a Tinfirm release that names the new version |
 | `litellm.tmpVolume.sizeLimit` | `256Mi` | `/tmp`, the only path LiteLLM writes to, its caches included |
 | `litellm.replicaCount` | `1` | Keep one: without a shared Redis, which the chart does not run, several replicas would each count request limits and recent spend on their own |

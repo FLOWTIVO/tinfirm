@@ -13,7 +13,7 @@ import {
   IDS,
   someTriggerChoices,
 } from '../src/app/testing/fixtures';
-import type { Answer } from './mock-answers';
+import type { Answer } from './mock-setup';
 
 /** The time the given minutes before now, as the API writes it. */
 function ago(minutes: number): string {
@@ -101,8 +101,8 @@ function summary(t: Trigger): TriggerSummary {
 /** The answers of the triggers' pages (tag `Triggers`), for `mockApi`. */
 export function triggerAnswers(company: string): Answer[] {
   const at = (rest: string) => `${company}${rest}`;
-  const one = (path: string) =>
-    TRIGGERS.find((t) => path.includes(`/triggers/${t.id}`)) ?? TRIGGERS[0];
+  const one = (url: URL) =>
+    TRIGGERS.find((t) => url.pathname.includes(`/triggers/${t.id}`)) ?? TRIGGERS[0];
   return [
     [at('/triggers'), () => ({ items: TRIGGERS.map(summary) })],
     [at('/triggers/choices'), () => someTriggerChoices()],

@@ -700,7 +700,7 @@ describe('Accounts', () => {
       }),
     });
     const line = q('budget')!;
-    expect(line.getAttribute('href')).toBe('/c/c1/spend');
+    expect(line.getAttribute('href')).toBe('/c/c1/accounts/spend');
     expect(words(line)).toBe('$68.20 left of your $80.00 Resets 1 Nov');
     expect(line.querySelector('[role=meter]')!.getAttribute('aria-valuenow')).toBe('15');
     expect(words(q('budget-details'))).toBe('What your budget pays for claude-sonnet-4-5');
@@ -731,7 +731,7 @@ describe('Accounts', () => {
 
   it.each`
     role        | href
-    ${'ADMIN'}  | ${'/c/c1/model-access'}
+    ${'ADMIN'}  | ${'/c/c1/models'}
     ${'MEMBER'} | ${undefined}
   `('says that no gateway is set up, and links it for $role', async ({ role, href }) => {
     await open({

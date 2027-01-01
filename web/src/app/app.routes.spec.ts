@@ -12,6 +12,7 @@ import { agentMatcher, companyRoutes, routes, skillMatcher } from './app.routes'
 import {
   companyAdminGuard,
   companyMemberGuard,
+  companySpendGuard,
   companySystemsGuard,
   companyWorkerGuard,
 } from './core/company-guards';
@@ -22,9 +23,10 @@ import { provideTestHttp } from './testing/test-helpers';
 
 /**
  * The pages of the plan's §3 to §5 under `/c/:companyId`, and who reaches each: every member
- * (`member`), every member but a Viewer, who never works (`worker`, ADR-0077), or OWNER and ADMIN.
+ * (`member`), every member but a Viewer, who never works (`worker`, ADR-0077), or OWNER and ADMIN
+ * (`spend` sends everyone else to a page of their own).
  */
-const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'admin'][] = [
+const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'admin' | 'spend'][] = [
   ['inbox', 'everyone'],
   ['conversations', 'everyone'],
   ['conversations/new', 'worker'],
@@ -39,11 +41,16 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
   ['triggers/new', 'worker'],
   ['triggers/:triggerId/edit', 'everyone'],
   ['accounts', 'worker'],
+  ['accounts/spend', 'everyone'],
   ['systems/new', 'admin'],
   ['service-identities', 'admin'],
-  ['model-access', 'admin'],
+  ['spend', 'spend'],
+  ['budgets', 'admin'],
+  ['models', 'admin'],
   ['runner-hosts', 'admin'],
   ['members', 'admin'],
+  ['groups', 'admin'],
+  ['left', 'admin'],
   ['audit', 'admin'],
   ['findings', 'admin'],
   ['findings/:findingId', 'admin'],
@@ -67,15 +74,25 @@ describe('the routes of the plan (§3 to §5)', () => {
     expect(guards.includes(companyAdminGuard)).toBe(who === 'admin');
     expect(guards.includes(companyMemberGuard)).toBe(who === 'member');
     expect(guards.includes(companyWorkerGuard)).toBe(who === 'worker');
+    expect(guards.includes(companySpendGuard)).toBe(who === 'spend');
   });
 
-  it('opens a conversation inside the list, which stays while it is open (ADR-0145)', () => {
-    const list = route('conversations');
+  it.each([
+    ['conversations', ':conversationId'],
+    ['models', 'gateway'],
+    ['members', ':userId'],
+    ['groups', ':groupId'],
+    ['left', ':principalId'],
+  ])('opens %s/%s inside the list, which stays while it is open (ADR-0145)', (path, child) => {
+    const list = route(path);
     expect(list?.data?.['screen']).toBe('list');
-    expect(list?.children?.map((r) => r.path)).toEqual([':conversationId']);
+    expect(list?.children?.map((r) => r.path)).toEqual([child]);
     expect(list?.children?.[0].data?.['screen']).toBe('page');
     expect(list?.children?.[0].canActivate).toBeUndefined();
-    // "New conversation" is a page of its own, before the list takes what follows it.
+  });
+
+  it('takes "New conversation" for a page of its own', () => {
+    // Before the list takes what follows it.
     const paths = companyRoutes.map((r) => r.path);
     expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
   });
@@ -184,7 +201,7 @@ describe('the routes of the plan (§3 to §5)', () => {
   });
 
   it('keeps no page of the removed domain', () => {
-    for (const path of ['work', 'connections', 'credentials', 'runners', 'groups', 'secrets']) {
+    for (const path of ['work', 'connections', 'credentials', 'runners', 'secrets']) {
       expect(route(path)?.loadComponent, path).toBeUndefined();
       expect(route(path)?.redirectTo, path).toBeDefined();
     }
@@ -247,15 +264,27 @@ describe('navigating the company', () => {
     expect(TestBed.inject(Router).url).toBe('/c/c1/inbox');
   });
 
-  it('sends the paths of before to their pages of now', async () => {
+  it.each([
+    ['secrets', 'settings/secrets'],
+    ['credentials', 'models'],
+    ['members?tab=groups', 'groups'],
+    ['members/departures/p1', 'left/p1'],
+    ['model-access', 'models/gateway'],
+    ['model-access?tab=gateway', 'models/gateway'],
+    ['model-access?tab=budgets', 'budgets'],
+    ['model-access?tab=defaults', 'budgets?open=default'],
+    ['model-access?tab=prices', 'models'],
+    ['model-access?tab=hosting', 'models'],
+    ['model-access?tab=spend', 'spend'],
+  ])('sends %s of before to %s', async (before, now) => {
     const h = await harness('OWNER');
-    await h.navigateByUrl('/c/c1/groups');
-    expect(TestBed.inject(Router).url).toBe('/c/c1/members?tab=groups');
+    await h.navigateByUrl(`/c/c1/${before}`);
+    expect(TestBed.inject(Router).url).toBe(`/c/c1/${now}`);
   });
 
-  it('sends the secrets of before to the settings’ Secrets section', async () => {
-    const h = await harness('OWNER');
-    await h.navigateByUrl('/c/c1/secrets');
-    expect(TestBed.inject(Router).url).toBe('/c/c1/settings/secrets');
+  it('sends a member from the company’s spend to their own', async () => {
+    const h = await harness('MEMBER');
+    await h.navigateByUrl('/c/c1/spend');
+    expect(TestBed.inject(Router).url).toBe('/c/c1/accounts/spend');
   });
 });

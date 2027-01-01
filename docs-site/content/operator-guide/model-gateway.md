@@ -11,7 +11,7 @@ The one exception to budgets is a member's own subscription (Claude, ChatGPT) on
 | Who | Does |
 |---|---|
 | You, the operator | Run LiteLLM and its database; keep its secrets; add the provider keys and models; decide which of the company's services reach it; upgrade and back it up |
-| A company's Owners and Admins | Choose and test the gateway on **Model access**, and set the budgets and models: [Model access and budgets](../admin-guide/model-access.md) |
+| A company's Owners and Admins | Choose and test the gateway on **Models**, and set the budgets and models: [Model access and budgets](../admin-guide/model-access.md) |
 | Tinfirm | Creates a LiteLLM team per company and a key per member and service account, relays the runs' model requests, reads the spend, and repairs drift every 5 minutes |
 
 Tinfirm never adds, changes or deletes a model or a provider key: that is yours. It touches only the keys whose alias starts with `tinfirm-<company id>-`, so never start the alias of a key you make yourself with `tinfirm-`.
@@ -27,7 +27,7 @@ Tinfirm never adds, changes or deletes a model or a provider key: that is yours.
 | Secrets | `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `LITELLM_DB_PASSWORD` in `deploy/compose/.env` | The Secret `tinfirm-litellm`: `master-key`, `salt-key`, `database-password` |
 | Settings | `deploy/compose/litellm/config.yaml` | The ConfigMap `<release>-litellm` |
 
-The server gets three variables: `TINFIRM_MODEL_GATEWAY_VENDOR` (`LITELLM`), `TINFIRM_MODEL_GATEWAY_ADMIN_URL` (LiteLLM's own port, for its admin API and for the model requests the server relays and sends itself) and `TINFIRM_MODEL_GATEWAY_ADMIN_KEY`. The deployment bundles a gateway only when the admin URL and the master key are both set; otherwise **Model access** says **This deployment bundles none.** and **Bundled** cannot be chosen. `TINFIRM_MODEL_GATEWAY_MODEL_URL` would send the model requests to another address than the admin URL; the Compose file and the chart do not set it.
+The server gets three variables: `TINFIRM_MODEL_GATEWAY_VENDOR` (`LITELLM`), `TINFIRM_MODEL_GATEWAY_ADMIN_URL` (LiteLLM's own port, for its admin API and for the model requests the server relays and sends itself) and `TINFIRM_MODEL_GATEWAY_ADMIN_KEY`. The deployment bundles a gateway only when the admin URL and the master key are both set; otherwise on **Models** the bundled LiteLLM says **This deployment comes with none** and cannot be chosen. `TINFIRM_MODEL_GATEWAY_MODEL_URL` would send the model requests to another address than the admin URL; the Compose file and the chart do not set it.
 
 Check that LiteLLM is up:
 
@@ -114,7 +114,7 @@ When the gateway does not serve a model a run asked for, the turn fails with **T
 
 LiteLLM prices each request from its model price list, which it fetches from GitHub (`raw.githubusercontent.com`), or keeps from its image with `LITELLM_LOCAL_MODEL_COST_MAP=True`. Budgets and **Spend** count that cost.
 
-**Every model needs a price.** LiteLLM serves a model it has no price for and counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**, and the conversation names the model. **Model access** lists the served models without a price. An admin can [allow one by its name](../admin-guide/model-access.md#models-without-a-price), but then no budget limits it. Two kinds of model often lack one: a new model that a wildcard such as `openai/*` serves before LiteLLM's list knows it, and a model you host yourself.
+**Every model needs a price.** LiteLLM serves a model it has no price for and counts nothing, so no budget could limit it. Tinfirm therefore refuses such a model on every budget: the turn fails with **The model has no price**, and the conversation names the model. **Models** lists the served models without a price. An admin can [allow one by its name](../admin-guide/model-access.md#models-without-a-price), but then no budget limits it. Two kinds of model often lack one: a new model that a wildcard such as `openai/*` serves before LiteLLM's list knows it, and a model you host yourself.
 
 Give such a model its prices in `litellm_params`, in USD per token. For a model you host yourself, use what it costs you, or `0` if budgets should not count it:
 
@@ -187,14 +187,14 @@ Runner hosts reach the relay at your public URL, `TINFIRM_PUBLIC_URL`, under `/a
 A company that already runs LiteLLM can use it instead of the bundled one.
 
 1. With Helm, `litellm.enabled: false` deploys no LiteLLM. The network policy lets the server reach a gateway on the internet over https; for one inside your network, add a rule in `networkPolicy.egress.extra`. Compose always runs the bundled gateway, and a company can still choose its own.
-2. On **Model access**, an Owner or Admin chooses **Your own LiteLLM** and enters its **Admin URL** and a **Master or admin key**, which Tinfirm keeps in the company's vault and never shows again.
+2. On **Models**, an Owner or Admin chooses **Your own LiteLLM** and enters its **Admin address** and a **Master or admin key**, which Tinfirm keeps in the company's vault and never shows again.
 3. The admin URL is held to the same outbound rules as the company's systems: `https` unless you set `TINFIRM_CONNECTION_ALLOW_HTTP`, and no loopback, link-local or private address unless you set `TINFIRM_CONNECTION_ALLOW_PRIVATE_ADDRESSES`. `TINFIRM_CONNECTION_INTERNAL_HOSTS` does not apply to it.
 
 The server reaches that one URL for the admin API and the relayed model requests; runner hosts never do. Keep the gateway off the internet, with TLS between it and the server unless they share a private network. Tinfirm cannot enforce settings on a gateway it does not run, so configure it like the bundled one: `store_prompts_in_spend_logs: false`, `disable_error_logs: true` and `turn_off_message_logging: true`; `store_model_in_db: true`; `budget_exceeded_status_code: 429` under `litellm_settings` (otherwise LiteLLM answers a spent budget with `422`, which the relay does not read as a spent budget); a salt key; and the admin UI off, or on an internal address only.
 
 ## A gateway whose team makes the keys
 
-A company can keep its gateway's admin API from Tinfirm: it chooses **Keys from your gateway** on **Model access** and enters only the gateway's model URL. The gateway may be LiteLLM, Bifrost, Kong or any gateway that serves OpenAI's and Anthropic's model routes and takes a key per caller as a bearer token (`Authorization: Bearer`). Its team makes a key per member and service account, with its budget and models; an admin, or a member where the company allows it, enters it in Tinfirm, which checks it with `GET /v1/models` and keeps it in the company's vault.
+A company can keep its gateway's admin API from Tinfirm: it chooses **Keys from your gateway** on **Models** and enters only the address of the gateway's models. The gateway may be LiteLLM, Bifrost, Kong or any gateway that serves OpenAI's and Anthropic's model routes and takes a key per caller as a bearer token (`Authorization: Bearer`). Its team makes a key per member and service account, with its budget and models; an admin, or a member where the company allows it, enters it in Tinfirm, which checks it with `GET /v1/models` and keeps it in the company's vault.
 
 - The model URL is held to the same outbound rules as an external LiteLLM's admin URL, above.
 - The gateway must answer a spent budget in words Tinfirm reads: LiteLLM with `429` and `budget_exceeded` (`budget_exceeded_status_code: 429`); another gateway with `402`, or with a `429` whose message speaks of a budget, a quota, a spend limit, credit or billing and not of a rate limit (a provider's rate limit passes on as it came, so that the runtime waits and retries). The relay then answers the runner `429` with `type` `budget_exceeded`, whatever the gateway said.
@@ -267,8 +267,8 @@ On suspicion of a leak, an Owner or Admin rotates at once, without a grace, thro
 ## What to watch
 
 - **LiteLLM's readiness**, `/health/readiness`, and its JSON logs on stdout. The chart runs one replica: without a shared Redis, several would count limits and recent spend each on their own. Give it its memory (2 GiB by default).
-- **The gateway's status** on each company's **Model access**: **Test failed** means nothing is paid by a budget until a test passes.
-- **Keys in error** on **Members' budgets**: Tinfirm tries again every 5 minutes, and the row says LiteLLM's reason.
+- **The gateway's state** on each company's **Models**: **The last test failed** means nothing is paid by a budget until a test passes.
+- **Keys in error** on **Budgets**: Tinfirm tries again every 5 minutes, and the row says LiteLLM's reason.
 - **LiteLLM's database**: its spend logs keep a row per request. Plan its disk, and its backups, with Tinfirm's.
 - **The providers' own limits**: a budget in Tinfirm caps a person's spend; a spend limit at the provider caps the company's.
 
@@ -279,7 +279,7 @@ On suspicion of a leak, an Owner or Admin rotates at once, without a grace, thro
 | `docker compose up` fails: `required variable LITELLM_MASTER_KEY is missing a value` | A `.env` without LiteLLM's settings | Add `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY` and `LITELLM_DB_PASSWORD`. Never generate a new salt key for a `.env` that has one. |
 | With Compose, `litellm` does not start, and `litellm-db` exited with an error | `litellm-db` cannot sign in to PostgreSQL as `postgres`: `POSTGRES_PASSWORD` in `.env` is not the superuser password the database volume was created with | Read `docker compose logs litellm-db`, and set the password the volume was created with |
 | `litellm` restarts with a database error | A wrong password or database settings; with Helm, a missing database, role or Secret; or a failed migration | Compose: `up -d` again. Helm: [Prepare PostgreSQL](database.md). |
-| **Model access** says **This deployment bundles none.** | The server has no `TINFIRM_MODEL_GATEWAY_ADMIN_URL` or `TINFIRM_MODEL_GATEWAY_ADMIN_KEY`; with Helm, `litellm.enabled: false`, or the Secret did not exist when the server started | Create the Secret (Compose: the `.env` value), then restart the server |
+| **Models** says of the bundled LiteLLM **This deployment comes with none** | The server has no `TINFIRM_MODEL_GATEWAY_ADMIN_URL` or `TINFIRM_MODEL_GATEWAY_ADMIN_KEY`; with Helm, `litellm.enabled: false`, or the Secret did not exist when the server started | Create the Secret (Compose: the `.env` value), then restart the server |
 | The test fails | LiteLLM is down or not ready, the admin key is wrong, or a company's own gateway's address is refused or unreachable | The reason names it. Check `/health/readiness`, the key, and the outbound rules above |
 | The list of models is empty | No model is added | [Add one](#add-providers-and-models) |
 | A turn fails: **The gateway does not serve the model** | A model the settings name, or one a runtime asks for on its own, is not served | Add the model, or pick one it serves in the settings |

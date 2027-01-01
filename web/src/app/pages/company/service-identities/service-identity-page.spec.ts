@@ -136,7 +136,9 @@ describe('ServiceIdentityPage', () => {
       `/c/c1/systems/${IDS.github}#credential-${IDS.readerGithubAccount}`,
     );
     expect(words(q('identity-budget-line'))).toContain('$11.80 of $50.00 per 30 days');
-    expect(q('identity-budget-line')!.getAttribute('href')).toBe('/c/c1/model-access');
+    expect(q('identity-budget-line')!.getAttribute('href')).toBe(
+      `/c/c1/budgets?open=${IDS.svcReader}`,
+    );
     expect(words(q('edit-users'))).toBe('Groups that may use it Analysts');
     expect(words(q('identity-triggers-open'))).toBe('Triggers 2 act as it or pay with it');
     expect(q('identity-suspended')).toBeNull();

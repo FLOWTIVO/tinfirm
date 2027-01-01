@@ -91,7 +91,7 @@ async function openHost(page: Page, name: string): Promise<void> {
 }
 
 /**
- * W2b, the company's setup (the plan §5, §7 and §8): model access, runner hosts, members and groups, settings and
+ * W2b, the company's setup (the plan §5, §7 and §8): models and budgets, runner hosts, people, settings and
  * the audit log, as the admin (persona 'admin') unless a test says otherwise. The phone project runs it too. Every
  * test puts back what it changed (the gateway, a budget, the switch, its own hosts, people and groups), so that both
  * projects and the later slices find the seed.
@@ -99,69 +99,32 @@ async function openHost(page: Page, name: string): Promise<void> {
 test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
   test.use({ persona: 'admin' });
 
-  test('model access: the bundled gateway is configured and tested @serial', async ({
+  test('models: the bundled gateway is configured and tested @serial', async ({
     page,
     appPath,
     api,
     apiPath,
   }, testInfo) => {
-    await openPage(page, appPath('/model-access'), 'Model access');
-    const sections = page.getByTestId('model-access-sections');
+    // The address of before the page was split still leads here (ADR-0146).
+    await openPage(page, appPath('/model-access'), 'Model gateway');
     const status = page.getByTestId('gateway-status');
     await expect(status).toHaveAttribute('data-state', 'READY');
-    await expect(status).toContainText('turns paid by a budget may start');
-    await expect(page.getByRole('radio', { name: 'Bundled' })).toBeChecked();
-    // Nothing waits on this admin, so nothing is orange.
-    await expect(page.locator('main .text-human')).toHaveCount(0);
-
-    await sections.locator('[data-section="defaults"]').click();
-    await expect(page.locator('#default-budget')).toHaveValue('50');
-    await expect(page.locator('#budget-period-count')).toHaveValue('30');
-    await sections.locator('[data-section="budgets"]').click();
-    await expect(page.getByTestId('budgets')).toContainText('$50.00 per 30 days');
-    const svcDev = page.getByTestId('identity-budget-svc-dev');
-    await expect(svcDev.getByTestId('budget')).toHaveText('The default');
-
-    await sections.locator('[data-section="gateway"]').click();
+    await expect(page.locator('#gateway-BUNDLED')).toBeChecked();
+    await expect(page.getByTestId('save-gateway')).toHaveCount(0);
     await page.getByTestId('test-gateway').click();
-    await expect(page.getByTestId('test-result')).toContainText(
-      'The gateway answered and serves 4 models',
-    );
-    await expect(page.getByTestId('served')).toContainText('claude-sonnet-4-5');
-    // The gateway has no price for the self-hosted model, so no budget pays for it (ADR-0135).
-    const refused = page.getByTestId('refused-without-price');
-    await expect(refused.getByRole('heading')).toHaveText(
-      'One model has no price, so agents can’t use it',
-    );
-    await check(page, testInfo, 'model-access');
-
-    // An admin may allow it by its name, and the page says that no budget limits it then.
-    await page.getByTestId('without-price-link').click();
-    const model = page.getByTestId('without-price').getByRole('listitem');
-    await expect(model).toHaveCount(1);
-    await expect(model).toContainText('qwen3-coder');
-    await expect(model).toContainText('Refused on every budget.');
-    const allow = page.getByRole('switch', { name: 'Allow qwen3-coder' });
-    await expect(allow).toBeChecked({ checked: false });
-    await allow.click();
-    await expect(model).toContainText('No budget limits what agents spend on it.');
-    await expect(allow).toBeChecked();
-    await check(page, testInfo, 'model-access-without-price');
-    await allow.click();
-    await expect(model).toContainText('Refused on every budget.');
-    await sections.locator('[data-section="gateway"]').click();
-    await expect(refused).toBeVisible();
+    await expect(page.getByTestId('test-result')).toContainText('serves 4 models');
+    await check(page, testInfo, 'model-gateway');
 
     // With LiteLLM down the test fails in words, and the relay is off until a test passes.
     await setLiteLlmDown(true);
     try {
       await page.getByTestId('test-gateway').click();
       await expect(page.getByTestId('test-result')).toContainText(
-        'Tinfirm could not reach the model gateway.',
+        'Tinfirm could not reach the model gateway',
       );
       await expect(status).toHaveAttribute('data-state', 'FAILED');
       await expect(status).toContainText('Nothing is paid by a budget until a test passes.');
-      await check(page, testInfo, 'model-access-test-failed');
+      await check(page, testInfo, 'model-gateway-test-failed');
     } finally {
       await setLiteLlmDown(false);
       const admin = await api('admin');
@@ -172,7 +135,49 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     await expect(status).toHaveAttribute('data-state', 'READY');
   });
 
-  test('model access: a service account’s budget, its own and back to the default @serial', async ({
+  test('models: where one runs, and its use without a price @serial', async ({
+    page,
+    appPath,
+    api,
+    apiPath,
+  }, testInfo) => {
+    await openPage(page, appPath('/models'), 'Models and spend');
+    await expect(page.getByTestId('open-gateway')).toContainText('Ready');
+    // The gateway has no price for the self-hosted model, so no budget pays for it (ADR-0135).
+    const needs = page.getByTestId('model-rows').filter({ hasText: 'Need you' });
+    const qwen = needs.locator('[data-model="qwen3-coder"]');
+    await expect(qwen).toBeVisible();
+    await expect(page.locator('[data-model="claude-sonnet-4-5"]')).toBeVisible();
+    await check(page, testInfo, 'models');
+
+    // An admin may allow it by its name, and the page says that no budget limits it then.
+    await qwen.getByRole('button').click();
+    const panel = page.getByTestId('model-panel');
+    await expect(panel.getByTestId('hosting-detail')).toContainText('counts as cloud');
+    const without = panel.getByRole('switch', { name: 'Use it without a price' });
+    await expect(without).toBeChecked({ checked: false });
+    await without.click();
+    await check(page, testInfo, 'model', { dialog: true });
+    await panel.getByTestId('save-model').click();
+    await expect(panel).toBeHidden();
+    const allowed = apiPath('/model-settings/models-without-price');
+    try {
+      await expect
+        .poll(async () =>
+          (await (await api('admin')).get(allowed)).items.map((m: { model: string }) => m.model),
+        )
+        .toEqual(['qwen3-coder']);
+    } finally {
+      await page.locator('[data-model="qwen3-coder"]').getByRole('button').click();
+      await expect(without).toBeChecked();
+      await without.click();
+      await panel.getByTestId('save-model').click();
+      await expect(panel).toBeHidden();
+    }
+    await expect.poll(async () => (await (await api('admin')).get(allowed)).items).toEqual([]);
+  });
+
+  test('budgets: a service account’s budget, its own and back to the default @serial', async ({
     page,
     appPath,
     api,
@@ -182,19 +187,29 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     const admin = await api('admin');
     const access = apiPath(`/principals/${seed.serviceIdentity.id}/model-access`);
     try {
-      await openPage(page, appPath('/model-access?tab=budgets'), 'Model access');
+      await openPage(page, appPath('/budgets'), 'Models and spend');
+      await expect(page.getByTestId('open-default-budget')).toContainText('Everyone gets $50');
+      await page.getByTestId('open-default-budget').click();
+      const everyone = page.getByTestId('default-budget-panel');
+      await expect(everyone.locator('#default-budget')).toHaveValue('50');
+      await expect(everyone.locator('#budget-period-count')).toHaveValue('30');
+      await check(page, testInfo, 'budget-of-everyone', { dialog: true });
+      await page.keyboard.press('Escape');
+      await expect(everyone).toBeHidden();
+      await check(page, testInfo, 'budgets');
+
       const svcDev = page.getByTestId('identity-budget-svc-dev');
-      await svcDev.getByRole('button', { name: 'Change budget of svc-dev' }).click();
-      const dialog = page.getByRole('dialog', { name: 'Budget of svc-dev' });
-      await dialog.getByLabel('Its own').check();
-      await dialog.getByLabel('USD per 30 days').fill('20');
-      await dialog.getByLabel('Only these').check();
-      await dialog.getByLabel('claude-haiku-4-5').check();
-      await check(page, testInfo, 'model-access-budget', { dialog: true });
-      await dialog.getByRole('button', { name: 'Save' }).click();
-      await expect(dialog).toBeHidden();
-      await expect(svcDev.getByTestId('budget')).toHaveText('Own budget');
-      await expect(svcDev.getByTestId('models')).toHaveText('claude-haiku-4-5 only');
+      await svcDev.getByRole('button').click();
+      const panel = page.getByTestId('budget-panel');
+      await expect(panel.locator('#budget-default')).toBeChecked();
+      await panel.locator('#budget-own').check();
+      await panel.getByLabel('Amount').fill('20');
+      await panel.getByText('Only these', { exact: true }).click();
+      await panel.getByLabel('claude-haiku-4-5').check();
+      await check(page, testInfo, 'budget', { dialog: true });
+      await panel.getByTestId('save-budget').click();
+      await expect(panel).toBeHidden();
+      await expect(svcDev).toContainText('of $20');
       const own = await admin.get(access);
       expect(own).toMatchObject({
         budgetUsd: 20,
@@ -202,12 +217,13 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
         models: ['claude-haiku-4-5'],
       });
 
-      await svcDev.getByRole('button', { name: 'Change budget of svc-dev' }).click();
-      await dialog.locator('#budget-default').check();
-      await dialog.locator('#models-default').check();
-      await dialog.getByRole('button', { name: 'Save' }).click();
-      await expect(dialog).toBeHidden();
-      await expect(svcDev.getByTestId('budget')).toHaveText('The default');
+      await svcDev.getByRole('button').click();
+      await expect(panel.locator('#budget-own')).toBeChecked();
+      await panel.locator('#budget-default').check();
+      await panel.getByText('The default', { exact: true }).last().click();
+      await panel.getByTestId('save-budget').click();
+      await expect(panel).toBeHidden();
+      await expect(svcDev).toContainText('of $50');
     } finally {
       const now = await admin.get(access);
       if (now.budgetOverridden || now.modelsOverridden) {
@@ -220,7 +236,7 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     });
   });
 
-  test('model access: until the gateway is set up, the page says every new conversation is refused', async ({
+  test('models: until the gateway is set up, the page says every new conversation is refused', async ({
     browser,
     page,
   }, testInfo) => {
@@ -232,18 +248,13 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
         await rootApi.all<{ id: string; key?: string | null }>('/api/companies')
       ).find((entry) => entry.key === spareCompany.key);
       if (!company) throw new Error(`The stack declares no company ${spareCompany.key}`);
-      await openPage(rootPage, `/c/${company.id}/model-access`, 'Model access');
-      const status = rootPage.getByTestId('gateway-status');
-      await expect(status).toHaveAttribute('data-state', 'NOT_CONFIGURED');
-      await expect(status).toContainText('Model access is not set up');
-      await expect(status).toContainText('every new conversation is refused');
-      await expect(rootPage.getByTestId('gateway-steps').locator('li')).toHaveCount(3);
-      await expect(rootPage.getByTestId('test-gateway')).toBeDisabled();
-      await expect(rootPage.getByTestId('save-model-settings')).toHaveText('Set up model access');
-      await expect(rootPage.getByTestId('models-note')).toHaveText(
-        'The gateway lists its models once it passes its test.',
-      );
-      await check(rootPage, testInfo, 'model-access-not-set-up');
+      await openPage(rootPage, `/c/${company.id}/models`, 'Models and spend');
+      const setup = rootPage.getByTestId('gateway-setup');
+      await expect(setup).toContainText('No model gateway yet');
+      await expect(setup).toContainText('every new conversation is refused');
+      await expect(setup.getByTestId('save-gateway')).toHaveText('Save and test');
+      await expect(rootPage.getByTestId('open-gateway')).toHaveCount(0);
+      await check(rootPage, testInfo, 'models-not-set-up');
     } finally {
       await rootPage.context().close();
       await rootApi.dispose();
@@ -374,7 +385,7 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     }
   });
 
-  test('members and groups: four roles, the only owner, accounts, a group’s members', async ({
+  test('people: four roles, the only owner, accounts, a group’s members', async ({
     page,
     pageAs,
     appPath,
@@ -388,50 +399,47 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     const email = `erin-${suffix}@acme.test`;
     let erinId: string | null = null;
     const groupName = `QA ${suffix}`;
+    const row = (of: string) => page.getByTestId(`member-${of}`);
+    const openMember = async (of: string, name: string) => {
+      await openPage(page, appPath('/members'), 'People');
+      await row(of).getByRole('link').click();
+      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    };
     try {
-      await openPage(page, appPath('/members'), 'Members');
+      await openPage(page, appPath('/members'), 'People');
       for (const person of Object.values(seed.people)) {
-        await expect(page.getByTestId(`member-${person.email}`)).toBeVisible();
+        await expect(row(person.email)).toBeVisible();
       }
-      // A calm row: no role select and no icon buttons; the whole row opens the member.
-      const olivia = page.getByTestId(`member-${seed.people.owner.email}`);
-      await expect(olivia.getByRole('combobox')).toHaveCount(0);
-      await expect(olivia.getByRole('button')).toHaveCount(1);
-      await olivia.getByRole('button').click();
-      const oliviaDialog = page.getByTestId('member-dialog');
-      await expect(oliviaDialog.getByTestId('only-owner')).toHaveText(
-        'The only owner: make someone else an owner first.',
+      // A calm row: one link, no role select and no icon buttons.
+      await expect(row(seed.people.owner.email).getByRole('button')).toHaveCount(0);
+      await expect(row(seed.people.owner.email).getByRole('link')).toHaveCount(1);
+      await expect(row(seed.people.alice.email)).toContainText('1 account');
+      await expect(row(seed.people.carol.email)).toContainText('No account yet');
+      await check(page, testInfo, 'members');
+
+      // The only owner keeps the role: nothing opens the roles, and the page says why.
+      await openMember(seed.people.owner.email, seed.people.owner.displayName);
+      await expect(page.getByTestId('member-role')).toContainText(
+        'The only owner: make someone else one first',
       );
-      await expect(oliviaDialog.getByTestId('role-cards')).toContainText('Owner');
-      await expect(oliviaDialog.getByTestId('role-cards')).toContainText('Admin');
-      await expect(oliviaDialog.getByTestId('role-cards')).toContainText('Member');
-      await expect(oliviaDialog.getByTestId('role-cards')).toContainText('Viewer');
-      await expect(oliviaDialog.getByRole('radio')).toHaveCount(4);
-      for (const radio of await oliviaDialog.getByRole('radio').all()) {
-        await expect(radio).toBeDisabled();
-      }
-      await oliviaDialog.getByRole('button', { name: 'Close' }).click();
-      await expect(oliviaDialog).toBeHidden();
+      await page.getByTestId('member-role').click();
+      await expect(page.getByTestId('role-panel')).toHaveCount(0);
 
       // A member's accounts: which system and its status, never more.
-      const alice = page.getByTestId(`member-${seed.people.alice.email}`);
-      await expect(alice.getByTestId('accounts-summary')).toContainText('GitHub connected');
-      await alice.getByRole('button').click();
-      const aliceDialog = page.getByTestId('member-dialog');
-      const aliceGithub = aliceDialog.getByTestId('member-account-GitHub');
+      await openMember(seed.people.alice.email, seed.people.alice.displayName);
+      const aliceGithub = page.getByTestId('member-account-GitHub');
       await expect(aliceGithub).toContainText('Connected');
       await expect(aliceGithub).not.toContainText('alice@');
-      await aliceDialog.getByRole('button', { name: 'Close' }).click();
-      await expect(aliceDialog).toBeHidden();
-      const carol = page.getByTestId(`member-${seed.people.carol.email}`);
-      await expect(carol.getByTestId('accounts-summary')).toHaveText('No account yet');
-      await check(page, testInfo, 'members');
+      await check(page, testInfo, 'member');
 
       // The owner reads the same guard, and the server agrees: the only owner keeps the role.
       const owner = await pageAs('owner');
-      await openPage(owner, appPath('/members'), 'Members');
-      await owner.getByTestId(`member-${seed.people.owner.email}`).getByRole('button').click();
-      await expect(owner.getByTestId('member-dialog').getByTestId('only-owner')).toBeVisible();
+      await openPage(
+        owner,
+        appPath(`/members/${seed.people.owner.id}`),
+        seed.people.owner.displayName,
+      );
+      await expect(owner.getByTestId('member-role')).toContainText('The only owner');
       const refused = await (
         await api('owner')
       ).raw('PATCH', apiPath(`/members/${seed.people.owner.id}`), { role: 'ADMIN' });
@@ -446,22 +454,24 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
         instanceAdmin: false,
       });
       erinId = erin.id;
-      await page.getByRole('button', { name: 'Add member' }).click();
-      const add = page.getByRole('dialog', { name: 'Add member' });
+      await openPage(page, appPath('/members'), 'People');
+      await page.getByTestId('add-member').click();
+      const add = page.getByTestId('add-member-panel');
       await add.getByLabel('Email').fill(email);
-      await add.getByRole('button', { name: 'Add member' }).click();
+      await add.getByRole('button', { name: 'Add as a member' }).click();
       await expect(add).toBeHidden();
-      const erinRow = page.getByTestId(`member-${email}`);
-      await erinRow.getByRole('button').click();
-      const erinDialog = page.getByTestId('member-dialog');
-      // Picking a role only selects it; Save asks first.
-      await erinDialog.getByTestId('role-card-ADMIN').click();
-      await expect(erinDialog.getByTestId('role-footer')).toContainText('Role changes to Admin');
-      await erinDialog.getByTestId('save-role').click();
-      await page
-        .getByRole('alertdialog', { name: `Make Erin ${suffix} an admin?` })
-        .getByRole('button', { name: 'Make admin' })
-        .click();
+      await row(email).getByRole('link').click();
+      await page.getByTestId('member-role').click();
+      const roles = page.getByTestId('role-panel');
+      await expect(roles.getByRole('radio')).toHaveCount(4);
+      // Only an owner makes an owner.
+      await expect(roles.getByTestId('role-card-OWNER').getByRole('radio')).toBeDisabled();
+      // Picking a role only selects it, and says what changes; the button makes it so.
+      await roles.getByTestId('role-card-ADMIN').click();
+      await expect(roles.getByTestId('role-lines')).toBeVisible();
+      await check(page, testInfo, 'member-role', { dialog: true });
+      await roles.getByTestId('save-role').click();
+      await expect(roles).toBeHidden();
       await expect
         .poll(
           async () =>
@@ -470,64 +480,47 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
             )?.role,
         )
         .toBe('ADMIN');
-      await erinDialog.getByTestId('remove-member').click();
-      await page
-        .getByRole('alertdialog', { name: `Remove Erin ${suffix}?` })
-        .getByRole('button', { name: 'Remove member' })
-        .click();
-      // Removing a member opens the checklist of what they left (W7); back to Members.
+      await page.getByTestId('member-actions').click();
+      await page.getByTestId('remove').click();
+      await page.getByTestId('remove-member-panel').getByTestId('confirm-remove').click();
+      // Removing a member opens the list of what they left (W7); back to the members.
       await expect(
         page.getByRole('heading', { level: 1, name: `Erin ${suffix} left` }),
       ).toBeVisible();
-      await openPage(page, appPath('/members'), 'Members');
-      await expect(erinRow).toHaveCount(0);
+      await openPage(page, appPath('/members'), 'People');
+      await expect(row(email)).toHaveCount(0);
 
-      // Groups: Analysts with its members and what it may use.
-      await page
-        .getByTestId('members-tabs')
-        .getByRole('link', { name: /Groups/ })
-        .click();
-      await expect(page).toHaveURL(/tab=groups/);
-      const analysts = page.locator('li[data-group="Analysts"]');
-      await expect(analysts.getByTestId('group-uses')).toContainText(
-        'GitHub and Jira with svc-dev, read-only',
-      );
+      // Groups: Analysts with its people and what it may use.
+      await page.getByTestId('place-tabs').getByRole('link', { name: 'Groups' }).click();
+      await expect(page).toHaveURL(/\/groups$/);
+      const group = (name: string) => page.locator(`li[data-group="${name}"]`);
+      await expect(group('Analysts')).toContainText('2 credentials');
       await check(page, testInfo, 'groups');
-      const details = page.getByTestId('group-dialog');
-      await page.locator('li[data-group="Everyone"]').getByRole('button').click();
-      await expect(details.getByTestId('group-agents')).toContainText(seed.agent.name);
-      await details.getByRole('button', { name: 'Close' }).click();
-      await expect(details).toBeHidden();
-      await analysts.getByRole('button').click();
-      await expect(details.getByTestId('group-member-list')).toContainText('Alice Analyst');
-      await expect(details.getByTestId('group-member-list')).toContainText('Carol Clerk');
-      await expect(details.getByTestId('group-grants')).toContainText(
-        'GitHub with svc-dev, read-only',
-      );
-      await expect(details.getByTestId('group-grants')).toContainText(
-        'Jira with svc-dev, read-only',
-      );
-      await expect(details.getByTestId('group-identities')).toHaveText('svc-dev');
-      await details.getByRole('button', { name: 'Close' }).click();
-      await expect(details).toBeHidden();
+      await group('Analysts').getByRole('link').click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Analysts' })).toBeVisible();
+      await expect(page.locator('[data-person]')).toContainText(['Alice Analyst', 'Carol Clerk']);
+      // What it may use stands beside its people, or behind a tab on a phone.
+      const mayUse = page.getByRole('tab', { name: /May use/ });
+      if (await mayUse.isVisible()) await mayUse.click();
+      await expect(page.getByRole('link', { name: /GitHub, svc-dev/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: /Jira, svc-dev/ })).toBeVisible();
+      await expect(page.getByRole('link', { name: 'svc-dev', exact: true })).toBeVisible();
+      await check(page, testInfo, 'group');
 
-      // A group created with a member, then deleted.
+      // A group created with a person, then deleted.
+      await openPage(page, appPath('/groups'), 'People');
       await page.getByTestId('new-group').click();
-      const create = page.getByRole('dialog', { name: 'New group' });
+      const create = page.getByTestId('group-form-panel');
       await create.getByLabel('Name', { exact: true }).fill(groupName);
-      await create.getByTestId('add-group-member').click();
-      await create.getByRole('button', { name: 'Dave Developer' }).click();
+      await create.getByRole('checkbox', { name: /Dave Developer/ }).check();
       await create.getByTestId('save-group').click();
-      await expect(create).toBeHidden();
-      const qa = page.locator(`li[data-group="${groupName}"]`);
-      await expect(qa.getByTestId('group-members')).toHaveText('1 member');
-      await qa.getByRole('button').click();
-      await page.getByTestId('group-dialog').getByTestId('delete-group').click();
-      await page
-        .getByRole('alertdialog', { name: `Delete ${groupName}?` })
-        .getByRole('button', { name: 'Delete group' })
-        .click();
-      await expect(qa).toHaveCount(0);
+      await expect(page.getByRole('heading', { level: 1, name: groupName })).toBeVisible();
+      await expect(page.locator('[data-person]')).toContainText(['Dave Developer']);
+      await page.getByTestId('group-actions').click();
+      await page.getByTestId('delete').click();
+      await page.getByTestId('confirm-delete-group').click();
+      await expect(page).toHaveURL(/\/groups$/);
+      await expect(group(groupName)).toHaveCount(0);
     } finally {
       if (erinId) {
         const left = (await admin.all(apiPath('/members'))).some(

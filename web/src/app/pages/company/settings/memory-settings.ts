@@ -74,9 +74,9 @@ const SAVE_ERRORS = { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED };
               under
               <a
                 class="text-primary font-semibold underline underline-offset-4"
-                [routerLink]="['/c', companyId(), 'model-access']"
-                [queryParams]="{ tab: 'budgets' }"
-                >Model access</a
+                [routerLink]="['/c', companyId(), 'budgets']"
+                [queryParams]="{ open: 'company' }"
+                >Budgets</a
               >.
             </p>
           </div>
