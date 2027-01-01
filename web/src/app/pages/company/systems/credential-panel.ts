@@ -296,11 +296,13 @@ type Screen = 'account' | 'reconnect' | 'lend' | 'rename';
                         <app-time mode="short" [value]="lending.createdAt"
                       /></span>
                     </span>
+                    <label class="sr-only" [attr.for]="'lending-access-' + key"
+                      >What {{ lending.name }} may do with {{ c.name }}</label
+                    >
                     <hlm-native-select
                       #lendingAccess
                       class="w-37 shrink-0"
                       [selectId]="'lending-access-' + key"
-                      [aria-label]="'What ' + lending.name + ' may do with ' + c.name"
                       [value]="lending.access"
                       [disabled]="busy() === key"
                       (valueChange)="changeLending(c, lending, $event, lendingAccess)"
@@ -344,11 +346,13 @@ type Screen = 'account' | 'reconnect' | 'lend' | 'rename';
                         >Group, since <app-time mode="short" [value]="grant.createdAt"
                       /></span>
                     </span>
+                    <label class="sr-only" [attr.for]="'grant-access-' + grant.id"
+                      >What {{ grant.groupName }} may do with {{ c.name }}</label
+                    >
                     <hlm-native-select
                       #grantAccess
                       class="w-37 shrink-0"
                       [selectId]="'grant-access-' + grant.id"
-                      [aria-label]="'What ' + grant.groupName + ' may do with ' + c.name"
                       [value]="grant.access"
                       [disabled]="busy() === grant.id"
                       (valueChange)="changeGrant(c, grant, $event, grantAccess)"

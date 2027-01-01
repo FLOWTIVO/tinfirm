@@ -720,6 +720,12 @@ describe('SystemCredentials', () => {
   it('changes a grant’s access in place, and withdraws a lending after saying what pauses', async () => {
     await open();
     await show(READER);
+    // Each choice says whose it is, to a reader of the screen too.
+    const named = (id: string) => words(inOverlay(`label[for="${id}"]`));
+    expect(named(`grant-access-${IDS.analystsGrant}`)).toBe('What Analysts may do with svc-reader');
+    expect(named(`lending-access-${READER}:${IDS.svcReader}`)).toBe(
+      'What svc-reader may do with svc-reader',
+    );
     await pick(`grant-access-${IDS.analystsGrant}`, 'WRITE');
     const change = http.expectOne(`${API}/grants/${IDS.analystsGrant}`);
     expect(change.request.method).toBe('PATCH');
