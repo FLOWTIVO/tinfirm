@@ -1,4 +1,10 @@
-import type { Routes, UrlMatcher, UrlMatchResult, UrlSegment } from '@angular/router';
+import type {
+  CanActivateFn,
+  Routes,
+  UrlMatcher,
+  UrlMatchResult,
+  UrlSegment,
+} from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
 import { companyAdminGuard, companyWorkerGuard } from './core/company-guards';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
@@ -44,6 +50,10 @@ export const agentMatcher = partsMatcher('agentId', {
   settings: 'setting',
   version: null,
 });
+
+/** Every member reads an agent; one's own settings of it are for whoever works (ADR-0077). */
+export const agentPartGuard: CanActivateFn = (route, state) =>
+  route.paramMap.get('part') !== 'settings' || companyWorkerGuard(route, state);
 
 /** A skill: its tabs, each of its versions, and a new one. */
 export const skillMatcher = partsMatcher('skillId', {
@@ -151,6 +161,7 @@ export const companyRoutes: Routes = [
       {
         matcher: agentMatcher,
         title: 'Agent',
+        canActivate: [agentPartGuard],
         data: { screen: 'page' },
         loadComponent: () => import('./pages/company/agents/agent-page').then((m) => m.AgentPage),
       },

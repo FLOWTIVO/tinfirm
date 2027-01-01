@@ -212,6 +212,14 @@ describe('navigating the company', () => {
     expect(TestBed.inject(Router).url).toBe('/c/c1/inbox');
   });
 
+  it('sends a Viewer from settings of an agent to the inbox, and lets them read the agent', async () => {
+    const h = await harness('VIEWER');
+    await h.navigateByUrl('/c/c1/agents/a1/settings/model');
+    expect(TestBed.inject(Router).url).toBe('/c/c1/inbox');
+    await h.navigateByUrl('/c/c1/agents/a1/access');
+    expect(TestBed.inject(Router).url).toBe('/c/c1/agents/a1/access');
+  });
+
   it('opens the setup for an admin, and keeps an instance admin off Accounts', async () => {
     const admin = await harness('ADMIN');
     await admin.navigateByUrl('/c/c1/service-identities');
