@@ -390,8 +390,9 @@ class RunLeaseIntegrationTest extends RunTestBench {
         Bench bench = run.bench();
         run.runner().abort();
         awaitLeaseBeyond(bench, run.turn().runId(), GRACE_SEEN);
-        // The server was down: the lease lapsed meanwhile.
-        setLease(bench, run.turn().runId(), Instant.now().minusSeconds(5));
+        // The server was down, and the lease is about to lapse. It has not: here the scheduled reaper runs already, and
+        // would lose the run before the grace, which in a starting server comes first.
+        setLease(bench, run.turn().runId(), Instant.now().plusSeconds(20));
         assertThat(grace.extendAfterStart()).isPositive();
         assertThat(lease(bench.companyId(), run.turn().runId())).isAfter(Instant.now().plus(GRACE_SEEN));
         reaper.expireLeases();
