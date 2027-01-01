@@ -451,7 +451,12 @@ const LEVELS: readonly SecurityLevel[] = ['STANDARD', 'CONFIDENTIAL', 'RESTRICTE
         <app-field
           name="Deliveries a minute"
           for="webhook-rate"
-          hint="More are refused, and the sender tries again. Empty: as the company, in Settings."
+          [hint]="
+            'More are refused, and the sender tries again. ' +
+            (ownLimit()
+              ? 'It can be changed, not taken away.'
+              : 'Empty: as the company, in Settings.')
+          "
           [error]="shownError(systemForm.maxPerMinute)"
         >
           <input
@@ -778,7 +783,7 @@ export class SystemForm {
     });
     validate(path.maxPerMinute, ({ value }) => {
       const text = value().trim();
-      if (!text) return undefined;
+      if (!text && !this.ownLimit()) return undefined;
       const n = Number(text);
       return Number.isInteger(n) && n >= 1 && n <= 6000
         ? undefined
@@ -790,6 +795,8 @@ export class SystemForm {
     });
   });
   readonly busy = computed(() => this.systemForm().submitting());
+  /** A webhook keeps a limit of its own once it has one: the server reads none as no change. */
+  protected readonly ownLimit = computed(() => this.system()?.webhook?.maxPerMinute != null);
 
   constructor() {
     effect(() => {

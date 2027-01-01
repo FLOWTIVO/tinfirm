@@ -2,7 +2,13 @@ import { HttpTestingController } from '@angular/common/http/testing';
 import { Component } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { ExternalSystem } from '../../../api/generated/models';
-import { aFeedSystem, aJiraSystem, aPersonalMcpServer, aSystem } from '../../../testing/fixtures';
+import {
+  aFeedSystem,
+  aJiraSystem,
+  aPersonalMcpServer,
+  aSystem,
+  aWebhookSystem,
+} from '../../../testing/fixtures';
 import {
   fakeCurrentCompany,
   provideTestHttp,
@@ -127,6 +133,18 @@ describe('SystemDialog', () => {
     select.dispatchEvent(new Event('change'));
     await settle();
     expect(words(q('system-endpoint-warning'))).toContain('Saving removes every account');
+  });
+
+  it('does not take an emptied limit of a webhook that has its own', async () => {
+    const hook = aWebhookSystem();
+    await open({ ...hook, webhook: { ...hook.webhook!, maxPerMinute: 120 } });
+    const around = () => words(field('webhook-rate')!.closest('app-field'));
+    expect(around()).toContain('It can be changed, not taken away.');
+    typeInto(field('webhook-rate'), '');
+    submitForm(dialog().querySelector('form'));
+    await settle();
+    expect(around()).toContain('A whole number from 1 to 6000.');
+    expect(host.open).toBe(true);
   });
 
   it('offers a personal server no network', async () => {

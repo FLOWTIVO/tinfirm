@@ -20,7 +20,7 @@ Software that cannot post, such as a CVE or security advisory feed, a project's 
 1. Open **Systems**, choose **Add a system**, and under **They tell Tinfirm** choose **Webhook**.
 2. **Who sends it**: Linear, PagerDuty, Sentry and Shopify are filled in for you; else **Another sender**. Give the system a **Name**.
 3. **How it proves it is them**: **Signed (Standard Webhooks)**, **Signed the sender's own way** or **Secret in a header (weaker)** ([below](#choose-how-the-sender-proves-it-is-them)).
-4. **More settings** holds the names of the headers and **Deliveries a minute**: more are refused with `429`, and the sender tries again. Empty takes the company's default ([Limits](#limits)).
+4. **More settings** holds the names of the headers and **Deliveries a minute**: more are refused with `429`, and the sender tries again. Empty takes the company's default ([Limits](#limits)); once a system has a limit of its own, it can be changed, not taken away.
 5. Choose **Add**. The next page shows the **Secret** and the **Delivery URL**, for example `https://tinfirm.example.com/api/hooks/0190f5a4-…`. Tinfirm shows the secret only this once. Give both to the sender, tick **I have copied the secret** and choose **Done**. If the sender makes its own secret, give it the URL only, and [enter its secret](#enter-the-senders-secret) afterwards.
 6. On the **Mapping** tab, map the delivery's fields and **Save**.
 7. Add webhook triggers on the system ([Write a trigger](../user-guide/triggers.md)).
