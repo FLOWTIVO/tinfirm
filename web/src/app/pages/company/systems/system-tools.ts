@@ -724,7 +724,7 @@ const FIND_FROM = 10;
                 />
               }
             </fieldset>
-            @if (!tool.suggestedEffect && suggestionOf(tool); as hint) {
+            @if (!hinted(tool) && suggestionOf(tool); as hint) {
               <p class="text-muted-foreground text-[0.8125rem]" data-testid="tool-suggestion">
                 {{ hint }}
               </p>
@@ -1064,6 +1064,11 @@ export class SystemTools {
   protected refreshText(result: SystemToolRefresh): string {
     const summary = refreshSummary(result);
     return asksForCredential(result) ? summary : `${summary} ${readWith(result)}`;
+  }
+
+  /** Whether the tool's own hints say what it does: one of the two choices then says so. */
+  protected hinted(tool: SystemTool): boolean {
+    return tool.suggestedEffect === 'READ' || tool.suggestedEffect === 'WRITE';
   }
 
   protected suggestionOf(tool: SystemTool): string | null {

@@ -357,6 +357,13 @@ describe('SystemTools', () => {
     expect(tool('search_notes').getAttribute('data-enabled')).toBe('false');
   });
 
+  it('says when a tool sends no hints, which the server calls unknown', async () => {
+    await create(NOTES, [mcpTool({ name: 'summarise_note', suggestedEffect: 'UNKNOWN' })]);
+    await openTool('summarise_note');
+    expect(words(over('tool-suggestion'))).toBe('It sends no hints.');
+    expect(words(over('tool-dialog'))).not.toContain('Its own hints say this.');
+  });
+
   it('switches a tool off, and back when the server refuses', async () => {
     await create(NOTES, [mcpTool({ name: 'create_note', effect: 'WRITE' })]);
     const toggle = () =>
