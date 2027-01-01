@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It explains how Tinfirm looks, after each run, for agents that did what their work does not need, what a finding shows, how you triage one, and how static checks and AI models can look at each tool call that nobody approves.
 
-Open **Findings** in the sidebar's **Company** section.
+Open **Security** in the menu. Its first tab is **Findings**.
 
 !!! note "Pro and Enterprise"
 

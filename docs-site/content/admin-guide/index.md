@@ -4,20 +4,21 @@ This guide is for a company's **Owners** and **Admins**: the people who set the 
 
 ## The Company pages
 
-Owners and Admins see a second section in the sidebar, **Company**:
+Owners and Admins see a second group of places in the menu, **Company**. A place with more than one page shows them as tabs under its title:
 
-| Page | What it is for |
-|---|---|
-| **Systems** | The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. Each system's page holds the company's credentials for it and lends them. |
-| **Service accounts** | Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget. |
-| **Model access** | The company's model gateway, the budgets that pay for agents' turns, and what they spent. |
-| **Runner hosts** | The company's machines that run agents' turns in Docker, paid by a budget. |
-| **Members** | The people of the company, their roles, and the groups they form. |
-| **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
-| **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
-| **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
-| **Retention** | How long this company keeps what its conversations said and made. The audit log is kept for good. |
-| **Settings** | How the company is named, what may arrive from outside, how agents may notify people, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
+| Place | Tab | What it is for |
+|---|---|---|
+| **Systems** |  | The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. Each system's page holds the company's credentials for it and lends them. |
+| **Systems** | **Service accounts** | Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget. |
+| **Systems** | **Runner hosts** | The company's machines that run agents' turns in Docker, paid by a budget. |
+| **Models and spend** | **Spend** | What agents' turns cost, by person, agent, trigger, model or period. |
+| **Models and spend** | **Budgets and models** | The company's model gateway, the budgets that pay for agents' turns, and what they spent. |
+| **People** |  | The people of the company, their roles, and the groups they form. |
+| **Security** | **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
+| **Security** | **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
+| **Security** | **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
+| **Settings** |  | How the company is named, what may arrive from outside, how agents may notify people, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
+| **Settings** | **Retention** | How long this company keeps what its conversations said and made. The audit log is kept for good. |
 
 On the **Work** pages, Owners and Admins also see and edit every agent, skill and trigger in the company, not only their own.
 

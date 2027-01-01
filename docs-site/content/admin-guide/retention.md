@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It explains how long the company keeps what its conversations said and made, how a legal hold keeps something past those periods, and how an Owner erases a person's content on request.
 
-Open **Retention** in the sidebar's **Company** section. Only an Owner changes retention, sets legal holds and erases content. An Admin sees the periods, read-only.
+Open **Settings** in the menu, then **Retention**. Only an Owner changes retention, sets legal holds and erases content. An Admin sees the periods, read-only.
 
 | | Community | Pro | Enterprise |
 |---|---|---|---|

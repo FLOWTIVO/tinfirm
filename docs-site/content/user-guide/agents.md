@@ -6,7 +6,7 @@ An agent holds no credentials. When you talk to it, it acts with your accounts a
 
 ## The Agents page
 
-**Agents**, in the sidebar's **Work** section, lists the agents you see. Switch between **I can use** (yours and those shared with you or your groups) and **All I see** (for Owners and Admins, every agent of the company).
+**Agents** in the menu lists the agents you see. Switch between **I can use** (yours and those shared with you or your groups) and **All I see** (for Owners and Admins, every agent of the company).
 
 Each row shows the agent's name, `@handle`, description, runtimes, version and owner, and these chips when they apply:
 
