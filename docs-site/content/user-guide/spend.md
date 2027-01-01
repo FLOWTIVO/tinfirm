@@ -2,7 +2,7 @@
 
 Every turn of an agent calls a model through the company's model gateway, and someone pays for it. This page is for every member: who pays for your turns, how to read your budget, what happens when it runs out, how a subscription of your own can pay instead, and how to see what your turns cost. Owners and Admins set budgets: see [Model access and budgets](../admin-guide/model-access.md).
 
-Your budget is on **Accounts**, in its **Budget** tab. The **Spend** page, with what your turns cost, has no entry in your menu and no link from other pages yet: open it by its address, `https://tinfirm.example.com/c/<company id>/spend`, with your company's id as in your inbox's address. Owners and Admins find it under **Models and spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
+Your budget is on **Accounts**, in its **Budget** tab. **What your turns cost** there opens **My spend**. Owners and Admins find everyone's under **Models and spend** ([Model access and budgets](../admin-guide/model-access.md#spend)).
 
 ## Who pays for a turn
 
@@ -75,26 +75,25 @@ What changes:
 - It pays only for your own work. A trigger may be paid by its author's subscription only where the company allows it.
 - If you remove the host, conversations paid by its subscriptions wait until another host of yours can run them. When a subscription your settings name is gone, **New conversation** asks you to pick another payer in your settings.
 
-## The Spend page
+## What your turns cost
 
-**Spend** shows what turns cost, over a range of days. As a member you see what you paid, and the turns of the triggers you wrote or whose team you are in. Open it at `https://tinfirm.example.com/c/<company id>/spend` (see the top of this page). Its heading says *What your turns and your triggers' cost, by agent, trigger and model.*
+**My spend** shows what turns cost, over a range of days: what you paid, and the turns of the triggers you wrote or whose team you are in. Open it with **What your turns cost**, in the **Budget** tab of **Accounts**. The total stands first, with a column for each day, and beside it what your budget is and when it resets.
 
-| Role | What Spend shows |
+| Role | What you see |
 |---|---|
 | Member | The turns you paid, and those of your triggers |
-| Admin | Every turn. Other people's personal conversations are summed per person, as *Their personal conversations* |
-| Owner | Every turn; another person's personal conversation by its key, without its title |
+| Admin | Everyone's, under **Models and spend**. Other people's personal conversations are summed per person, as *Their personal conversations* |
+| Owner | Everyone's, under **Models and spend**; another person's personal conversation by its key, without its title |
 | Viewer | Nothing |
 
 How to read it:
 
-- Group the rows by **Person**, **Agent**, **Trigger**, **Model** or **Time**, then optionally by one more (**Then by**). Over time, choose **Per** **Days**, **Weeks** or **Months**.
-- **From** and **Until (not included)** set the range: this month at first, at most 366 days.
-- **Only some** narrows it by **Agent**, **Trigger**, **Model** and **Counted from**; Owners and Admins also by **Who paid** and **Who acted**.
-- Each row shows its **Turns**, **Tokens** and **Cost**, with a **Total**. Days are in your browser's time zone, and a turn counts on the day it ended. A conversation of yours links to it.
-- **CSV** saves the same rows as a file. Each export is recorded in the audit log.
+- Choose **Agent**, **Trigger**, **Model** or **Time**. Each row shows its **Turns**, **Tokens** and **Cost**, with a bar of its share. Over time, choose **Days**, **Weeks** or **Months**.
+- Choose a row to see its own spend by something else. What you look at stands as a chip; choose the chip to see everything again. A conversation of yours opens.
+- **Filter** sets the days, **From** and **Until**, both included: this month at first, at most 366 days. It adds a second grouping, **Then by**, and narrows the turns by **Agent**, **Trigger**, **Model** and **Counted from**. Days are in your browser's time zone, and a turn counts on the day it ended.
+- **Download** saves the same rows as a CSV file. Each export is recorded in the audit log.
 
-Where a cost comes from, **Counted from** tells: **The gateway's records**, the usual source; **Tinfirm's own count**, when the gateway's logs could not be read, shown apart as *by Tinfirm's count*; or **Subscriptions (reported, not metered)**, which have tokens and no cost.
+Where a cost comes from, **Counted from** tells: **The gateway's records**, the usual source; **Tinfirm's own count**, when the gateway's logs could not be read, shown apart as *by Tinfirm's count*; or **Subscriptions (reported, not metered)**, which have tokens and no cost, in a row of their own, *On members' subscriptions*.
 
 ## What one conversation cost
 
@@ -102,4 +101,4 @@ The **Cost** section beside a conversation shows what it cost so far, with its t
 
 ## From your AI client
 
-An AI client connected to Tinfirm reads the spend you may see with `get_spend`, as the **Spend** page shows it. See [Work with Tinfirm from your AI client](ai-clients.md).
+An AI client connected to Tinfirm reads the spend you may see with `get_spend`, as **My spend** shows it. See [Work with Tinfirm from your AI client](ai-clients.md).

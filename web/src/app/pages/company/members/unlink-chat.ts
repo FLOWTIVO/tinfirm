@@ -1,6 +1,4 @@
 import { ChangeDetectionStrategy, Component, inject, input, output } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideUnlink } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
 import { removeMemberChatAccount } from '../../../api/generated/functions';
@@ -16,24 +14,21 @@ import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
  * again; their open direct-message conversations stay.
  */
 @Component({
-  selector: 'app-member-chat-account',
-  imports: [ConfirmDialog, NgIcon, HlmButton],
-  providers: [provideIcons({ lucideUnlink })],
+  selector: 'app-unlink-chat',
+  imports: [ConfirmDialog, HlmButton],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'inline-flex' },
   template: `
     <button
       hlmBtn
-      variant="ghost"
-      size="xs"
+      variant="outline"
+      size="sm"
       type="button"
-      class="max-sm:h-10"
       aria-haspopup="dialog"
       data-testid="remove-member-chat-account"
       (click)="removing.ask(account())"
     >
-      <ng-icon name="lucideUnlink" aria-hidden="true" />
-      Remove link<span class="sr-only"> on {{ account().systemName }}</span>
+      Unlink<span class="sr-only"> on {{ account().systemName }}</span>
     </button>
 
     <app-confirm-dialog
@@ -52,7 +47,7 @@ import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
     </app-confirm-dialog>
   `,
 })
-export class MemberChatAccount {
+export class UnlinkChat {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
   private readonly current = inject(CurrentCompany);

@@ -2,18 +2,19 @@ import type { KillSwitchCount, SpendKey } from '../api/generated/models';
 import { anAmounts, anErasure } from '../testing/fixtures';
 import {
   conversationIdOf,
-  costPhrase,
   erasedPhrase,
   monthRange,
   parseThresholds,
   remainsLabel,
   spendKeyLabel,
+  sourcesPhrase,
   spendRangeError,
   stillOnPhrase,
   suspensionCause,
   type SuspendedWho,
   switchCountPhrase,
   switchLink,
+  usagePhrase,
 } from './governance-labels';
 
 describe('governance labels', () => {
@@ -110,12 +111,10 @@ describe('governance labels', () => {
     expect(spendKeyLabel(key)).toBe(text);
   });
 
-  it.each<[Partial<Parameters<typeof costPhrase>[0]>, string]>([
-    [{}, '$4.20'],
-    [{ relayCostUsd: 1.2 }, '$4.20 · $1.20 by Tinfirm’s count'],
-    [{ costUsd: 0, subscriptionTokens: 12_400 }, '$0.00 · 12.4K subscription tokens'],
-  ])('says what a row cost: %o', (amounts, text) => {
-    expect(costPhrase(anAmounts(amounts))).toBe(text);
+  it('says how much a row used, and what its cost is counted from', () => {
+    expect(usagePhrase(anAmounts({ runs: 1 }))).toBe('1 turn · 12.4K tokens');
+    expect(sourcesPhrase(anAmounts())).toBe('');
+    expect(sourcesPhrase(anAmounts({ relayCostUsd: 1.2 }))).toBe('$1.20 by Tinfirm’s count');
   });
 
   it.each<[string, string, string | null]>([

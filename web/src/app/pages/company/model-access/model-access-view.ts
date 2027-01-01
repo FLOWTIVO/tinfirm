@@ -8,12 +8,13 @@ import type {
   ModelSettingsRequest,
 } from '../../../api/generated/models';
 import { parseThresholds } from '../../../shared/governance-labels';
-import { formatDay, formatPeriod, formatUsd } from '../../../shared/labels';
+import { formatDay, formatPeriod, formatUsd, shortUsd } from '../../../shared/labels';
 import { joinWords, withPeriod } from '../../../shared/words';
 
 /**
- * The words of Model access (plan §5): the company's gateway, the default budget, period and models,
- * and each principal's budget. Pure functions, so that every state of the API is tested as a table.
+ * The words of Models and spend (ADR-0146): the company's gateway, everyone's budget, period and
+ * models, and each principal's budget. Pure functions, so that every state of the API is tested as a
+ * table.
  */
 
 /** Where the company's gateway stands, from `ModelSettings` alone. */
@@ -26,16 +27,11 @@ export function gatewayState(settings: ModelSettings): GatewayState {
   return settings.testedAt ? 'CHANGED' : 'UNTESTED';
 }
 
-/**
- * The gateway's status card. A gateway that waits for its test is `warning`, a failed test is
- * destructive, a ready gateway quiet success; never orange (DESIGN.md, Scarce Orange): the card's
- * steps say what to do.
- */
+/** The gateway's state in a word, with what it means for the work that budgets pay for. */
 export interface GatewayStatusView {
   readonly state: GatewayState;
-  readonly tone: 'warning' | 'failed' | 'ready';
-  /** The chip's word: "Ready", "Not set up", "Not tested", "Test failed". */
-  readonly chip: string;
+  /** Orange where an admin must set it up or test it; red for a failed test. */
+  readonly tone: 'human' | 'fail' | 'good';
   readonly title: string;
   readonly text: string;
 }
@@ -46,42 +42,37 @@ export function gatewayStatus(settings: ModelSettings): GatewayStatusView {
     case 'NOT_CONFIGURED':
       return {
         state,
-        tone: 'warning',
-        chip: 'Not set up',
-        title: 'Model access is not set up',
-        text: 'Until a gateway is set up and passes its test, every new conversation is refused: no budget can pay for it.',
+        tone: 'human',
+        title: 'No model gateway yet',
+        text: 'Agents reach the models through it. Until one is set up and tested, every new conversation is refused.',
       };
     case 'UNTESTED':
       return {
         state,
-        tone: 'warning',
-        chip: 'Not tested',
-        title: 'Test the gateway',
-        text: 'It is saved but not tested yet. Until a test passes, nothing is paid by a budget, and new conversations on a budget are refused.',
+        tone: 'human',
+        title: 'Not tested',
+        text: 'Until a test passes, nothing is paid by a budget, and new conversations on a budget are refused.',
       };
     case 'CHANGED':
       return {
         state,
-        tone: 'warning',
-        chip: 'Not tested',
-        title: 'Test the gateway again',
-        text: 'The gateway or its admin key changed since its last test. Until a test passes, nothing is paid by a budget.',
+        tone: 'human',
+        title: 'Test it again',
+        text: 'The gateway or its admin key changed since its last test. Nothing is paid by a budget until a test passes.',
       };
     case 'FAILED':
       return {
         state,
-        tone: 'failed',
-        chip: 'Test failed',
+        tone: 'fail',
         title: 'The last test failed',
         text: failedText(settings.lastError ?? 'The gateway did not answer as expected'),
       };
     case 'READY':
       return {
         state,
-        tone: 'ready',
-        chip: 'Ready',
-        title: GATEWAY_NAMES[settings.gateway],
-        text: 'The gateway passed its test: turns paid by a budget may start.',
+        tone: 'good',
+        title: 'Ready',
+        text: 'Turns paid by a budget may start.',
       };
   }
 }
@@ -91,80 +82,23 @@ export function failedText(reason: string): string {
   return `${withPeriod(reason)} Nothing is paid by a budget until a test passes.`;
 }
 
-/** The rail's line for the gateway: "Bundled · ready", "Your own · test failed", "Not set up". */
-export function gatewayRailDetail(settings: ModelSettings): string {
-  const state = gatewayState(settings);
-  if (state === 'NOT_CONFIGURED') return 'Not set up';
-  const which =
-    settings.gateway === 'PROVIDED'
-      ? 'Your gateway'
-      : settings.gateway === 'EXTERNAL'
-        ? 'Your own'
-        : 'Bundled';
-  const how = state === 'READY' ? 'ready' : state === 'FAILED' ? 'test failed' : 'not tested';
-  return `${which} · ${how}`;
-}
-
-/** One of the three steps a gateway that is not ready shows: choose, set up, test. */
-export interface GatewayStep {
-  readonly title: string;
-  readonly detail: string;
-  readonly state: 'done' | 'now' | 'todo' | 'failed';
-}
-
-/** The steps to model access, where the gateway stands; `defaults` names what a setup saves. */
-export function gatewaySteps(
-  state: GatewayState,
-  gateway: ModelGateway,
-  defaults: string,
-): GatewayStep[] {
-  const configured = state !== 'NOT_CONFIGURED';
-  return [
-    {
-      title: 'Choose the model gateway',
-      detail: `${GATEWAY_LABELS[gateway]}, below`,
-      state: 'done',
-    },
-    {
-      title: 'Set it up',
-      detail: `Saves the gateway and the defaults of every key: ${defaults}`,
-      state: configured ? 'done' : 'now',
-    },
-    {
-      title: 'Test it',
-      detail:
-        gateway === 'PROVIDED'
-          ? 'Then enter the key your gateway team made for each member and service account'
-          : 'Then every member and service account gets a key, and conversations may start',
-      state: !configured ? 'todo' : state === 'FAILED' ? 'failed' : 'now',
-    },
-  ];
-}
-
+/** Where the keys come from: each gateway as the page offers it, and what an admin does for it. */
 export const GATEWAY_LABELS: Record<ModelGateway, string> = {
-  BUNDLED: 'Bundled',
+  BUNDLED: 'The LiteLLM of this deployment',
   EXTERNAL: 'Your own LiteLLM',
   PROVIDED: 'Keys from your gateway',
 };
 
-/** The gateway as the status card names it. */
-export const GATEWAY_NAMES: Record<ModelGateway, string> = {
-  BUNDLED: 'Bundled LiteLLM',
-  EXTERNAL: 'Your own LiteLLM',
-  PROVIDED: 'Your own gateway, keys from its team',
+export const GATEWAY_NOTES: Record<ModelGateway, string> = {
+  BUNDLED: 'Nothing to enter',
+  EXTERNAL: 'Tinfirm makes a key for each person',
+  PROVIDED: 'You paste a key for each person',
 };
 
 /** A provided gateway's product, as the form names it (ADR-0094). */
 export const VENDOR_LABELS: Record<ModelGatewayVendor, string> = {
   LITELLM: 'LiteLLM',
   GENERIC: 'Another gateway',
-};
-
-export const GATEWAY_DESCRIPTIONS: Record<ModelGateway, string> = {
-  BUNDLED: 'The LiteLLM that comes with this Tinfirm deployment. Nothing to enter.',
-  EXTERNAL: 'Your company’s own LiteLLM, by its admin URL and a master or admin key.',
-  PROVIDED:
-    'Your company’s own gateway, by its model URL. Its team makes a key for each person, which you enter here.',
 };
 
 /**
@@ -206,20 +140,24 @@ export function periodPhrase(value: string): string {
   return formatPeriod(value);
 }
 
-/** "$50.00 per 30 days". */
+/** "$50 every 30 days". */
 export function budgetPhrase(budgetUsd: number, period: string): string {
-  return `${formatUsd(budgetUsd)} per ${periodPhrase(period)}`;
+  return `${shortUsd(budgetUsd)} every ${periodPhrase(period)}`;
 }
 
-/** "Every model the gateway serves", or the names. */
+/** "Every model", "Only claude-haiku-4-5", or "Only 3 models". */
 export function modelsPhrase(models: readonly string[]): string {
-  return models.length === 0 ? 'Every model the gateway serves' : models.join(', ');
+  if (models.length === 0) return 'Every model';
+  return models.length === 1 ? `Only ${models[0]}` : `Only ${models.length} models`;
 }
 
-/** "$50", "$12.50": an amount as short as it reads, for a line that sums a setting up. */
-export function shortUsd(amount: number): string {
-  return Number.isInteger(amount) ? `$${amount.toLocaleString('en-US')}` : formatUsd(amount);
+/** "80%", "80% and 100%": when a person is told of their own budget. */
+export function alertsPhrase(thresholds: readonly number[] | null | undefined): string {
+  return joinWords((thresholds ?? DEFAULT_THRESHOLDS).map((percent) => `${percent}%`));
 }
+
+/** What a company that never changed its alerts has. */
+export const DEFAULT_THRESHOLDS: readonly number[] = [80, 100];
 
 // --- The settings form ---------------------------------------------------------------------------
 
@@ -258,7 +196,7 @@ export function settingsForm(settings: ModelSettings): SettingsForm {
     periodUnit: period.unit,
     modelsLimited: settings.defaultModels.length > 0,
     models: [...settings.defaultModels],
-    thresholds: (settings.budgetAlertThresholds ?? [80, 100]).join(', '),
+    thresholds: (settings.budgetAlertThresholds ?? DEFAULT_THRESHOLDS).join(', '),
     monthlyAlert:
       settings.monthlyAlertUsd === null || settings.monthlyAlertUsd === undefined
         ? ''
@@ -361,7 +299,7 @@ export function settingsRequest(form: SettingsForm, stored?: ModelSettings): Mod
     defaultModels: form.modelsLimited ? [...form.models] : [],
   };
   const thresholds = parseThresholds(form.thresholds);
-  const storedThresholds = stored?.budgetAlertThresholds ?? [80, 100];
+  const storedThresholds = stored?.budgetAlertThresholds ?? DEFAULT_THRESHOLDS;
   if (thresholds && (!stored || thresholds.join() !== storedThresholds.join())) {
     request.budgetAlertThresholds = thresholds;
   }
@@ -397,22 +335,7 @@ export type SettingsChange =
   | 'thresholds'
   | 'monthlyAlert';
 
-/** Each change by the name the unsaved-changes bar gives it, in the page's order. */
-export const CHANGE_NAMES: Record<SettingsChange, string> = {
-  gateway: 'Gateway',
-  adminUrl: 'Admin URL',
-  adminKey: 'Admin key',
-  modelUrl: 'Model URL',
-  vendor: 'Gateway product',
-  memberKeys: 'Members’ own keys',
-  budget: 'Default budget',
-  period: 'Budget period',
-  models: 'Default models',
-  thresholds: 'Alert thresholds',
-  monthlyAlert: 'Monthly alert',
-};
-
-/** The changes, and the problems, of the Gateway section; the rest are the Default budget's. */
+/** What belongs to the gateway; the rest is everyone's budget and the alerts. */
 export const GATEWAY_FIELDS: readonly (SettingsChange | SettingsField)[] = [
   'gateway',
   'adminUrl',
@@ -422,7 +345,7 @@ export const GATEWAY_FIELDS: readonly (SettingsChange | SettingsField)[] = [
   'memberKeys',
 ];
 
-/** What the form changes from the stored settings, in the page's order. */
+/** What the form changes from the stored settings. */
 export function settingsChanges(form: SettingsForm, settings: ModelSettings): SettingsChange[] {
   const stored = settingsForm(settings);
   const external = form.gateway === 'EXTERNAL';
@@ -449,75 +372,13 @@ export function settingsChanges(form: SettingsForm, settings: ModelSettings): Se
     thresholds:
       thresholds === null
         ? form.thresholds.trim() !== stored.thresholds
-        : thresholds.join() !== (settings.budgetAlertThresholds ?? [80, 100]).join(),
+        : thresholds.join() !== (settings.budgetAlertThresholds ?? DEFAULT_THRESHOLDS).join(),
     monthlyAlert:
       monthlyText && monthly === null
         ? true
         : (monthly ?? null) !== (settings.monthlyAlertUsd ?? null),
   };
-  return (Object.keys(CHANGE_NAMES) as SettingsChange[]).filter((key) => changed[key]);
-}
-
-/** What a changed setting was, beside its field ("was $50.00"); none before a first setup. */
-export function settingsWas(
-  changes: readonly SettingsChange[],
-  settings: ModelSettings,
-): Partial<Record<SettingsChange, string>> {
-  if (!settings.configured) return {};
-  const was: Partial<Record<SettingsChange, string>> = {};
-  for (const change of changes) {
-    switch (change) {
-      case 'gateway':
-        was.gateway = {
-          BUNDLED: 'Bundled',
-          EXTERNAL: 'your own LiteLLM',
-          PROVIDED: 'keys from your gateway',
-        }[settings.gateway];
-        break;
-      case 'vendor':
-        was.vendor = VENDOR_LABELS[settings.vendor];
-        break;
-      case 'memberKeys':
-        was.memberKeys = settings.memberKeys ? 'allowed' : 'not allowed';
-        break;
-      case 'budget':
-        was.budget = formatUsd(settings.defaultBudgetUsd);
-        break;
-      case 'period':
-        was.period = periodPhrase(settings.budgetPeriod);
-        break;
-      case 'models':
-        was.models = settings.defaultModels.length
-          ? settings.defaultModels.join(', ')
-          : 'every model';
-        break;
-      case 'thresholds':
-        was.thresholds = (settings.budgetAlertThresholds ?? [80, 100]).join(', ');
-        break;
-      case 'monthlyAlert':
-        was.monthlyAlert =
-          settings.monthlyAlertUsd === null || settings.monthlyAlertUsd === undefined
-            ? 'no alert'
-            : formatUsd(settings.monthlyAlertUsd);
-        break;
-    }
-  }
-  return was;
-}
-
-/**
- * The rail's line for the default budget, from the form as typed where it may be saved:
- * "$50 per 30 days · alerts at 80%, 100%".
- */
-export function defaultsRailDetail(form: SettingsForm, settings: ModelSettings): string {
-  const budget = parseUsd(form.budget) ?? settings.defaultBudgetUsd;
-  const count = form.periodCount.trim();
-  const period = /^[1-9][0-9]{0,3}$/.test(count)
-    ? periodPhrase(`${Number(count)}${form.periodUnit}`)
-    : periodPhrase(settings.budgetPeriod);
-  const thresholds = parseThresholds(form.thresholds) ??
-    settings.budgetAlertThresholds ?? [80, 100];
-  return `${shortUsd(budget)} per ${period} · alerts at ${thresholds.map((t) => `${t}%`).join(', ')}`;
+  return (Object.keys(changed) as SettingsChange[]).filter((key) => changed[key]);
 }
 
 /** A principal whose key a change of the defaults may reach. */
@@ -554,8 +415,7 @@ export function reachPhrase(
   const reached = keyed.filter(reaches);
   if (reached.length === 0) return null;
   const kept = keyed.filter((p) => !reaches(p));
-  const keys = reached.length === 1 ? '1 key' : `${reached.length} keys`;
-  let text = `Saving reaches ${keys} at once: ${namesPhrase(reached.map((p) => p.name))}.`;
+  let text = `Changes the ${reached.length === 1 ? 'key' : 'keys'} of ${namesPhrase(reached.map((p) => p.name))} at once.`;
   if (kept.length) {
     const keeps =
       kept.length === 1 ? (kept[0].member ? 'keeps their own' : 'keeps its own') : 'keep their own';
@@ -581,103 +441,66 @@ export function modelChoices(
 
 // --- A principal's budget ------------------------------------------------------------------------
 
-/** A principal's key, in words; null when nothing needs saying. A spent budget is destructive. */
-export function keyStatusPhrase(view: ModelAccessView): {
-  tone: 'muted' | 'warning' | 'destructive';
-  text: string;
-} | null {
-  const status: ModelKeyStatus | null | undefined = view.keyStatus;
-  switch (status) {
-    case 'OK':
-      return null;
-    case 'BUDGET_SPENT': {
-      const day = formatDay(view.budgetResetsAt);
-      return {
-        tone: 'destructive',
-        text: day ? `New turns refused until ${day}` : 'New turns refused',
-      };
-    }
-    case 'BLOCKED':
-      return { tone: 'muted', text: 'Blocked while suspended' };
-    case 'ERROR':
-      return {
-        tone: 'destructive',
-        text: view.lastError ? `Key error: ${view.lastError}` : 'Key error',
-      };
-    default:
-      return {
-        tone: 'muted',
-        text: view.gatewayConfigured ? 'No key yet' : 'No key until the gateway passes its test',
-      };
-  }
-}
-
 /** How much of a budget is spent: below 80 % it is fine, from 80 % near its limit, then spent. */
 export type BudgetState = 'ok' | 'near' | 'spent';
 
 /** The share of a budget at which it is near its limit. */
 export const NEAR_LIMIT = 0.8;
 
-/** A principal's budget as its spend bar shows it. */
+/** A principal's budget as its bar shows it. */
 export interface BudgetMeter {
   readonly state: BudgetState;
-  /** 0 to 100, the bar's width. */
-  readonly percent: number;
-  /** "$43.10 of $50.00", or "Nothing spent yet". */
-  readonly amount: string;
-  /** "86%", or "Spent". */
-  readonly label: string;
-  /** Under the bar: the reset, the limit, or what the key's status says. */
-  readonly note: string;
-  readonly noteTone: 'faint' | 'muted' | 'warning' | 'destructive';
-  /** Whether the note says the key's status, rather than when the budget resets. */
-  readonly keyNote: boolean;
+  /** 0 to 1, the bar's share. */
+  readonly share: number;
+  readonly tone: 'muted' | 'warn' | 'fail';
+  /** "$43.10", of "$50". */
+  readonly spent: string;
+  readonly limit: string;
 }
 
 /**
- * A budget's spend bar (`spentUsd` against `budgetUsd`): neutral below 80 %, warning from 80 %,
- * destructive once spent, when the gateway refuses new turns until the reset. `budgetUsd` overrides
- * the budget, for a dialog that shows the one being typed.
+ * A budget's bar (`spentUsd` against `budgetUsd`): neutral below 80 %, amber from 80 %, red once
+ * spent, when the gateway refuses new turns until the reset. `budgetUsd` overrides the budget, for a
+ * panel that shows the one being typed.
  */
 export function budgetMeter(view: ModelAccessView, budgetUsd = view.budgetUsd): BudgetMeter {
-  const spent = view.spentUsd ?? null;
-  const ratio = spent === null ? 0 : budgetUsd > 0 ? spent / budgetUsd : 1;
+  const spent = view.spentUsd ?? 0;
+  const ratio = budgetUsd > 0 ? spent / budgetUsd : view.spentUsd == null ? 0 : 1;
   const state: BudgetState =
-    view.keyStatus === 'BUDGET_SPENT' || (spent !== null && spent >= budgetUsd)
-      ? 'spent'
-      : ratio >= NEAR_LIMIT
-        ? 'near'
-        : 'ok';
-  const percent = state === 'spent' ? 100 : Math.min(100, Math.round(ratio * 100));
-  const day = formatDay(view.budgetResetsAt);
-  const key = keyStatusPhrase(view);
-  let note: string;
-  let noteTone: BudgetMeter['noteTone'];
-  if (key && view.keyStatus !== 'BUDGET_SPENT') {
-    note = key.text;
-    noteTone = key.tone;
-  } else if (state === 'spent') {
-    note = day ? `New turns refused until ${day}` : 'New turns refused';
-    noteTone = 'destructive';
-  } else if (state === 'near') {
-    note = day ? `Near the limit · resets ${day}` : 'Near the limit';
-    noteTone = 'warning';
-  } else {
-    note = day ? `Resets ${day}` : '';
-    noteTone = 'faint';
-  }
+    view.keyStatus === 'BUDGET_SPENT' || ratio >= 1 ? 'spent' : ratio >= NEAR_LIMIT ? 'near' : 'ok';
   return {
     state,
-    percent,
-    amount: spent === null ? 'Nothing spent yet' : `${formatUsd(spent)} of ${formatUsd(budgetUsd)}`,
-    label: state === 'spent' ? 'Spent' : `${percent}%`,
-    note,
-    noteTone,
-    keyNote: !!key,
+    share: state === 'spent' ? 1 : ratio,
+    tone: state === 'spent' ? 'fail' : state === 'near' ? 'warn' : 'muted',
+    spent: formatUsd(spent),
+    limit: shortUsd(budgetUsd),
   };
 }
 
-/** The budget dialog's choices: the company's default, or the principal's own. */
+/** What a budget's row says first: how much of it is spent, or what is wrong with its key. */
+export function budgetStateText(view: ModelAccessView): {
+  tone: 'warn' | 'fail' | 'muted';
+  text: string;
+} | null {
+  const status: ModelKeyStatus | null | undefined = view.keyStatus;
+  if (status === 'BLOCKED') return { tone: 'muted', text: 'Blocked while suspended' };
+  if (status === 'ERROR') {
+    return { tone: 'fail', text: view.lastError ? `Key error: ${view.lastError}` : 'Key error' };
+  }
+  if (!status) {
+    return {
+      tone: 'muted',
+      text: view.gatewayConfigured ? 'No key yet' : 'No key until the gateway passes its test',
+    };
+  }
+  const meter = budgetMeter(view);
+  if (meter.state === 'spent') return { tone: 'fail', text: 'Spent' };
+  return meter.state === 'near'
+    ? { tone: 'warn', text: `${Math.round(meter.share * 100)}%` }
+    : null;
+}
+
+/** The budget panel's choices: the company's default, or the principal's own. */
 export interface BudgetForm {
   budgetOwn: boolean;
   budget: string;

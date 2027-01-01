@@ -9,7 +9,7 @@ import {
 } from '@angular/router';
 import type { CurrentUser, Role } from '../api/generated/models';
 import { currentUser } from '../testing/test-helpers';
-import { companyAdminGuard, companyMemberGuard } from './company-guards';
+import { companyAdminGuard, companyMemberGuard, companySpendGuard } from './company-guards';
 import { Session } from './session';
 
 describe('company route guards', () => {
@@ -61,6 +61,13 @@ describe('company route guards', () => {
     user = (row.user as () => CurrentUser)();
     expect(await outcome(companyAdminGuard)).toBe(row.admin);
     expect(await outcome(companyMemberGuard)).toBe(row.member);
+  });
+
+  it('sends a member from the company’s spend to their own', async () => {
+    user = as('MEMBER');
+    expect(await outcome(companySpendGuard)).toBe('/c/c1/accounts/spend');
+    user = as('ADMIN');
+    expect(await outcome(companySpendGuard)).toBe(true);
   });
 
   it('reads the role of the company in the URL, not of another membership', async () => {

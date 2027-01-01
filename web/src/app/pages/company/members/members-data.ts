@@ -1,6 +1,7 @@
-import { computed, effect, inject, Injectable, resource, signal, untracked } from '@angular/core';
+import { computed, effect, inject, Injectable, resource, signal } from '@angular/core';
 import { Api } from '../../../api/generated/api';
 import {
+  getDeparture,
   getGroup,
   listGroups,
   listMemberAccounts,
@@ -16,26 +17,24 @@ import type {
 } from '../../../api/generated/models';
 import { loadEach } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
+import { eachResource } from '../../../core/each-resource';
 import { pagedResource } from '../../../core/paged-resource';
 import { can } from '../../../core/permissions';
+import { openItems } from './departure-view';
 import { onlyOwnerId } from './members-view';
 
 const PAGE_SIZE = 100;
-/** How many members' accounts, or groups, the page reads at a time. */
+/** How many groups' members the page reads at a time. */
 const READS_AT_A_TIME = 6;
-
-/** A member's accounts as the list holds them: loading, read, or failed. */
-export interface MemberAccounts {
-  readonly items: readonly MemberAccount[] | null;
-  readonly error: unknown;
-}
+/** How many of those who left the list says what waits of, one read each. */
+const LEFT_READ = 50;
 
 /**
- * What Members and its Groups tab read (plan §5), held once for both: the members, the groups, each
- * member's accounts on company systems (status only, I4) and the members who left whose checklist
- * is open. The API lists members without their accounts and groups without their members, so each
- * member's accounts are read (six at a time) once the list is in, and each group's members once a
- * member or the groups' rows need them. Provided by the Members page.
+ * What the pages of People read (ADR-0146), held once by each of its lists and shared with the page
+ * that opens beside it: the members, the groups, each member's accounts on company systems (status
+ * only, I4) and the members who left whose checklist is open. The API lists members without their
+ * accounts, groups without their members and those who left without what waits, so each is read for
+ * its row once a page asks for it.
  */
 @Injectable()
 export class MembersData {
@@ -45,91 +44,90 @@ export class MembersData {
   readonly canManage = computed(() => can.manageMembers(this.current.access()));
   readonly canManageGroups = computed(() => can.manageGroups(this.current.access()));
 
+  // --- Members ------------------------------------------------------------------------------------
+
   readonly members = pagedResource<Member, string>({
     params: () => this.current.id(),
     load: (companyId, cursor) =>
       this.api.invoke(listMembers, { companyId, limit: PAGE_SIZE, cursor }),
   });
-
-  /** The only owner, once every member is loaded: their role and membership stay until another owner exists. */
+  /** The only owner, once every member is loaded: they stay until another owner exists. */
   readonly onlyOwner = computed(() => onlyOwnerId(this.members.items(), !this.members.hasMore()));
+
+  /** The member whose page is open: read on until the list holds them. */
+  private readonly sought = signal<string | null>(null);
+
+  constructor() {
+    effect(() => {
+      const userId = this.sought();
+      if (!userId || this.members.failed() || this.members.moreFailed()) return;
+      if (!this.members.items().some((m) => m.userId === userId) && this.members.hasMore()) {
+        this.members.loadMore();
+      }
+    });
+  }
+
+  seek(userId: string): void {
+    this.sought.set(userId);
+  }
+
+  // --- Each member's accounts -----------------------------------------------------------------------
+
+  private readonly accountsWanted = signal(false);
+  /** Each member's accounts, once the list shows them. */
+  readonly accounts = eachResource<readonly MemberAccount[]>({
+    params: () => {
+      const companyId = this.current.id();
+      const sought = this.sought();
+      if (!companyId || !this.canManage()) return undefined;
+      const ids = this.accountsWanted() ? this.members.items().map((m) => m.userId) : [];
+      return { companyId, ids: sought && !ids.includes(sought) ? [...ids, sought] : ids };
+    },
+    load: async (companyId, userId) =>
+      (await this.api.invoke(listMemberAccounts, { companyId, userId })).items,
+  });
+
+  wantAccounts(): void {
+    this.accountsWanted.set(true);
+  }
+
+  // --- Who left -------------------------------------------------------------------------------------
+
+  readonly left = resource({
+    params: () => (this.canManage() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) => this.api.invoke(listOpenDepartures, { companyId }),
+  });
+  /** The members who left and whose checklist is still open (the package 6 contract, §5.5). */
+  readonly departures = computed<readonly DepartureSummary[]>(() =>
+    this.left.hasValue() ? (this.left.value()?.items ?? []) : [],
+  );
+  /** For the tabs of the place: how many who left still need someone. */
+  readonly needs = computed(() => ({ left: this.departures().length }));
+
+  private readonly waitingWanted = signal(false);
+  /** How many things of each who left need someone. */
+  readonly waiting = eachResource<number>({
+    params: () => {
+      const companyId = this.current.id();
+      if (!companyId || !this.waitingWanted()) return undefined;
+      const ids = this.departures().map((d) => d.principalId);
+      return { companyId, ids: ids.slice(0, LEFT_READ) };
+    },
+    load: async (companyId, principalId) =>
+      openItems(await this.api.invoke(getDeparture, { companyId, principalId })),
+  });
+
+  wantWaiting(): void {
+    this.waitingWanted.set(true);
+  }
+
+  // --- Groups --------------------------------------------------------------------------------------
 
   readonly groups = pagedResource<GroupSummary, string>({
     params: () => this.current.id(),
     load: (companyId, cursor) =>
       this.api.invoke(listGroups, { companyId, limit: PAGE_SIZE, cursor }),
   });
-
-  private readonly openDepartures = resource({
-    params: () => (this.canManage() ? this.current.id() : undefined),
-    loader: ({ params: companyId }) => this.api.invoke(listOpenDepartures, { companyId }),
-  });
-  /** The members who left and whose checklist is still open (the package 6 contract, §5.5). */
-  readonly departures = computed<readonly DepartureSummary[]>(() =>
-    this.openDepartures.hasValue() ? (this.openDepartures.value()?.items ?? []) : [],
-  );
-
-  // --- Each member's accounts -------------------------------------------------------------------
-
-  private readonly accounts = signal<ReadonlyMap<string, MemberAccounts>>(new Map());
-  /** The members whose accounts were asked for, in the company they were asked in. */
-  private asked = new Set<string>();
-  private askedIn: string | undefined;
-
-  constructor() {
-    effect(() => {
-      const companyId = this.current.id();
-      const manage = this.canManage();
-      const ids = this.members.items().map((m) => m.userId);
-      untracked(() => {
-        if (companyId !== this.askedIn) {
-          this.askedIn = companyId;
-          this.asked = new Set();
-          this.accounts.set(new Map());
-        }
-        if (!companyId || !manage) return;
-        const fresh = ids.filter((id) => !this.asked.has(id));
-        if (fresh.length) void this.readAccounts(companyId, fresh);
-      });
-    });
-  }
-
-  /** The accounts of a member, or null before they were asked for. */
-  accountsOf(userId: string): MemberAccounts | null {
-    return this.accounts().get(userId) ?? null;
-  }
-
-  /** Reads a member's accounts again, after a link is removed or when their dialog opens. */
-  reloadAccounts(userId: string): void {
-    const companyId = this.current.id();
-    if (companyId && this.canManage()) void this.readAccounts(companyId, [userId], true);
-  }
-
-  private async readAccounts(companyId: string, ids: string[], keep = false): Promise<void> {
-    ids.forEach((id) => this.asked.add(id));
-    this.accounts.update((map) => {
-      const next = new Map(map);
-      for (const id of ids) {
-        const before = next.get(id);
-        next.set(id, { items: keep ? (before?.items ?? null) : null, error: null });
-      }
-      return next;
-    });
-    await loadEach(ids, READS_AT_A_TIME, async (userId) => {
-      let state: MemberAccounts;
-      try {
-        const list = await this.api.invoke(listMemberAccounts, { companyId, userId });
-        state = { items: list.items, error: null };
-      } catch (error) {
-        state = { items: null, error };
-      }
-      if (this.askedIn !== companyId) return;
-      this.accounts.update((map) => new Map(map).set(userId, state));
-    });
-  }
-
-  // --- Each group's members ---------------------------------------------------------------------
-
   private readonly groupsWanted = signal(false);
   private readonly groupIds = computed(() =>
     this.groups
@@ -138,7 +136,7 @@ export class MembersData {
       .join(','),
   );
 
-  /** Every loaded group with its members (`getGroup`), once a dialog or the groups' rows ask. */
+  /** Every loaded group with its members (`getGroup`), once a page asks for them. */
   readonly groupDetails = resource({
     params: () => {
       const companyId = this.current.id();
@@ -164,6 +162,14 @@ export class MembersData {
   groupOf(groupId: string): Group | null {
     const all = this.groupDetails.hasValue() ? this.groupDetails.value() : null;
     return all?.find((g) => g.id === groupId) ?? null;
+  }
+
+  /** The groups the member is in; null until every group's members are read. */
+  groupsOf(userId: string): readonly Group[] | null {
+    if (!this.groupDetails.hasValue()) return null;
+    return (this.groupDetails.value() ?? []).filter((g) =>
+      g.members.some((m) => m.userId === userId),
+    );
   }
 
   /** A group as the server answered a change: its row and its members follow at once. */

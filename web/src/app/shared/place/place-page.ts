@@ -30,8 +30,8 @@ import { PlaceTabs } from './place-tabs';
       </h1>
       <ng-content select="[pageActions]" />
     </div>
-    @if (!beside()) {
-      <app-place-tabs class="md:pb-3.5" [id]="id()" />
+    @if (!beside() && tabs()) {
+      <app-place-tabs class="md:pb-3.5" [id]="id()" [needs]="needs()" />
     }
     <div
       class="flex shrink-0 flex-wrap items-center gap-2.5 py-2.5 empty:hidden max-md:px-4 md:pt-0 md:pb-3"
@@ -54,6 +54,10 @@ export class PlacePage {
   /** The title, where it is not the place's name. */
   readonly heading = input<string>();
   readonly beside = input(false);
+  /** A page under one of the place's pages has no tabs. */
+  readonly tabs = input(true);
+  /** How much on a page of the place needs someone, by the page's path. */
+  readonly needs = input<Readonly<Record<string, number>>>({});
   /** Takes more room than a list of rows needs. */
   readonly wide = input(false);
   /** On a phone the content is cards on the ground, rather than one white sheet. */

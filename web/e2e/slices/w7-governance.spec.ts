@@ -176,25 +176,31 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     const admin = await api('admin');
     const dave = seed.people.dave;
     try {
-      await openPage(page, appPath('/members'), 'Members');
+      await openPage(page, appPath('/members'), 'People');
       const row = page.getByTestId(`member-${dave.email}`);
-      await row.getByRole('button').click();
-      const member = page.getByTestId('member-dialog');
-      await member.getByTestId('suspend-member').click();
-      const dialog = page.getByTestId('suspend-member-dialog');
-      await dialog.getByLabel('Reason').fill('His laptop was stolen');
-      await dialog.getByTestId('suspend-member-dialog-confirm').click();
-      await expect(row.getByTestId('member-suspended')).toBeVisible();
-      await expect(member.getByTestId('resume-member')).toBeVisible();
+      await row.getByRole('link').click();
+      await page.getByTestId('member-actions').click();
+      await page.getByTestId('suspend').click();
+      const panel = page.getByTestId('suspend-member-panel');
+      await panel.getByLabel('Reason').fill('His laptop was stolen');
+      await panel.getByTestId('confirm-suspend').click();
+      await expect(page.getByTestId('member-suspended')).toBeVisible();
+      await expect(page.getByTestId('resume-member')).toBeVisible();
       await check(page, testInfo, 'member-suspended');
-      await member.getByRole('button', { name: 'Close' }).click();
-      await expect(member).toBeHidden();
+      await openPage(page, appPath('/members'), 'People');
+      await expect(row).toContainText('Suspended');
 
-      // Nobody suspends themselves: the admin's own dialog offers nothing.
-      await page.getByTestId(`member-${seed.people.admin.email}`).getByRole('button').click();
-      await expect(member).toContainText('You cannot suspend yourself.');
-      await expect(member.getByTestId('suspend-member')).toHaveCount(0);
-      await member.getByRole('button', { name: 'Close' }).click();
+      // Nobody suspends themselves: the admin's own page says who can.
+      await openPage(
+        page,
+        appPath(`/members/${seed.people.admin.id}`),
+        seed.people.admin.displayName,
+      );
+      await page.getByTestId('member-actions').click();
+      await expect(page.getByTestId('remove')).toBeVisible();
+      await expect(page.getByTestId('suspend')).toBeDisabled();
+      await expect(page.getByTestId('suspend')).toContainText('Another admin can suspend you');
+      await page.keyboard.press('Escape');
 
       // Dave reads only the switches' page, which tells him why.
       const davePage = await pageAs('dave');
@@ -213,8 +219,9 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
       await suspended.getByRole('button', { name: `Resume ${dave.displayName}` }).click();
       await expect(suspended).toHaveCount(0);
 
-      await openPage(page, appPath('/members'), 'Members');
-      await expect(row.getByTestId('member-suspended')).toHaveCount(0);
+      await openPage(page, appPath('/members'), 'People');
+      await expect(row).toBeVisible();
+      await expect(row).not.toContainText('Suspended');
     } finally {
       await admin.raw('POST', apiPath(`/members/${dave.id}/resume`));
     }
@@ -240,75 +247,81 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     });
     try {
       await admin.post(apiPath('/members'), { email, role: 'MEMBER' });
-      await openPage(page, appPath('/members'), 'Members');
-      const row = page.getByTestId(`member-${email}`);
-      await row.getByRole('button').click();
-      await page.getByTestId('member-dialog').getByTestId('remove-member').click();
-      const dialog = page.getByRole('alertdialog', { name: `Remove ${name}?` });
-      await expect(dialog.getByTestId('departure-preview')).toContainText(
-        'Nothing else of theirs needs someone.',
+      await openPage(page, appPath('/members'), 'People');
+      await page.getByTestId(`member-${email}`).getByRole('link').click();
+      await page.getByTestId('member-actions').click();
+      await page.getByTestId('remove').click();
+      const panel = page.getByTestId('remove-member-panel');
+      await expect(panel).toContainText(`Remove ${name}?`);
+      await expect(panel.getByTestId('departure-preview')).toContainText(
+        'Nothing of theirs needs someone',
       );
       await check(page, testInfo, 'remove-preview', true);
-      await dialog.getByRole('button', { name: 'Remove member' }).click();
+      await panel.getByTestId('confirm-remove').click();
 
       await expect(page.getByRole('heading', { level: 1, name: `${name} left` })).toBeVisible();
-      await expect(page.getByTestId('departure-triggers')).toContainText('None.');
+      await expect(page.getByTestId('departure-triggers')).toContainText('None paused');
       await check(page, testInfo, 'departure');
 
-      // Members lists them while their checklist is open, and leads back to it.
-      await openPage(page, appPath('/members'), 'Members');
-      const open = page.getByTestId('open-departures');
-      await expect(open).toContainText(name);
-      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- built from the test's own values, never input
-      await open.getByRole('link', { name: new RegExp(name) }).click();
+      // Left lists them until their list is closed, and leads back to it.
+      await openPage(page, appPath('/left'), 'People');
+      const open = page.getByTestId('left-list').getByRole('link').filter({ hasText: name });
+      await expect(open).toContainText('Ready to close');
+      await check(page, testInfo, 'left');
+      await open.click();
       await expect(page.getByRole('heading', { level: 1, name: `${name} left` })).toBeVisible();
 
       await page.getByTestId('close-departure').click();
-      await expect(page.getByTestId('departure-closed')).toBeVisible();
-      await openPage(page, appPath('/members'), 'Members');
-      await expect(page.getByTestId('open-departures').filter({ hasText: name })).toHaveCount(0);
+      await expect(page).toHaveURL(/\/left$/);
+      await expect(open).toHaveCount(0);
     } finally {
       await rootApi.raw('DELETE', `/api/admin/users/${fay.id}`);
     }
   });
 
-  test('spend, and the budget alerts on model access', async ({
-    page,
-    appPath,
-    seed,
-  }, testInfo) => {
-    await openPage(page, appPath('/model-access?tab=spend'), 'Model access');
-    await expect(page.getByLabel('Group the spend')).toBeVisible();
-    await expect(page.getByTestId('spend-table').or(page.getByTestId('spend-empty'))).toBeVisible();
+  test('spend, and the alerts on budgets', async ({ page, appPath, seed }, testInfo) => {
+    await openPage(page, appPath('/spend'), 'Models and spend');
+    const shown = page.getByTestId('spend-table').or(page.getByTestId('spend-empty'));
+    await expect(shown).toBeVisible();
     await check(page, testInfo, 'spend');
-    await page.getByTestId('spend-filters').locator('summary').click();
-    await page.getByLabel('Who paid').selectOption({ label: seed.people.alice.displayName });
-    await page.getByLabel('Counted from').selectOption('GATEWAY');
-    await expect(page.getByTestId('spend-filters')).toContainText('2 set');
-    await expect(page.getByTestId('spend-table').or(page.getByTestId('spend-empty'))).toBeVisible();
-    await check(page, testInfo, 'spend-filters');
-    await page.getByTestId('spend-clear-filters').click();
+
+    // One sheet holds the days, the second grouping and the filters; a phone opens it from its head.
+    const phone = testInfo.project.name === 'phone';
+    const openFilter = () => page.getByTestId(phone ? 'spend-open-filter' : 'spend-filter').click();
+    await openFilter();
+    const filters = page.getByTestId('spend-filters');
+    await filters.getByLabel('Who paid').selectOption({ label: seed.people.alice.displayName });
+    await filters.getByLabel('Counted from').selectOption('GATEWAY');
+    await check(page, testInfo, 'spend-filters', true);
+    await filters.getByTestId('spend-show').click();
+    await expect(filters).toBeHidden();
+    await expect(page.getByTestId('spend-chips').getByRole('button')).toHaveCount(2);
+    await expect(shown).toBeVisible();
+    await page.getByTestId('spend-chip-payerId').click();
+    await expect(page.getByTestId('spend-chips').getByRole('button')).toHaveCount(1);
 
     // The radio is visually hidden inside its pill: a click on its own box lands beside the pill, so the pill's label
     // is what a person, and the test, clicks.
-    const grouping = page.getByRole('radiogroup', { name: 'Group the spend by' });
+    const grouping = page.getByRole('radiogroup', { name: 'Spend by' });
     await grouping.locator('label[data-value="agent"]').click();
     await expect(grouping.getByRole('radio', { name: 'Agent' })).toBeChecked();
-    await expect(page.getByTestId('spend-table').or(page.getByTestId('spend-empty'))).toBeVisible();
-    await page.getByLabel('Then by').selectOption('model');
-    await expect(page.getByTestId('spend-table').or(page.getByTestId('spend-empty'))).toBeVisible();
+    await expect(shown).toBeVisible();
+    await openFilter();
+    await filters.getByLabel('Then by').selectOption('model');
+    await filters.getByTestId('spend-show').click();
+    await expect(filters).toBeHidden();
+    await expect(shown).toBeVisible();
 
-    await page.getByTestId('model-access-sections').locator('[data-section="defaults"]').click();
-    const alerts = page.getByTestId('alerts');
-    await expect(alerts.getByLabel('Tell people at')).toHaveValue('80, 100');
-    await alerts.getByLabel('Tell people at').fill('80, 80');
-    // A percentage given twice is marked as it is typed, and Save waits for it.
-    await expect(alerts).toContainText('Enter 1 to 3 different percentages');
-    await expect(page.getByTestId('save-model-settings')).toBeDisabled();
-    await alerts.getByLabel('Tell people at').fill('80, 100');
-    await expect(page.getByTestId('save-model-settings')).toBeHidden();
-    await alerts.scrollIntoViewIfNeeded();
-    await check(page, testInfo, 'model-access-alerts');
+    await page.getByTestId('place-tabs').getByRole('link', { name: 'Budgets' }).click();
+    await expect(page.getByTestId('open-alerts')).toContainText('Alerts at 80% and 100%');
+    await page.getByTestId('open-alerts').click();
+    const alerts = page.getByTestId('alerts-panel');
+    await alerts.getByTestId('alert-add').click();
+    await alerts.getByLabel('Percentage of a budget').fill('150');
+    await alerts.getByLabel('Percentage of a budget').press('Enter');
+    // No budget is spent to 150%: it is refused at once.
+    await expect(alerts.getByRole('alert')).toBeVisible();
+    await check(page, testInfo, 'budget-alerts', true);
   });
 
   test(
@@ -316,7 +329,9 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     { tag: '@phone' },
     async ({ pageAs, appPath }, testInfo) => {
       const alicePage = await pageAs('alice');
-      await openPage(alicePage, appPath('/spend'), 'Spend');
+      // The company's spend sends whoever does not manage it to their own.
+      await openPage(alicePage, appPath('/spend'), 'My spend');
+      await expect(alicePage).toHaveURL(/\/accounts\/spend$/);
       await expect(
         alicePage.getByTestId('spend-table').or(alicePage.getByTestId('spend-empty')),
       ).toBeVisible();

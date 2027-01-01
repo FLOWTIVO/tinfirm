@@ -83,13 +83,13 @@ Agents keep short notes for the people and the triggers that turned memory on: [
 
 Under **Tidying**, **Model** picks that model, among those the company key allows. A small one suffices: about 5,000 tokens a month for a busy memory. With **None: duplicates only**, Tinfirm only removes duplicate notes.
 
-The company key pays for the tidying, never a person or a trigger. It is the company's own key on the model gateway; its budget and models are under [Model access](model-access.md). The section warns when tidying falls back to duplicates only:
+The company key pays for the tidying, never a person or a trigger. It is the company's own key on the model gateway; its budget and models are under [Budgets](model-access.md#the-company-key). The section warns when tidying falls back to duplicates only:
 
 - the company key no longer allows the chosen model: choose another, or widen the key's models;
 - the company key's budget is spent, until it resets;
 - the company key is blocked, or the gateway refuses it.
 
-Until the model gateway is set up under **Model access**, the list offers no model.
+Until the model gateway is set up under **Models**, the list offers no model.
 
 ## Setup assistant
 

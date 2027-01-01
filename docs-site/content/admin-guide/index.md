@@ -12,8 +12,11 @@ Owners and Admins see a second group of places in the menu, **Company**. A place
 | **Systems** | **Service accounts** | Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget. |
 | **Systems** | **Runner hosts** | The company's machines that run agents' turns in Docker, paid by a budget. |
 | **Models and spend** | **Spend** | What agents' turns cost, by person, agent, trigger, model or period. |
-| **Models and spend** | **Budgets and models** | The company's model gateway, the budgets that pay for agents' turns, and what they spent. |
-| **People** |  | The people of the company, their roles, and the groups they form. |
+| **Models and spend** | **Budgets** | What everyone may spend on models, and each budget of its own. |
+| **Models and spend** | **Models** | The company's model gateway and its models: where each runs, and whether it has a price. |
+| **People** | **Members** | The people of the company and their roles. |
+| **People** | **Groups** | The groups they form, and what each may use. |
+| **People** | **Left** | Who left, and what of theirs needs someone. |
 | **Security** | **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
 | **Security** | **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
 | **Security** | **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
@@ -28,10 +31,10 @@ On the **Work** pages, Owners and Admins also see and edit every agent, skill an
 
 A new company can do nothing until it has a way to pay for models, a machine to run on, and systems to work with. In order:
 
-1. **Model access**: under **Which model gateway**, check the gateway the company uses, and under **Default budget**, set the budget and models of every member and service account without their own. [Model access and budgets](model-access.md)
+1. **Models and spend**: on **Models**, choose the company's model gateway and test it, and on **Budgets**, set what everyone may spend. [Model access and budgets](model-access.md)
 2. **Runner hosts**: register at least one company runner host. Without one, no turn paid by a budget runs. [Company runner hosts](runner-hosts.md)
 3. **Systems**: register the systems agents should work with, add the company's credentials, and lend them to groups or service accounts. [Register systems and lend their credentials](systems.md)
-4. **Members**: add people by the email of their Tinfirm user, give each a role, and put them in groups. [Members and groups](members.md)
+4. **People**: add members by the email of their Tinfirm user, give each a role, and put them in groups. [Members and groups](members.md)
 
 Members can then make agents, connect their own accounts and start conversations: the [User guide](../user-guide/index.md) is theirs.
 

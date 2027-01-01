@@ -396,8 +396,9 @@ const DEFAULT_DESCRIPTION =
                 It pays for the work done as {{ si.name }}. Budgets are set under
                 <a
                   class="text-primary underline underline-offset-2"
-                  [routerLink]="['/c', companyId(), 'model-access']"
-                  >Model access</a
+                  [routerLink]="['/c', companyId(), 'budgets']"
+                  [queryParams]="{ open: si.id }"
+                  >Budgets</a
                 >.
               </p>
             </section>

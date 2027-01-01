@@ -38,13 +38,10 @@ export function isBreakGlass(a: CompanyAccess): boolean {
 
 /** One line per role, as the members page and the role picker say it (PLATFORM.md §4). */
 export const ROLE_DESCRIPTIONS: Record<Role, string> = {
-  OWNER: 'Everything an admin does, and the company’s retention and who else is an owner.',
-  ADMIN:
-    'Sets the company up: systems and their credentials, service accounts, groups, budgets, runner hosts and the model gateway.',
-  MEMBER:
-    'Talks to agents, defines agents and triggers, and connects their own accounts and runner host.',
-  VIEWER:
-    'Reads the conversations and results shared with their groups and sees their inbox, but starts no work and answers nothing. Holds no seat.',
+  OWNER: 'Everything an admin does, and retention and who else is an owner',
+  ADMIN: 'Sets the company up: systems, groups, budgets, runner hosts, models',
+  MEMBER: 'Talks to agents, writes agents and triggers, connects own accounts',
+  VIEWER: 'Reads what their groups share. Starts nothing, holds no seat',
 };
 
 /**

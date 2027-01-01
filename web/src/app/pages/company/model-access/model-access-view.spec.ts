@@ -6,16 +6,14 @@ import type {
 import { aModelAccess, aModelSettings, AT } from '../../../testing/fixtures';
 import {
   adminKeyRequired,
+  alertsPhrase,
   budgetForm,
   budgetMeter,
   budgetPhrase,
+  budgetStateText,
   budgetUpdate,
-  defaultsRailDetail,
-  gatewayRailDetail,
   gatewayState,
   gatewayStatus,
-  gatewaySteps,
-  keyStatusPhrase,
   modelChoices,
   modelsPhrase,
   namesPhrase,
@@ -25,13 +23,11 @@ import {
   providedKeyState,
   reachPhrase,
   type SettingsChange,
-  type SettingsForm,
   settingsChanges,
   settingsErrors,
+  type SettingsForm,
   settingsForm,
   settingsRequest,
-  settingsWas,
-  shortUsd,
 } from './model-access-view';
 
 const NOT_CONFIGURED = aModelSettings({
@@ -47,22 +43,22 @@ describe('the gateway’s state', () => {
       'not configured',
       { configured: false, relayEnabled: false, testedAt: null },
       'NOT_CONFIGURED',
-      'warning',
+      'human',
     ],
-    ['saved, never tested', { relayEnabled: false, testedAt: null }, 'UNTESTED', 'warning'],
+    ['saved, never tested', { relayEnabled: false, testedAt: null }, 'UNTESTED', 'human'],
     [
       'changed since its test',
       { relayEnabled: false, testedAt: AT.earlier, lastError: null },
       'CHANGED',
-      'warning',
+      'human',
     ],
     [
       'failed its last test',
       { relayEnabled: false, testedAt: AT.earlier, lastError: 'connection refused' },
       'FAILED',
-      'failed',
+      'fail',
     ],
-    ['tested and ready', { relayEnabled: true }, 'READY', 'ready'],
+    ['tested and ready', { relayEnabled: true }, 'READY', 'good'],
   ])('%s', (_, overrides, state, tone) => {
     const settings = aModelSettings(overrides);
     expect(gatewayState(settings)).toBe(state);
@@ -73,59 +69,18 @@ describe('the gateway’s state', () => {
     expect(gatewayStatus(NOT_CONFIGURED).text).toContain('every new conversation is refused');
   });
 
-  it.each<[string, Partial<ModelSettings>, string, string, string]>([
+  it.each<[string, Partial<ModelSettings>, string]>([
     [
       'not set up',
       { configured: false, relayEnabled: false, testedAt: null },
-      'Not set up',
-      'Model access is not set up',
-      'Not set up',
+      'No model gateway yet',
     ],
-    [
-      'never tested',
-      { relayEnabled: false, testedAt: null },
-      'Not tested',
-      'Test the gateway',
-      'Bundled · not tested',
-    ],
-    [
-      'changed',
-      { relayEnabled: false, testedAt: AT.earlier },
-      'Not tested',
-      'Test the gateway again',
-      'Bundled · not tested',
-    ],
-    [
-      'failed',
-      { relayEnabled: false, lastError: 'down' },
-      'Test failed',
-      'The last test failed',
-      'Bundled · test failed',
-    ],
-    ['ready', {}, 'Ready', 'Bundled LiteLLM', 'Bundled · ready'],
-    ['ready, its own', { gateway: 'EXTERNAL' }, 'Ready', 'Your own LiteLLM', 'Your own · ready'],
-  ])(
-    'names its chip, its title and its line in the rail: %s',
-    (_, overrides, chip, title, rail) => {
-      const settings = aModelSettings(overrides);
-      expect(gatewayStatus(settings)).toMatchObject({ chip, title });
-      expect(gatewayRailDetail(settings)).toBe(rail);
-    },
-  );
-
-  it.each<[string, Parameters<typeof gatewaySteps>[0], string[]]>([
-    ['not set up', 'NOT_CONFIGURED', ['done', 'now', 'todo']],
-    ['never tested', 'UNTESTED', ['done', 'done', 'now']],
-    ['changed', 'CHANGED', ['done', 'done', 'now']],
-    ['failed', 'FAILED', ['done', 'done', 'failed']],
-  ])('walks the three steps: %s', (_, state, states) => {
-    const steps = gatewaySteps(state, 'BUNDLED', '$50.00 per 30 days, every model');
-    expect(steps.map((s) => s.state)).toEqual(states);
-    expect(steps.map((s) => s.title)).toEqual(['Choose the model gateway', 'Set it up', 'Test it']);
-    expect(steps[0].detail).toBe('Bundled, below');
-    expect(steps[1].detail).toBe(
-      'Saves the gateway and the defaults of every key: $50.00 per 30 days, every model',
-    );
+    ['never tested', { relayEnabled: false, testedAt: null }, 'Not tested'],
+    ['changed', { relayEnabled: false, testedAt: AT.earlier }, 'Test it again'],
+    ['failed', { relayEnabled: false, lastError: 'down' }, 'The last test failed'],
+    ['ready', {}, 'Ready'],
+  ])('names its state: %s', (_, overrides, title) => {
+    expect(gatewayStatus(aModelSettings(overrides)).title).toBe(title);
   });
 
   it('names the failure of the last test in a sentence', () => {
@@ -156,15 +111,15 @@ describe('the budget period', () => {
   });
 
   it('reads a budget with its period', () => {
-    expect(budgetPhrase(50, '30d')).toBe('$50.00 per 30 days');
+    expect(budgetPhrase(50, '30d')).toBe('$50 every 30 days');
   });
 
-  it.each<[number, string]>([
-    [50, '$50'],
-    [1500, '$1,500'],
-    [12.5, '$12.50'],
-  ])('says %d as short as it reads: %s', (amount, words) => {
-    expect(shortUsd(amount)).toBe(words);
+  it.each<[readonly number[] | null, string]>([
+    [null, '80% and 100%'],
+    [[90], '90%'],
+    [[50, 80, 100], '50%, 80% and 100%'],
+  ])('reads the alerts %j', (thresholds, words) => {
+    expect(alertsPhrase(thresholds)).toBe(words);
   });
 });
 
@@ -264,10 +219,6 @@ describe('the settings form', () => {
       'vendor',
       'memberKeys',
     ]);
-    expect(settingsWas(['vendor', 'memberKeys'], provided)).toEqual({
-      vendor: 'LiteLLM',
-      memberKeys: 'allowed',
-    });
     // From another gateway, a provided one starts as another product, members' keys off.
     expect(settingsForm(aModelSettings()).vendor).toBe('GENERIC');
   });
@@ -402,25 +353,22 @@ describe('the settings form', () => {
       { name: 'b', served: true },
       { name: 'gone', served: false },
     ]);
-    expect(modelsPhrase([])).toBe('Every model the gateway serves');
-    expect(modelsPhrase(['a', 'b'])).toBe('a, b');
+    expect(modelsPhrase([])).toBe('Every model');
+    expect(modelsPhrase(['a'])).toBe('Only a');
+    expect(modelsPhrase(['a', 'b'])).toBe('Only 2 models');
   });
 });
 
 describe('a principal’s budget', () => {
   it.each<[string, Parameters<typeof aModelAccess>[0], string | null, string | null]>([
     ['a key in order', { keyStatus: 'OK' }, null, null],
-    [
-      'spent until its reset',
-      { keyStatus: 'BUDGET_SPENT' },
-      'destructive',
-      'New turns refused until 1 Nov',
-    ],
+    ['near its limit', { keyStatus: 'OK', spentUsd: 43.1 }, 'warn', '86%'],
+    ['spent until its reset', { keyStatus: 'BUDGET_SPENT' }, 'fail', 'Spent'],
     ['blocked', { keyStatus: 'BLOCKED' }, 'muted', 'Blocked while suspended'],
     [
       'an error',
       { keyStatus: 'ERROR', lastError: 'key not found' },
-      'destructive',
+      'fail',
       'Key error: key not found',
     ],
     ['no key yet', { keyStatus: null }, 'muted', 'No key yet'],
@@ -431,73 +379,35 @@ describe('a principal’s budget', () => {
       'No key until the gateway passes its test',
     ],
   ])('reads %s', (_, overrides, tone, text) => {
-    const phrase = keyStatusPhrase(aModelAccess(overrides));
-    expect(phrase?.tone ?? null).toBe(tone);
-    expect(phrase?.text ?? null).toBe(text);
+    const words = budgetStateText(aModelAccess(overrides));
+    expect(words?.tone ?? null).toBe(tone);
+    expect(words?.text ?? null).toBe(text);
   });
 
   it.each<[string, Parameters<typeof aModelAccess>[0], object]>([
-    [
-      'below 80 %',
-      {},
-      {
-        state: 'ok',
-        percent: 24,
-        amount: '$11.80 of $50.00',
-        label: '24%',
-        note: 'Resets 1 Nov',
-        keyNote: false,
-      },
-    ],
-    [
-      'from 80 %',
-      { spentUsd: 40 },
-      { state: 'near', percent: 80, note: 'Near the limit · resets 1 Nov', noteTone: 'warning' },
-    ],
+    ['below 80%', {}, { state: 'ok', tone: 'muted', spent: '$11.80', limit: '$50' }],
+    ['from 80%', { spentUsd: 40 }, { state: 'near', tone: 'warn', share: 0.8 }],
     [
       'spent, as the gateway counts it',
       { spentUsd: 50 },
-      { state: 'spent', percent: 100, label: 'Spent', noteTone: 'destructive', keyNote: false },
+      { state: 'spent', tone: 'fail', share: 1 },
     ],
     [
       'spent, as the key says',
       { spentUsd: 49.5, keyStatus: 'BUDGET_SPENT' },
-      {
-        state: 'spent',
-        percent: 100,
-        note: 'New turns refused until 1 Nov',
-        noteTone: 'destructive',
-        keyNote: true,
-      },
+      { state: 'spent', tone: 'fail', share: 1, spent: '$49.50' },
     ],
-    [
-      'nothing spent yet',
-      { spentUsd: null },
-      { state: 'ok', percent: 0, amount: 'Nothing spent yet', label: '0%' },
-    ],
-    [
-      'a budget of nothing',
-      { budgetUsd: 0, spentUsd: 0 },
-      { state: 'spent', amount: '$0.00 of $0.00' },
-    ],
-    [
-      'a suspended key',
-      { keyStatus: 'BLOCKED' },
-      { state: 'ok', note: 'Blocked while suspended', noteTone: 'muted', keyNote: true },
-    ],
-    [
-      'a key in error',
-      { keyStatus: 'ERROR', lastError: 'key not found' },
-      { note: 'Key error: key not found', noteTone: 'destructive', keyNote: true },
-    ],
-  ])('draws its spend bar: %s', (_, overrides, meter) => {
+    ['nothing spent yet', { spentUsd: null }, { state: 'ok', share: 0, spent: '$0.00' }],
+    ['a budget of nothing', { budgetUsd: 0, spentUsd: 0 }, { state: 'spent', limit: '$0' }],
+  ])('draws its bar: %s', (_, overrides, meter) => {
     expect(budgetMeter(aModelAccess(overrides))).toMatchObject(meter);
   });
 
-  it('draws the bar against another budget, as a dialog types it', () => {
+  it('draws the bar against another budget, as a panel types it', () => {
     expect(budgetMeter(aModelAccess(), 12)).toMatchObject({
       state: 'near',
-      amount: '$11.80 of $12.00',
+      spent: '$11.80',
+      limit: '$12',
     });
   });
 
@@ -562,40 +472,6 @@ describe('what changed', () => {
   ])('%s', (_, change, changes) => {
     expect(settingsChanges({ ...form, ...change }, settings)).toEqual(changes);
   });
-
-  it('says what each changed setting was', () => {
-    const changes: SettingsChange[] = [
-      'gateway',
-      'budget',
-      'period',
-      'models',
-      'thresholds',
-      'monthlyAlert',
-    ];
-    expect(settingsWas(changes, settings)).toEqual({
-      gateway: 'Bundled',
-      budget: '$50.00',
-      period: '30 days',
-      models: 'every model',
-      thresholds: '80, 100',
-      monthlyAlert: '$2,000.00',
-    });
-    expect(settingsWas(['monthlyAlert'], aModelSettings())).toEqual({ monthlyAlert: 'no alert' });
-    expect(settingsWas(['budget'], NOT_CONFIGURED)).toEqual({});
-  });
-
-  it('sums the default budget up for the rail, as typed where it may be saved', () => {
-    expect(defaultsRailDetail(form, settings)).toBe('$50 per 30 days · alerts at 80%, 100%');
-    expect(
-      defaultsRailDetail(
-        { ...form, budget: '12.5', periodCount: '1', periodUnit: 'mo', thresholds: '90' },
-        settings,
-      ),
-    ).toBe('$12.50 per month · alerts at 90%');
-    expect(
-      defaultsRailDetail({ ...form, budget: 'lots', periodCount: '0', thresholds: '' }, settings),
-    ).toBe('$50 per 30 days · alerts at 80%, 100%');
-  });
 });
 
 describe('the keys a change reaches', () => {
@@ -611,13 +487,13 @@ describe('the keys a change reaches', () => {
     [
       'a new budget',
       ['budget'],
-      'Saving reaches 2 keys at once: Alice and svc-reader. Bob keeps their own.',
+      'Changes the keys of Alice and svc-reader at once. Bob keeps their own.',
     ],
-    ['a new period', ['period'], 'Saving reaches 3 keys at once: Alice, Bob and svc-reader.'],
+    ['a new period', ['period'], 'Changes the keys of Alice, Bob and svc-reader at once.'],
     [
       'new models',
       ['models'],
-      'Saving reaches 2 keys at once: Alice and Bob. svc-reader keeps its own.',
+      'Changes the keys of Alice and Bob at once. svc-reader keeps its own.',
     ],
   ])('%s', (_, changes, text) => {
     expect(reachPhrase(changes, people)).toBe(text);

@@ -185,17 +185,17 @@ test.describe('seats', () => {
 
       await page.goto(appPath('/members'));
       await expect(page.getByTestId('seat-count')).toContainText('6 of 6 seats used');
-      await expect(page.getByTestId('seat-count')).toContainText('Every seat is taken');
+      await expect(page.getByTestId('seats-note')).toContainText('Every seat');
 
-      await page.getByRole('button', { name: 'Add member' }).click();
-      const add = page.getByRole('dialog', { name: 'Add member' });
+      await page.getByTestId('add-member').click();
+      const add = page.getByTestId('add-member-panel');
       await expect(add.locator('#add-member-role-VIEWER')).toBeChecked();
       await expect(add.getByTestId('add-no-seat')).toBeVisible();
       await check(page, testInfo);
 
       await add.getByLabel('Email').fill(email);
       await add.locator('[data-role=MEMBER]').click();
-      await add.getByRole('button', { name: 'Add member' }).click();
+      await add.getByRole('button', { name: 'Add as a member' }).click();
       await expect(add).toContainText('All 6 seats of the licence are taken.');
       await expect(add).toContainText(
         'Make someone a Viewer, or enter a key with more seats, first.',

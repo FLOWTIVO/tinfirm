@@ -1,29 +1,19 @@
-import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
-import { CurrentCompany } from '../../../core/current-company';
-import { managesCompany } from '../../../core/permissions';
-import { PageHeader } from '../../../shared/page-header';
+import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { PlacePage } from '../../../shared/place/place-page';
+import { SpendActions } from './spend-actions';
 import { SpendView } from './spend-view';
 
-/**
- * Spend for every member (the package 6 contract, §5.2): what their own turns and their triggers'
- * cost; an admin sees the company's here too, and from Model access.
- */
+/** Models and spend › Spend (ADR-0146): what the company's agents cost, for its admins. */
 @Component({
   selector: 'app-spend-page',
-  imports: [PageHeader, SpendView],
+  imports: [PlacePage, SpendActions, SpendView],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-5">
-      <app-page-header title="Spend" [description]="description()" />
-      <app-spend-view />
-    </div>
+    <app-place-page id="models">
+      <app-spend-actions pageActions [view]="spend" />
+      <app-spend-view #spend />
+    </app-place-page>
   `,
 })
-export class SpendPage {
-  private readonly current = inject(CurrentCompany);
-  protected readonly description = computed(() =>
-    managesCompany(this.current.access())
-      ? 'What the agents’ turns cost in this company, by person, agent, trigger and model.'
-      : 'What your turns and your triggers’ cost, by agent, trigger and model.',
-  );
-}
+export class SpendPage {}

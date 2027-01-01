@@ -13,7 +13,7 @@ export interface SegmentedOption {
 
 /**
  * A segmented pill control (DESIGN.md: pills for anything that is a choice of state): one of a few
- * values, picked from a row of pills on a muted track, the picked one a white pill. Each pill is a
+ * values, picked from a row of pills on a sage track, the picked one a white pill. Each pill is a
  * real radio input of one group, so the arrow keys move between them and screen readers announce
  * a radio group. It stretches to the full width on a phone; with `scroll`, its pills keep their
  * width and the row scrolls sideways where it does not fit, for more pills than a phone holds.
@@ -26,7 +26,7 @@ export interface SegmentedOption {
   host: {
     role: 'radiogroup',
     class:
-      'bg-muted relative flex w-full min-w-0 gap-0.5 rounded-full p-[3px] sm:inline-flex sm:w-auto sm:shrink-0',
+      'bg-secondary relative flex w-full min-w-0 gap-0.5 rounded-full p-[3px] sm:inline-flex sm:w-auto sm:shrink-0',
     '[attr.aria-label]': 'label() || null',
     '[attr.aria-labelledby]': 'labelledBy() || null',
     '[attr.aria-disabled]': 'disabled() || null',
@@ -37,10 +37,10 @@ export interface SegmentedOption {
   template: `
     @for (option of options(); track option.value) {
       <label
-        class="text-muted-foreground has-checked:bg-card has-checked:text-foreground has-focus-visible:ring-ring/50 hover:text-foreground flex h-7 min-w-0 cursor-pointer items-center justify-center rounded-full px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors has-checked:shadow-[0_1px_3px_rgb(0_0_0/0.08)] has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-3 sm:flex-none sm:px-3"
+        class="text-muted-foreground has-checked:bg-card has-checked:text-foreground has-focus-visible:ring-ring/50 hover:text-foreground flex h-7 min-w-0 cursor-pointer items-center justify-center rounded-full px-2 text-[0.8125rem] font-semibold whitespace-nowrap transition-colors has-checked:shadow-[0_1px_3px_rgb(0_0_0/0.08)] has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:ring-3 max-sm:h-9 sm:flex-none sm:px-3"
         [class.flex-auto]="!scroll()"
         [class.flex-none]="scroll()"
-        [class]="scroll() ? 'max-sm:h-9 max-sm:px-3 @max-sm:px-2.5!' : ''"
+        [class]="scroll() ? 'max-sm:px-3 @max-sm:px-2.5!' : ''"
         [attr.data-value]="option.value"
         [attr.title]="option.title || null"
       >

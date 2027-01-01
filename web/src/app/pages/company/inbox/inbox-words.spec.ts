@@ -118,14 +118,14 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     label: 'Spend',
     title: 'The company’s spend crossed its alert amount',
     tone: 'muted',
-    link: 'model-access',
+    link: 'spend',
     action: null,
   },
   SPEND_SYNC: {
     label: 'Spend',
     title: 'Spend is counted by Tinfirm, not read from the gateway',
     tone: 'muted',
-    link: 'model-access',
+    link: 'models/gateway',
     action: null,
   },
   TRIGGER: {
@@ -139,7 +139,7 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
     label: 'Departure',
     title: 'Dave Lin left the company',
     tone: 'human',
-    link: 'members',
+    link: 'left/p-dave',
     action: null,
   },
   CHAT_LINKED: {

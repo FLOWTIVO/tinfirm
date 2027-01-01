@@ -138,7 +138,7 @@ What is over a rate is refused before any agent sees it, and costs no budget. Th
 
 Members link their chat user themselves: by a sign-in link the bot sends them, by signing in to Slack, or, on Teams, automatically when their last Tinfirm sign-in went through the tenant's Microsoft Entra ID. Nobody else can link them.
 
-An Owner or Admin can remove a member's link, for a chat account that is no longer theirs or was taken over: on **Members**, open the member, and choose **Remove link** beside the chat system among their accounts. The bot then refuses that chat user's direct messages until the member links again; their conversations stay. On Teams, Tinfirm links them again by itself at their next message when it can, as at their first. The audit log records it.
+An Owner or Admin can remove a member's link, for a chat account that is no longer theirs or was taken over: on **Members**, open the member, and choose **Unlink** beside the chat system among their accounts. The bot then refuses that chat user's direct messages until the member links again; their conversations stay. On Teams, Tinfirm links them again by itself at their next message when it can, as at their first. The audit log records it.
 
 ## Without a usable bot
 
