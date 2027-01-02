@@ -1,6 +1,6 @@
 # MCP servers: your own tools for the agents
 
-The public guide is [Give agents the tools of an MCP server](../../docs-site/content/admin-guide/mcp-servers.md) (https://docs.tinfirm.com/admin-guide/mcp-servers/), for a company's Owners and Admins and whoever runs a server; members add servers of their own as [Connect your accounts](../../docs-site/content/user-guide/accounts.md#your-mcp-servers) (https://docs.tinfirm.com/user-guide/accounts/) says. This page keeps what the people who build Tinfirm need beyond it: the design and its sources, the protocol Tinfirm speaks with a server and its authorization server, problem codes, audit events and the API, how a tool's name in a run is made, a service on the deployment's own network, the limits that are the server's configuration, and the troubleshooting that needs them.
+The public guide is [Give agents the tools of an MCP server](../../docs-site/content/admin-guide/mcp-servers.md) (https://docs.tinfirm.com/admin-guide/mcp-servers/), for a company's Owners and Admins and whoever runs a server; members add servers of their own as [Connect your accounts](../../docs-site/content/user-guide/accounts.md#your-own-mcp-servers) (https://docs.tinfirm.com/user-guide/accounts/) says. This page keeps what the people who build Tinfirm need beyond it: the design and its sources, the protocol Tinfirm speaks with a server and its authorization server, problem codes, audit events and the API, how a tool's name in a run is made, a service on the deployment's own network, the limits that are the server's configuration, and the troubleshooting that needs them.
 
 What every system shares (registering, the Sign-in app, credentials and their lending, tests, pausing, the outbound guard) is in [systems.md](systems.md). The decisions are [ADR-0040](../adr/0040-mcp-tool-connections.md) (the server's MCP client), [ADR-0058](../adr/0058-authority-from-the-audience.md) (systems and accounts), [ADR-0071](../adr/0071-mcp-servers-without-accounts.md) (servers that need no account), [ADR-0072](../adr/0072-system-credentials-lent-to-groups-and-service-accounts.md) (credentials on systems) and [ADR-0066](../adr/0066-internal-hosts.md) (internal hosts); the rules are [CONVENTIONS §15.2](../CONVENTIONS.md#152-systems) and [§15.3](../CONVENTIONS.md#153-accounts-and-grants).
 
@@ -76,7 +76,7 @@ Put it behind https at a path such as `https://tools.example.com/crm/mcp`. The o
 
 ## 2. Register it
 
-Registering a server, testing it and what to do next are in [Register a company MCP server](../../docs-site/content/admin-guide/mcp-servers.md#register-a-company-mcp-server). Inside:
+Adding a server, testing it and what to do next are in [Add a company MCP server](../../docs-site/content/admin-guide/mcp-servers.md#add-a-company-mcp-server). Inside:
 
 - **The endpoint** is https, without a user name, password, query or fragment. The handle is made from the name as for every system ([systems.md, section 1](systems.md#1-kinds)).
 - **The token header** is 1 to 64 letters, digits and `-`, not one Tinfirm or the transport sets (such as `Host`, `Content-Type`, `Accept` or `Mcp-Session-Id`); `Authorization` is the same as empty.
@@ -120,7 +120,7 @@ Which account each call acts with, tokens and sign-ins are in [Sign in to the se
 
 ### 3.1 Sign-in with OAuth
 
-What admins do is in the public guide's [Sign in with OAuth](../../docs-site/content/admin-guide/mcp-servers.md#sign-in-with-oauth). Tinfirm finds the server's authorization server as the MCP specification describes (section 3.2), right after the server is registered and whenever the app is set; **Refresh tools** does not look again.
+What admins do is in the public guide's [Sign in with OAuth](../../docs-site/content/admin-guide/mcp-servers.md#sign-in-with-oauth). Tinfirm finds the server's authorization server as the MCP specification describes (section 3.2), right after the server is registered and whenever the app is set; **Refresh** of the tools does not look again.
 
 - **Set up by itself.** Where the authorization server advertises `client_id_metadata_document_supported`, Tinfirm's client ID is its client metadata document, `{TINFIRM_PUBLIC_URL}/oauth/client-metadata.json` ([accounts.md, section 9](accounts.md#9-tinfirms-client-metadata-document)). Else, where it publishes a `registration_endpoint`, Tinfirm registers itself there (RFC 7591) as a public client (`token_endpoint_auth_method` `none`). The app change is audited as `system.app_changed` with `automatic` (and `registered` when Tinfirm registered).
 - **Set up by hand**, with a client registered at the authorization server with the callback `{TINFIRM_PUBLIC_URL}/api/oauth/callback`. A client with a secret authenticates with `client_secret_basic`.
@@ -143,7 +143,7 @@ Every URL the documents name passes the same outbound guard as the endpoint, and
 
 ## 4. Personal MCP servers
 
-What a member does and sees is in [Your MCP servers](../../docs-site/content/user-guide/accounts.md#your-mcp-servers), and the company's switch in [Members' own MCP servers](../../docs-site/content/admin-guide/mcp-servers.md#members-own-mcp-servers). Inside:
+What a member does and sees is in [Your own MCP servers](../../docs-site/content/user-guide/accounts.md#your-own-mcp-servers), and the company's switch in [Members' own MCP servers](../../docs-site/content/admin-guide/mcp-servers.md#members-own-mcp-servers). Inside:
 
 - **To anyone but its owner**, admins included, it does not exist (`404`) and is listed nowhere.
 - **It holds no credential** of the company and cannot be paused (`400 PERSONAL_SYSTEM`), and an agent's definition cannot name it (`400 PERSONAL_SYSTEM`): its tools reach its owner's conversations through their settings only. A trigger's settings may add its author's own servers only while every row of its accounts table is the author's own account.
@@ -159,7 +159,7 @@ What reads the tools, confirming what each does and switching tools off are in [
 - **It takes less away than a refresh**: no tool when the server lists none, and none from a catalogue that a member's own account read last. Audited as `system.tools_refreshed` by SYSTEM with `automatic`.
 - **A tool that loses its confirmation** is told in the inbox of the company's Owners and Admins, or of a personal server's owner (`TOOLS_CHANGED`), until it is confirmed again, off or gone; a refresh by hand tells them too.
 - `GET …/systems/{systemId}/tools` answers `readAt`, `nextReadAt` (null when Tinfirm does not read the server by itself), `readPending` and `readError`, the reason the last read failed.
-- **Refresh tools** reads `tools/list` with the `credentialId` picked, else the caller's own working account, else the server's only enabled working credential, else none. A failed read keeps the catalogue as it was. Audited as `system.tools_refreshed`, with what was added, removed and unconfirmed, when something changed. A paused server is not read (`409 SYSTEM_PAUSED`). API: `POST …/systems/{systemId}/tools/refresh?credentialId=`.
+- **Refresh** on the **Tools** tab reads `tools/list` with the `credentialId` picked, else the caller's own working account, else the server's only enabled working credential, else none. A failed read keeps the catalogue as it was. Audited as `system.tools_refreshed`, with what was added, removed and unconfirmed, when something changed. A paused server is not read (`409 SYSTEM_PAUSED`). API: `POST …/systems/{systemId}/tools/refresh?credentialId=`.
 - A tool the server no longer lists leaves the catalogue; an agent keeps its row for it, not offered, and runs do not list it. A changed description, input schema or hints drops the confirmed effect; a changed title alone keeps it.
 - **For each tool** Tinfirm keeps its name, title, description, input schema, hints, its effect and whether it is offered.
 - **The effect** is `READ`, `WRITE` or `UNKNOWN`. A new tool is `UNKNOWN` and stays so until an admin confirms it, and **`UNKNOWN` counts as `WRITE` everywhere**, so each call of it needs an approval and a read-only credential never calls it. The hints only suggest (`CatalogueService.suggested`): *Its hints say it only reads* for `readOnlyHint` true, *Its hints say it writes* for `destructiveHint` true or `readOnlyHint` false, *It sends no hints* otherwise; nothing is confirmed from them. A confirmation is audited as `system.tool_effect_confirmed`.
@@ -209,7 +209,7 @@ The public guide's table covers what an admin sees. What the codes add:
 | Back from a sign-in with `exchange_failed` | The authorization server refused the code: the callback is not an allowed redirect URI, or the client ID or secret is wrong | Allow `{TINFIRM_PUBLIC_URL}/api/oauth/callback`; check the Sign-in app |
 | *The gateway of the network … refused to open a connection to …*, *… could not be reached through the network …*, *the network … is not one the deployment declares* | A server reached through a network | [networks.md, section 7](networks.md#7-troubleshooting) |
 | *The host … is unknown*, *… could not be reached (…)*, *The TLS connection to … failed (…)* | Network, DNS, a private address, a certificate | The NetworkPolicy, `TINFIRM_CONNECTION_INTERNAL_HOSTS` or `TINFIRM_CONNECTION_ALLOW_PRIVATE_ADDRESSES`, the trust store ([systems.md, section 9](systems.md#9-the-outbound-guard)) |
-| The agent's call answers `UNKNOWN_TOOL` | The server does not offer that tool now: switched off, or gone at a refresh | **Refresh tools**, switch it on |
+| The agent's call answers `UNKNOWN_TOOL` | The server does not offer that tool now: switched off, or gone at a refresh | **Refresh** on the **Tools** tab, switch it on |
 | The agent's call answers `TOOL_DENIED` | The agent does not have the tool, the settings switch it off, the server is paused, a write through a read-only credential, or a trigger with no account on the server | What the message names |
 | The agent's call answers `ACCOUNT_GONE` | The conversation's account on the server is gone: a credential removed, a grant withdrawn, the person out of the group | Lend another credential, or the person connects their own account |
 | The agent's call answers `RESULT_TOO_LARGE` | A result above 800 KiB | Let the tool take a `limit` or a page |

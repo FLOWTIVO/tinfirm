@@ -48,7 +48,7 @@ sha256sum tinfirm-vm.img.zst
 
 ## Set up a control host and its nodes
 
-1. **Register a company runner host** in Tinfirm (**Runner hosts**, **Register a runner host**), and keep its token in Ansible Vault.
+1. **Add a company runner host** in Tinfirm (**Systems**, **Runner hosts**, **Add a runner host**), and keep its token in Ansible Vault.
 
 2. **Write the inventory**, with a group `tinfirm_control_hosts` and a group `tinfirm_sandbox_nodes`. `deploy/ansible/README.md` has an example and every variable. Leave the two fingerprints empty for now:
 

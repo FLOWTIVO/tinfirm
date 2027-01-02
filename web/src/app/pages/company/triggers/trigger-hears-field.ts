@@ -6,7 +6,9 @@ import {
   input,
   model,
   resource,
+  signal,
 } from '@angular/core';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { Api } from '../../../api/generated/api';
 import { listTriggers } from '../../../api/generated/functions';
@@ -14,6 +16,9 @@ import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
+import { joinWords, plural } from '../../../shared/words';
 import { type DraftHears, MAX_HEARS, MAX_ROUNDS } from './trigger-draft';
 
 /** One trigger as the list offers it: another tracker trigger, or one heard that the reader does not see. */
@@ -30,84 +35,92 @@ interface HearsRow {
  */
 @Component({
   selector: 'app-trigger-hears-field',
-  imports: [HlmNativeSelectImports, ListSkeleton],
+  imports: [HlmButton, HlmNativeSelectImports, ListSkeleton, ...FIELDS, ...PANEL],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col gap-2', 'data-testid': 'trigger-hears' },
+  host: { class: 'flex min-w-0 flex-col gap-1.5', 'data-testid': 'trigger-hears' },
   template: `
     @let d = draft();
-    <span class="text-sm font-medium" id="trigger-hears-label"
-      >Also hear other triggers
-      <span class="text-muted-foreground font-normal">(optional)</span></span
+    <span class="text-[0.8125rem] font-semibold" id="trigger-hears-label">Other triggers</span>
+    <button
+      app-pick
+      more
+      id="trigger-hears-open"
+      aria-labelledby="trigger-hears-label trigger-hears-open"
+      [value]="heard() || 'Hears no other trigger'"
+      [note]="heard() ? 'Asks a person after ' + plural(d.maxRounds, 'round') : ''"
+      (click)="open.set(true)"
+    ></button>
+
+    <app-panel
+      testId="hears-panel"
+      heading="Hear other triggers"
+      description="What other agents comment and push fires nothing, unless you let it hear them: then a review and its fixes wake each other."
+      [open]="open()"
+      (closed)="open.set(false)"
     >
-    <p class="text-muted-foreground text-xs" id="trigger-hears-hint">
-      What another trigger’s agent comments and pushes fires nothing by itself. Tick a trigger to
-      hear its agent like a person, so that a review and its fixes wake each other. A comment on a
-      change request that this trigger’s conversation opened continues that conversation.
-    </p>
-    @if (triggers.isLoading() && !triggers.hasValue()) {
-      <app-list-skeleton [rows]="2" />
-    } @else if (triggers.error()) {
-      <p class="text-destructive text-sm" role="alert">{{ error() }}</p>
-    } @else if (rows().length === 0) {
-      <p class="text-muted-foreground text-sm" data-testid="no-hears">
-        There is no other trigger on a tracker that you see.
-      </p>
-    } @else {
-      <ul
-        class="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border"
-        aria-labelledby="trigger-hears-label"
-      >
-        @for (t of rows(); track t.id) {
-          <li class="min-w-0 px-3 py-2.5 text-sm" [attr.data-hears]="t.id">
-            <label class="flex min-w-0 items-start gap-2">
-              <input
-                type="checkbox"
-                class="accent-primary mt-0.5 size-4 shrink-0"
-                [checked]="picked().has(t.id)"
-                [disabled]="full() && !picked().has(t.id)"
-                (change)="toggle(t, $any($event.target).checked)"
-              />
-              <span class="flex min-w-0 flex-col">
-                <span class="font-medium break-words">{{ t.name }}</span>
-                @if (t.detail) {
-                  <span class="text-muted-foreground text-xs break-words">{{ t.detail }}</span>
-                }
-              </span>
-            </label>
-          </li>
-        }
-      </ul>
-      @if (full()) {
-        <p class="text-muted-foreground text-xs">At most {{ max }} triggers.</p>
-      }
-    }
-    @if (d.triggers.length) {
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <label class="text-sm font-medium" for="trigger-max-rounds">Ask a person after</label>
-        <hlm-native-select
-          selectId="trigger-max-rounds"
-          [value]="'' + d.maxRounds"
-          (valueChange)="setRounds($any($event))"
-        >
-          @for (n of rounds; track n) {
-            <option hlmNativeSelectOption [value]="'' + n">
-              {{ n }} {{ n === 1 ? 'round' : 'rounds' }}
-            </option>
+      @if (triggers.isLoading() && !triggers.hasValue()) {
+        <app-list-skeleton [rows]="2" />
+      } @else if (triggers.error()) {
+        <p class="text-destructive text-sm" role="alert">{{ error() }}</p>
+      } @else if (rows().length === 0) {
+        <p class="text-muted-foreground text-sm" data-testid="no-hears">
+          There is no other trigger on a tracker that you see.
+        </p>
+      } @else {
+        <div class="flex flex-col" role="group" aria-label="Triggers it hears">
+          @for (t of rows(); track t.id) {
+            <app-option
+              many
+              [heading]="t.name"
+              [note]="t.detail"
+              [checked]="picked().has(t.id)"
+              [disabled]="full() && !picked().has(t.id)"
+              [attr.data-hears]="t.id"
+              (picked)="toggle(t, $event)"
+            />
           }
-        </hlm-native-select>
-        <p class="text-muted-foreground text-xs">
-          How often other agents may wake it on one issue or change request. Then it waits, and the
-          inbox asks you and its team whether it goes on. What a person does there that fires one of
-          them starts the count again.
-        </p>
-      </div>
-      @if (firesOnce()) {
-        <p class="text-muted-foreground text-xs" data-testid="hears-once">
-          It fires once per issue, so other agents wake it only on a change request that its own
-          conversation opened. For more, choose “Every time”.
-        </p>
+        </div>
+        @if (full()) {
+          <p class="text-muted-foreground pt-1 text-xs">At most {{ max }} triggers.</p>
+        }
       }
-    }
+      @if (d.triggers.length) {
+        <app-field
+          class="pt-4"
+          for="trigger-max-rounds"
+          name="Ask a person after"
+          hint="So often may other agents wake it on one issue or change request. Then the inbox asks you and the team whether it goes on; what a person does there starts the count again."
+        >
+          <hlm-native-select
+            selectId="trigger-max-rounds"
+            [value]="'' + d.maxRounds"
+            (valueChange)="setRounds($any($event))"
+          >
+            @for (n of rounds; track n) {
+              <option hlmNativeSelectOption [value]="'' + n">
+                {{ n }} {{ n === 1 ? 'round' : 'rounds' }}
+              </option>
+            }
+          </hlm-native-select>
+        </app-field>
+        @if (firesOnce()) {
+          <p class="text-muted-foreground pt-3 text-xs text-pretty" data-testid="hears-once">
+            It fires once per issue, so other agents wake it only on a change request that its own
+            conversation opened. For more, choose “Every time”.
+          </p>
+        }
+      }
+      <button
+        panelFoot
+        hlmBtn
+        type="button"
+        class="max-md:flex-1"
+        data-testid="hears-done"
+        (click)="open.set(false)"
+      >
+        Done
+      </button>
+    </app-panel>
   `,
 })
 export class TriggerHearsField {
@@ -120,6 +133,15 @@ export class TriggerHearsField {
   /** Whether it fires once per issue. */
   readonly firesOnce = input(false);
 
+  protected readonly open = signal(false);
+  protected readonly plural = plural;
+  /** "Hears “Review each change request”"; empty while it hears none. */
+  protected readonly heard = computed(() => {
+    const names = this.draft().triggers.map((t) =>
+      t.name ? `“${t.name}”` : 'a trigger you do not see',
+    );
+    return names.length ? `Hears ${joinWords(names)}` : '';
+  });
   protected readonly max = MAX_HEARS;
   protected readonly rounds = Array.from({ length: MAX_ROUNDS }, (_, i) => i + 1);
 

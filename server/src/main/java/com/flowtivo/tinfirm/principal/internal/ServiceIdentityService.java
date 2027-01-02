@@ -23,6 +23,7 @@ import com.flowtivo.tinfirm.audit.AuditAction;
 import com.flowtivo.tinfirm.audit.AuditLog;
 import com.flowtivo.tinfirm.audit.AuditRecord;
 import com.flowtivo.tinfirm.company.GroupMembership;
+import com.flowtivo.tinfirm.principal.BorrowedSystems;
 import com.flowtivo.tinfirm.principal.PrincipalDependents;
 import com.flowtivo.tinfirm.principal.PrincipalEvents;
 import com.flowtivo.tinfirm.principal.PrincipalKind;
@@ -89,9 +90,13 @@ class ServiceIdentityService {
 
     private final Suspensions suspensions;
 
+    private final BorrowedSystems borrowed;
+
     ServiceIdentityService(PrincipalStore store, Principals principals, CompanyAccessGuard companyAccess,
             GroupMembership groups, List<PrincipalDependents> dependents, AuditLog auditLog,
-            ApplicationEventPublisher events, ServiceIdentityMapper mapper, TimeSource time, Suspensions suspensions) {
+            ApplicationEventPublisher events, ServiceIdentityMapper mapper, TimeSource time, Suspensions suspensions,
+            BorrowedSystems borrowed) {
+        this.borrowed = borrowed;
         this.suspensions = suspensions;
         this.store = store;
         this.principals = principals;
@@ -313,8 +318,8 @@ class ServiceIdentityService {
     }
 
     /**
-     * The service identities as the caller sees them: whether they may use each; the groups that may, for those who
-     * manage service identities.
+     * The service identities as the caller sees them: whether they may use each; for those who manage service
+     * identities the groups that may, and the systems each acts in.
      */
     private List<ServiceIdentity> views(CompanyAccess access, List<PrincipalStore.PrincipalRow> rows) {
         UUID companyId = access.companyId();
@@ -325,6 +330,8 @@ class ServiceIdentityService {
             .toList()) : Map.of();
         Map<UUID, String> groupNames = manager
                 ? groups.groupNames(companyId, users.values().stream().flatMap(Set::stream).toList()) : Map.of();
+        Map<UUID, List<BorrowedSystems.Borrowed>> systems = manager
+                ? borrowed.of(companyId, rows.stream().map(PrincipalStore.PrincipalRow::id).toList()) : Map.of();
         // A suspension's time, and for those who manage service identities its reason (as on the kill switches).
         Map<UUID, PrincipalStore.SuspensionRow> suspensions = rows.stream()
             .anyMatch(row -> row.status() == PrincipalStatus.SUSPENDED)
@@ -345,7 +352,9 @@ class ServiceIdentityService {
             return mapper.toDto(new ServiceIdentityMapper.ServiceIdentityDetails(row.id(),
                     Objects.requireNonNull(row.name()), row.description(), row.status(), usable.contains(row.id()),
                     userGroups, suspension != null ? suspension.since() : null,
-                    suspension != null && manager ? suspension.reason() : null, row.createdAt(), row.updatedAt()));
+                    suspension != null && manager ? suspension.reason() : null, row.createdAt(), row.updatedAt()))
+                .actsIn(manager ? systems.getOrDefault(row.id(), List.of()).stream().map(mapper::toDto).toList()
+                        : null);
         }).toList();
     }
 

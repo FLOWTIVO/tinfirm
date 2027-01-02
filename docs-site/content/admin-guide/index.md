@@ -8,8 +8,8 @@ Owners and Admins see a second group of places in the menu, **Company**. A place
 
 | Place | Tab | What it is for |
 |---|---|---|
-| **Systems** |  | The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. Each system's page holds the company's credentials for it and lends them. |
-| **Systems** | **Service accounts** | Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget. |
+| **Systems** |  | The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. Each system's page holds the company's accounts on it and lends them. |
+| **Systems** | **Service accounts** | Accounts of the company rather than a person: they act with the accounts they are lent on systems, in the triggers of whoever may use them, and pay with their own budget. |
 | **Systems** | **Runner hosts** | The company's machines that run agents' turns in Docker, paid by a budget. |
 | **Models and spend** | **Spend** | What agents' turns cost, by person, agent, trigger, model or period. |
 | **Models and spend** | **Budgets** | What everyone may spend on models, and each budget of its own. |
@@ -32,8 +32,8 @@ On the **Work** pages, Owners and Admins also see and edit every agent, skill an
 A new company can do nothing until it has a way to pay for models, a machine to run on, and systems to work with. In order:
 
 1. **Models and spend**: on **Models**, choose the company's model gateway and test it, and on **Budgets**, set what everyone may spend. [Model access and budgets](model-access.md)
-2. **Runner hosts**: register at least one company runner host. Without one, no turn paid by a budget runs. [Company runner hosts](runner-hosts.md)
-3. **Systems**: register the systems agents should work with, add the company's credentials, and lend them to groups or service accounts. [Register systems and lend their credentials](systems.md)
+2. **Runner hosts**: add at least one company runner host. Without one, no turn paid by a budget runs. [Company runner hosts](runner-hosts.md)
+3. **Systems**: add the systems agents should work with and the company's accounts on them, and lend those to groups or service accounts. [Add systems and lend their accounts](systems.md)
 4. **People**: add members by the email of their Tinfirm user, give each a role, and put them in groups. [Members and groups](members.md)
 
 Members can then make agents, connect their own accounts and start conversations: the [User guide](../user-guide/index.md) is theirs.
@@ -46,7 +46,7 @@ Members can then make agents, connect their own accounts and start conversations
 ### Set up the company
 
 - [Model access and budgets](model-access.md): the model gateway, the budgets that pay for agents' turns, and the spend.
-- [Company runner hosts](runner-hosts.md): register the machines that run agents' turns.
+- [Company runner hosts](runner-hosts.md): add the machines that run agents' turns.
 - [Members and groups](members.md): add people, give them roles, form groups, and what happens when a member leaves.
 - [Provision people with SCIM](scim.md): let your identity provider add, change and remove your members, with its token.
 - [Set up SCIM with Microsoft Entra ID](scim-entra-id.md) and [with Okta](scim-okta.md): each step at the provider.
@@ -56,7 +56,7 @@ Members can then make agents, connect their own accounts and start conversations
 
 ### Systems
 
-- [Register systems and lend their credentials](systems.md): Jira, Linear, GitHub, GitLab, Bitbucket and git hosts; the company's credentials and whom they are lent to.
+- [Add systems and lend their accounts](systems.md): Jira, Linear, GitHub, GitLab, Bitbucket and git hosts; the company's accounts and whom they are lent to.
 - [Give agents the tools of an MCP server](mcp-servers.md): connect MCP servers and confirm what each of their tools does.
 - [Set up Slack and Microsoft Teams](chat-systems.md): the Tinfirm bot in your workspace or tenant.
 - [Receive webhooks](webhooks.md): let any software start agents.

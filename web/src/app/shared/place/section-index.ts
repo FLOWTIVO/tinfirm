@@ -50,9 +50,7 @@ export interface IndexItem {
             [class]="inkOf(item)"
           >
             @if (item.state; as state) {
-              <span class="font-semibold" [class]="inkOf(state)" data-state>{{
-                state.text
-              }}</span>
+              <span class="font-semibold" [class]="inkOf(state)" data-state>{{ state.text }}</span>
               @if (item.value) {
                 ·
               }

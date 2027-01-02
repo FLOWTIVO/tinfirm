@@ -11,7 +11,7 @@ A trigger reads as one sentence, which the app shows on its page: *when any of t
 | Its source | Where it listens: a tracker's issues, a schedule, a chat's channels, a webhook's deliveries, or a feed's new items. Fixed once the trigger exists. |
 | Its rule | The events that fire it, and what must hold: the scope, conditions, once or every time. |
 | Its agent and instruction | The agent is fixed: a trigger for another agent is another trigger. The instruction is the job, in every turn. |
-| Its accounts | One account per system it needs: your own, or a service account's with the credential lent to it. |
+| Its accounts | One account per system it needs: your own, or the one a service account is lent. |
 | Its payer | Your budget, or a service account's. |
 | Its settings | Its narrowing of the agent: tools off or asking, the model, memory. |
 | Its team | A group that sees its conversations, decides their approvals, runs it now and pauses it. Without one, you alone. |
@@ -31,7 +31,7 @@ The five sources, as **It starts when** offers them:
 
 Any member who may use an agent can write a trigger for it, and becomes the trigger's author. Viewers read triggers but do not create or edit them.
 
-| Who | Sees it, its firings and conversations | Edits it, accepts a new version | Runs it now, pauses it | Resumes, deletes it | Reassigns it |
+| Who | Sees it, its firings and conversations | Edits it, accepts a new version | Runs it now, pauses it | Resumes, deletes it | Hands it over |
 |---|---|---|---|---|---|
 | Its author | Yes | Yes | Yes | Yes | No |
 | A member of its team | Yes | No | Yes | No | No |
@@ -40,18 +40,19 @@ Any member who may use an agent can write a trigger for it, and becomes the trig
 
 A trigger's conversations are seen by the same people, and by a former author for the conversations that started with them. Only its author and its team write in them, answer, cancel, retry and end them; Owners and Admins do so only when they are its author or in its team.
 
-**Triggers** in the menu lists the triggers you wrote and those of your teams (every trigger, for Owners and Admins), filtered by **All**, **Active** or **Paused**. Each row shows the sentence, the source, the agent, the author, the team (or **no team**), the payer, and when it last fired and with what outcome.
+**Triggers** in the menu lists the triggers you wrote and those of your teams (every trigger, for Owners and Admins): those that need you first, then **Active** and **Paused**. The buttons above the list narrow it to one of them, and the magnifier finds one by its name. Each row says when the trigger fires and with which agent, what it waits for, and when it last fired. A trigger opens beside the list on a wide screen, and as a page of its own on a phone.
 
 When an Owner or Admin edits your trigger, the editor tells them: *You change {author}'s trigger on their behalf: every choice must be one they may use, and they are told what you changed.* Your **Inbox** then shows **An admin changed it**, with what changed, for 7 days.
 
 ## Create a trigger
 
 1. On **Triggers**, choose **New trigger**.
-2. Fill in the sections. The editor shows one at a time: **When**, **The agent does**, **Acts as and pays**, **Narrowed for its runs**, **Team** and **Results**. Any tab opens any section; **Back** and **Next** step through them.
-3. Read **Before you save**, beside the sections (on a phone, tap the bar at the bottom). After every change it shows the trigger's sentence, **Who acts and who pays**, a schedule's **Next firings**, what to **Mind that**, and who can drive the trigger.
-4. Choose **Create trigger**. It waits until the preview passes, and, when it asks for one, until you tick **I understand** ([below](#who-can-drive-the-trigger)). A refused save opens the section and the field it names.
+2. Describe it to the [Setup assistant](setup-assistant.md), which drafts it for you, or pick what starts it: the editor opens.
+3. Give it a **Name** and fill in the sections: **When**, **The agent does**, **Acts as and pays**, **Team and results** and **Narrowed for its runs**. Each line says what the section holds now, or what it still needs; choose one to open it.
+4. Read **Before you save**: on a very wide screen it stands beside the sections, elsewhere **Check** opens it. After every change it shows the trigger's sentence, who it **Acts as**, who **Pays**, who **Sees and decides**, where it **Runs on**, a schedule's **Next firings**, and what to **Mind that**, such as who can drive the trigger.
+5. Choose **Create trigger**. It waits until the preview passes, and, when it asks for one, until you tick **I understand** ([below](#who-can-drive-the-trigger)). A refused save opens the section and the field it names.
 
-*It fires from now on; nothing before counts.* A trigger reacts only to what happens after it was created, resumed or reassigned. Its **Name** (up to 100 characters) must be unique among the company's triggers.
+*It fires from now on; nothing before counts.* A trigger reacts only to what happens after it was created, resumed or handed over. Its **Name** (up to 100 characters) must be unique among the company's triggers.
 
 To change a trigger, choose **Edit** on its page. The source, its system and the agent stay fixed. *Its open conversations keep the accounts they started with.*
 
@@ -61,7 +62,7 @@ To change a trigger, choose **Edit** on its page. The source, its system and the
 
 Pick the tracker under **System**. Tinfirm reads it with the trigger's account on that system ([below](#the-account-per-system)): the trigger sees what that account sees, and no more.
 
-**Events (any of them fires it).** Up to five, each once. A change to an issue fires the trigger once, with the first of its events that happened:
+**What happens.** **Add what happens** lists the events; tick up to five. Any of them fires the trigger. A change to an issue fires the trigger once, with the first of its events that happened:
 
 | Event | Jira, Linear | GitHub, GitLab | Bitbucket |
 |---|---|---|---|
@@ -76,11 +77,11 @@ Pick the tracker under **System**. Tinfirm reads it with the trigger's account o
 | **Change request got new commits** | | Yes | Yes |
 | **Closed** | Yes | Yes | Yes |
 
-"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account's credential, they mean that credential's user. A comment that mentions the account raises the mention, any other comment **Commented on**. On Linear, an issue delegated to the account counts as assigned to it, and **Closed** is a status of the type completed, canceled or duplicate: moving an issue there raises **Closed**, not **Moved to a status**. On Bitbucket, nobody is assigned to a pull request: being asked to review it counts, and the trigger's page and its firings call that **Assigned to the trigger's account**. **Closed** is a pull request there that was merged or declined. On Bitbucket Data Center, a comment on a pull request that is closed already starts nothing.
+"Assigned" and "mentioned" mean the trigger's account on the tracker, not you: an issue assigned to that account, a comment that mentions it. With your own account, that gives you personal automation: "when an issue is assigned to me, prepare it". With a service account, they mean the user of the account it is lent. A comment that mentions the account raises the mention, any other comment **Commented on**. On Linear, an issue delegated to the account counts as assigned to it, and **Closed** is a status of the type completed, canceled or duplicate: moving an issue there raises **Closed**, not **Moved to a status**. On Bitbucket, nobody is assigned to a pull request: being asked to review it counts, and the trigger's page and its firings call that **Assigned to the trigger's account**. **Closed** is a pull request there that was merged or declined. On Bitbucket Data Center, a comment on a pull request that is closed already starts nothing.
 
 **On.** On GitHub, GitLab and Bitbucket, a change request is a pull request or a merge request. Pick **Issues and change requests**, **Issues** or **Change requests**. Jira and Linear have issues only, and Bitbucket has pull requests only. **Issues** takes no change request event, since those happen to change requests only.
 
-**Scope.** Where it listens; empty means everything the trigger's account sees. A trigger on Bitbucket needs one, since Bitbucket is read one repository at a time:
+**Where it listens.** Empty means everything the trigger's account sees. A trigger on Bitbucket needs one, since Bitbucket is read one repository at a time:
 
 | System | Field | Example |
 |---|---|---|
@@ -91,15 +92,15 @@ Pick the tracker under **System**. Tinfirm reads it with the trigger's account o
 | Bitbucket Cloud | **Repository**: the workspace, then the repository; needed | `acme/shop` |
 | Bitbucket Data Center | **Repository**: the project's key, then the repository; needed | `SHOP/web` |
 
-**Only when (optional).** Without conditions, every event in the scope fires it. **Add conditions** adds a group of rows, and **Or when** another, up to five. The trigger fires when any group holds, and a group holds when every row in it does. Each row takes up to 10 names, comma-separated, compared ignoring case:
+**Only when.** Without conditions, every event in the scope fires it. **Only when** opens a group of conditions, and **Or when** adds another, up to five. The trigger fires when any group holds, and a group holds when every condition in it does. Each takes up to 10 names, compared ignoring case:
 
-| Row | Holds when |
+| Condition | Holds when |
 |---|---|
 | **Status is one of**, **Status is none of** (Jira, Linear) | The issue's status is one of the names, or none of them |
 | **Has a label of** (not Bitbucket) | Every label named is on it |
 | **Has no label of** (not Bitbucket) | None of the labels named is on it |
 | **Type is one of**, **Type is none of** (Jira) | Its issue type is one of the names, or none of them |
-| **Made by** | **Anyone**, **People**, or **Tinfirm (a conversation made it)** |
+| **Made by** | **Anyone**, **People**, or **Tinfirm**: a conversation made it |
 
 An issue without a status or a type counts as none of the names. A rule that could never fire is refused with the reason, for example a status every group excludes.
 
@@ -116,12 +117,14 @@ An issue without a status or a type counts as none of the names. A rule that cou
 
 | Field | What it takes |
 |---|---|
-| **Schedule** | A five-field cron: minute, hour, day of the month, month, day of the week, for example `0 9 1 * *` for 09:00 on the 1st of each month. Each field is `*`, a number, a range `a-b`, a step `*/n` or `a-b/n`, or a list of them. Days of the week are 0 to 7, both 0 and 7 Sunday; names such as `MON` are not taken. When both day fields name days, either matches. At most once every 15 minutes. |
-| **Time zone** | Such as `Europe/Prague` or `UTC`. It starts with your browser's zone. Offsets such as `+02:00` are not zones. |
-| **While the last one is busy** | **Skip while the last one is busy** (the default): no new conversation while the previous firing's is still working or waiting. **Start one anyway**: every firing starts a conversation of its own. |
-| **Missed firings** | **Skip missed firings** (the default): a firing missed while Tinfirm was down, due more than an hour ago, starts nothing. **Catch up once**: one conversation for the missed firings, then the schedule goes on. |
+| **How often** | **Day**, **Week** with the days it fires **On**, **Month** with the day of the month, or **Custom** |
+| **At** | The time, for a day, a week or a month |
+| **Cron**, with **Custom** | A five-field cron: minute, hour, day of the month, month, day of the week, for example `0 9 1 * *` for 09:00 on the 1st of each month. Each field is `*`, a number, a range `a-b`, a step `*/n` or `a-b/n`, or a list of them. Days of the week are 0 to 7, both 0 and 7 Sunday; names such as `MON` are not taken. When both day fields name days, either matches. At most once every 15 minutes |
+| **Time zone** | Such as `Europe/Prague` or `UTC`. It starts with your browser's zone. Offsets such as `+02:00` are not zones |
+| **When the last one is still busy** | **Skip this one** (the default): no new conversation while the previous firing's is still working or waiting. **Start one anyway**: every firing starts a conversation of its own |
+| **When Tinfirm was down** | **Skip it** (the default): a firing missed while Tinfirm was down, due more than an hour ago, starts nothing. **Catch up once**: one conversation for the missed firings, then the schedule goes on |
 
-The editor lists the **Next firings**. A time that a change to summer time skips fires at the same clock time after the change; a time the change back repeats fires once. A change keeps the next firing, unless you change the schedule or the time zone, which counts it again from now. A paused schedule has no next firing until it is resumed. Each firing starts a conversation of its own, and the previous firing's conversation, when idle, ends. A company has at most 50 schedules.
+The editor says when it fires **Next**, and **Before you save** lists the next firings. A time that a change to summer time skips fires at the same clock time after the change; a time the change back repeats fires once. A change keeps the next firing, unless you change the schedule or the time zone, which counts it again from now. A paused schedule has no next firing until it is resumed. Each firing starts a conversation of its own, and the previous firing's conversation, when idle, ends. A company has at most 50 schedules.
 
 ### Someone mentions it in a channel
 
@@ -136,11 +139,11 @@ Pick the Slack or Teams system under **Chat**, then its **Channels**: the channe
 
 ### A webhook is delivered
 
-Pick the webhook system under **Webhook**. An admin registered it with its secret and a mapping that reads each delivery's event, subject, actor and text ([Receive webhooks](../admin-guide/webhooks.md)).
+Pick the webhook system under **Webhook**. An admin added it with its secret and a mapping that reads each delivery's event, subject, actor and text ([Receive webhooks](../admin-guide/webhooks.md)).
 
 | Field | What it takes |
 |---|---|
-| **Its events** | The event names the mapping reads, comma-separated, such as `issue.created, issue.updated`. Empty: every delivery. |
+| **Its events** | The event names the mapping reads, such as `issue.created`. None: every delivery. |
 | **Only when the body** (optional) | Up to 5 conditions on the delivery's body, all of which must hold: a JSON Pointer such as `/issue/fields/priority`, and **is** one value, **is one of** several, **is present** or **is absent**. |
 
 - Anyone who can make the sending software call the webhook drives the trigger. The actor a delivery names is as the sender says.
@@ -152,7 +155,7 @@ Pick the webhook system under **Webhook**. An admin registered it with its secre
 
 ### A feed has a new item
 
-Pick the feed system under **Feed**. An admin registered it with the feed's URL ([Read a feed](../admin-guide/feeds.md)): an RSS, Atom or JSON feed, such as a feed of CVEs or security advisories.
+Pick the feed system under **Feed**. An admin added it with the feed's URL ([Read a feed](../admin-guide/feeds.md)): an RSS, Atom or JSON feed, such as a feed of CVEs or security advisories.
 
 | Field | What it takes |
 |---|---|
@@ -163,24 +166,24 @@ An item's fields are `/id`, `/title`, `/link`, `/summary`, `/author`, `/publishe
 - Each new item starts a conversation of its own, once. An item the feed listed before the trigger was active never does: the first read after a new trigger, a pause or a new URL only notes what the feed lists. After you resume the trigger, the first read's items may be from the pause, so they start nothing either.
 - Anyone who can publish to the feed drives the trigger. The item's author is as the feed names them.
 - The conversation's first turn gets the whole item, its texts plain, HTML taken out.
-- Owners and Admins see the items of the last 7 days on the feed system's **Deliveries** tab, with how many triggers each started.
+- Owners and Admins see the items of the last 7 days on the feed system's **Items** tab, with how many triggers each started.
 
 ## Let one agent review and another fix
 
 One trigger can start an agent that changes code, and a second one an agent that reviews the change.
 
-**The first review.** Give the reviewer a trigger of its own on the repository: on **Change requests**, when **Change request opened**, with **Made by** set to **Tinfirm (a conversation made it)**. Every change request that one of your agents opens then starts a review, up to 3 conversations deep. The review's comments wait for a person: what an agent writes wakes no other agent.
+**The first review.** Give the reviewer a trigger of its own on the repository: on **Change requests**, when **Change request opened**, with **Made by** set to **Tinfirm**. Every change request that one of your agents opens then starts a review, up to 3 conversations deep. The review's comments wait for a person: what an agent writes wakes no other agent.
 
-**The loop.** With **Also hear other triggers**, the two wake each other:
+**The loop.** With **Other triggers**, in the section **When**, the two wake each other:
 
 1. Save both triggers: "Fix" on issues with a label, "Review" on change requests as above.
-2. Edit **Review**: add the event **Change request got new commits**, and under **Also hear other triggers** tick **Fix**. The commits that the fixing agent pushes then continue the review.
-3. Edit **Fix**: under **Also hear other triggers**, tick **Review**. A comment of the reviewing agent on the change request then continues the conversation that opened it, although "Fix" fires on issues only.
+2. Edit **Review**: add the event **Change request got new commits**, and under **Other triggers** tick **Fix**. The commits that the fixing agent pushes then continue the review.
+3. Edit **Fix**: under **Other triggers**, tick **Review**. A comment of the reviewing agent on the change request then continues the conversation that opened it, although "Fix" fires on issues only.
 4. In both, choose under **Ask a person after** how many rounds they may take. New triggers have 3.
 
 Tell each agent in its instruction when to stop. For the review: "When nothing is left to fix, do not comment." For the fix: "Fix what is right. Say in one comment what you leave and why." A review that comments with a tool and also has its result written as a comment is heard twice, so use one of them.
 
-**When the rounds are used up**, the conversation waits, and your inbox and your team's say so. Open the trigger and choose **Let it go on** at the firing that waits: the agent gets what came last, and the count starts again. The count also starts again when a person does something there that fires one of the two, such as a commit of their own.
+**When the rounds are used up**, the conversation waits, and your inbox and your team's say so. Open the trigger and choose **Let it go on** at the top of **Firings**: the agent gets what came last, and the count starts again. The count also starts again when a person does something there that fires one of the two, such as a commit of their own.
 
 What to know:
 
@@ -194,37 +197,37 @@ What to know:
 
 **Agent**: an agent you may use. It is fixed once the trigger exists.
 
-**Instruction**: *What the job is, every time it fires.* Up to 20,000 characters, in Markdown, in every turn. It comes from you alone: what people write on the issue, in the channel or in a delivery reaches the agent marked as their words, never as this instruction. The first turn also gets the issue, the mention or the delivery that fired it.
+**What it should do**: the instruction, what the job is every time it fires. Up to 20,000 characters, in Markdown, in every turn. It comes from you alone: what people write on the issue, in the channel or in a delivery reaches the agent marked as their words, never as this instruction. The first turn also gets the issue, the mention or the delivery that fired it.
 
 ## Acts as and pays
 
 *An agent holds no accounts: the trigger lends it one per system. Its runs act and pay as chosen here; nothing switches later by itself.*
 
-### Use the accounts of
+### Uses the accounts of
 
-**Use the accounts of** lists you and the [service accounts](../admin-guide/service-accounts.md) you may use, each with its account on every system the trigger needs (for a service account, the credential lent to it), its state, and what its budget has left. While anyone can drive the trigger ([below](#who-can-drive-the-trigger)), the service accounts come first. Picking one fills **The account per system** and **Paid by**. You may then change any row; the editor then says **Rows changed by hand below.**
+**Uses the accounts of** lists you and the [service accounts](../admin-guide/service-accounts.md) you may use, each with what its budget has left and what is wrong with its accounts, if anything. While anyone can drive the trigger ([below](#who-can-drive-the-trigger)), the service accounts come first. Picking one fills the account on each system and who pays. You may then change any of them **One by one**.
 
 You may use a service account when an admin lets one of your groups use it. The company's Owners may use every service account.
 
 ### The account per system
 
-One row per system the trigger needs: its source tracker first, then each system of its agent.
+**One by one** has one line per system the trigger needs: its source tracker first, then each system of its agent.
 
-| Row | Rule |
+| Line | Rule |
 |---|---|
-| The source tracker | Required: *the trigger reads {system} and writes its results back with it.* |
-| Each system of the agent | Optional. Left empty, it is **Not available to this trigger's runs**: its tools are refused and its repositories stay out of the workspace. |
-| An MCP server that needs no account | No row: *No account needed: its runs call it without one.* |
+| The source tracker | Required: the trigger reads it and writes its results back with this account |
+| Each system of the agent | Optional. Without one, it is **Not available to this trigger's runs**: its tools are refused and its repositories stay out of the workspace |
+| An MCP server that needs no account | **Needs no account**: its runs call it without one |
 
-A row holds your own account on the system, or a service account you may use with the credential lent to it. Never another member's account, never a credential lent to a group, which serves people's own conversations only, and never a chat's bot. A credential lent read-only shows **Lent read-only: its runs call no write tool on {system}.**
+A line holds your own account on the system, or a service account you may use with the account it is lent. Never another member's account, never one lent to a group, which serves people's own conversations only, and never a chat's bot. With an account lent read-only, the trigger's runs call no write tool there.
 
-A row's state is **Ready**, **Sign in again**, **An admin must sign it in again**, **Its holder is suspended**, **Not yours to use** or **Disconnected**.
+When an account does not work, its line says why: **Sign in again**, **An admin must sign it in again**, **Its holder is suspended**, **Not yours to use** or **Disconnected**.
 
-Each conversation of the trigger takes the table and the payer at its start, and keeps them; a change reaches new conversations only. Two things move an open conversation to other accounts: a reassignment ([below](#hand-a-trigger-to-another-author)), and an admin lending the service account another credential on a system in place of the one it had. Then the trigger follows its service account, and you are told in your inbox.
+Each conversation of the trigger takes the accounts and the payer at its start, and keeps them; a change reaches new conversations only. Two things move an open conversation to other accounts: handing the trigger over ([below](#hand-a-trigger-to-another-author)), and an admin lending the service account another account on a system in place of the one it had. Then the trigger follows its service account, and you are told in your inbox.
 
-### Paid by
+### Paid from
 
-**Your budget**, or **{service account}'s budget** for a service account you may use. The budget pays through the company's model gateway, for a model the payer's key allows. The preview refuses a payer that cannot pay, or a trigger no runner host may run, with the reason.
+**Your budget**, or a service account's that you may use. The budget pays through the company's model gateway, for a model the payer's key allows. The preview refuses a payer that cannot pay, or a trigger no runner host may run, with the reason.
 
 The trigger's turns show on **Spend** under its name, for you and its team ([Your budget and spend](spend.md)). When a service account pays, its budget alerts reach you too, as the author of a live trigger it pays.
 
@@ -233,7 +236,7 @@ The trigger's turns show on **Spend** under its name, for you and its team ([You
 A trigger can also run on a subscription of yours, such as a Claude or ChatGPT subscription, on your own personal runner host, instead of a budget. All of these must hold:
 
 - The company allows it: an Owner or Admin turns on **Its author's subscription**, under **Triggers** in the company's **Settings**, **General** ([Company settings](../admin-guide/settings.md)). It is off by default.
-- You pay yourself: **Paid by** is **Your budget**. Picking a service account's budget sets the trigger back to a budget.
+- You pay yourself: **Paid from** is **Your budget**. Picking a service account's budget sets the trigger back to a budget.
 - You choose it yourself, as the author: an admin editing your trigger cannot, since only you see your own runner hosts.
 - The subscription is still reported by your runner host and serves the trigger's runtime.
 
@@ -243,51 +246,50 @@ A trigger fires with nobody signed in and its work goes to its audience, which a
 
 ## Who can drive the trigger
 
-Whoever may write where a trigger listens drives its agent with the trigger's accounts and budget: anyone who may comment on or change the issues in its scope, any member in its channels, anyone who can make the webhook's sender call, anyone who can publish to the feed. What they write can try to steer the agent. So, for every trigger but a schedule, **Before you save** shows **Anyone can drive this agent**:
+Whoever may write where a trigger listens drives its agent with the trigger's accounts and budget: anyone who may comment on or change the issues in its scope, any member in its channels, anyone who can make the webhook's sender call, anyone who can publish to the feed. What they write can try to steer the agent. So, for every trigger but a schedule, **Who can start it**, in **Acts as and pays**, opens **Anyone can drive this agent**, and **Before you save** says it too:
 
 - It names who: for example *Anyone who may comment on or change issues in SHOP can drive Business analyst with these accounts.*
-- It lists what would then run **without an approval**: each write tool still **Allowed**, with the account it would act as. Or it says *Every write asks the team first.*
-- **Use {service account} instead** fills the table from a service account, so that writes do not act as you.
+- It lists what then runs without an approval: each write tool still **Allowed**, with the account it would act as. Or it says *Every write asks the team first.* To keep writes from acting as you, pick a service account under **Uses the accounts of**.
 - **Ask before every write** makes every write tool ask the team first.
 
-On a new trigger, the editor already sets every write tool to ask: *Anyone who may comment can drive this trigger, so every write asks the team first. You may change that below.*
+On a new trigger, the editor already sets every write tool to ask. You may change that under **Narrowed for its runs**, **Systems and tools**.
 
-While a write tool runs without asking, the save needs **I understand**, whether the row holds your own account or a credential lent to a service account: *anyone who may comment there drives this agent, and its writes run without asking.* The acknowledgement is kept with the trigger and recorded in the audit log; a later change needs no new tick. A credential lent read-only writes nothing and needs none.
+While a write tool runs without asking, the save needs **I understand**, whether it writes with your own account or with one lent to a service account. The acknowledgement is kept with the trigger and recorded in the audit log; a later change needs no new tick. An account lent read-only writes nothing and needs none.
 
-When a trigger anyone may drive acts with a credential lent to a service account, whoever lent that credential is told in their inbox the first time, and the credential's page and the service account's page list the trigger.
+When a trigger anyone may drive acts with an account lent to a service account, whoever lent it is told in their inbox the first time, and that account and the service account's page list the trigger.
 
 ## Narrowed for its runs
 
-*The trigger's settings of the agent: they narrow it, never widen it.* They work as [My settings](my-settings.md) do, for the trigger's runs:
+For the runs of this trigger only. These settings can take away from what the agent may do, never add. They work as [My settings](my-settings.md) do, each on a line that opens it:
 
 | Setting | What it does |
 |---|---|
-| **Runtime and who pays** | The runtime, and **The payer's budget** or, where allowed, your own subscription ([above](#pay-with-your-own-subscription)). Fixed when a conversation starts. |
-| **Model**, **Effort** | A model the payer's key allows; a budget needs one. |
-| **Memory** | **Remember across the trigger's conversations** ([below](#the-triggers-memory)). |
-| **Automatic retries** | **Retry the trigger's failed turns by themselves**. |
-| **Default repositories**, **Default projects** | A new conversation's workspace and where it looks first. |
-| **Systems and tools** | Each system **Off for the trigger's conversations**; each tool **As the agent says**, **Ask**, **Two approvers** or **Off**. **Two approvers** waits for [two members of the team](inbox.md#an-approval-that-needs-two-approvers), or two Owners or Admins without a team. **Ask** waits for the team's approval, or yours without a team. |
-| **Your own MCP servers** | *Only while every account of the trigger is your own: runs through a service account never reach your own servers.* |
-| **Skills** | Each **Read when a task fits** or **Off for the trigger's conversations**. |
+| **Model and effort** | A model the payer's key allows; a budget needs one |
+| **Systems and tools** | Each system **Off for the trigger's conversations**; each tool as the agent says, **Asks first**, **Two approvers** or off. **Two approvers** waits for [two members of the team](inbox.md#an-approval-that-needs-two-approvers), or two Owners or Admins without a team. **Asks first** waits for the team's approval, or yours without a team |
+| **Memory** | **Remember across the trigger's conversations** ([below](#the-triggers-memory)) |
+| **Skills** | Each **Read when a task fits** or **Off for the trigger's conversations** |
+| **Repositories and projects** | A new conversation's workspace and where it looks first |
+| **Your own MCP servers** | Only while every account of the trigger is your own: runs through a service account never reach your own servers |
+| **Retries by itself** | Tries the trigger's failed turns again by themselves |
+| **Runtime and who pays** | The runtime, and **The payer's budget** or, where allowed, your own subscription ([above](#pay-with-your-own-subscription)). Fixed when a conversation starts |
 
 There are no added instructions: the trigger's instruction is in every turn. Saved settings reach the trigger's open conversations from their next turn.
 
-## Team
+## Team and results
 
-**Who sees its conversations and decides**: a group of the company, or **Only you**. *The team sees the trigger and its conversations, decides their approvals, runs it now and pauses it. Without one, you alone do.* The team does not edit, resume or delete it.
+### Its team
+
+**Sees its conversations and decides**: a group of the company, or **Only you**. A team sees the trigger and its conversations, decides their approvals, runs the trigger now and pauses it. Without one, you alone do. The team does not edit, resume or delete it.
 
 - Approvals of the trigger's conversations go to the team, or to you without one. They are decided in Tinfirm, or in a channel's thread with the card's buttons by a linked member who may decide them; never by a comment on an issue, and never from an AI client.
 - Questions go to the place: on an issue as a comment, which anyone answers with the next comment; in a channel's thread, to anyone there; on a schedule, a webhook or a feed, in Tinfirm. The team and the author can also answer in Tinfirm.
 - Changing the team moves its open approvals to the new one. A deleted group leaves its triggers without a team, and their approvals go to the author.
 
-## Results
-
 ### On an issue
 
 With **Comment the result on the issue** (on by default), each result becomes a comment: the summary, the next steps, links to what the turn made and to the conversation in Tinfirm. A failure is commented too: *{agent} could not finish this: {cause}. The team of {trigger} was told.* A failure that is retried by itself is commented only once its last retry fails. Open questions become one comment that ends *Reply in a comment on this issue to answer.* An answer given in Tinfirm is commented as **{member} answered in Tinfirm:**, with the questions quoted. Every comment starts with **{agent} (Tinfirm agent):**, and is written with the trigger's account on the tracker. A cancelled turn writes nothing. On Jira, the issue also gets a link to the conversation, and a link to each change request the conversation opens.
 
-Then come the actions of **When it succeeds** and **When it fails**, up to 10 each (**Add an action**):
+**Then** holds the actions of **When it succeeds** and **When it fails**, up to 10 each (**Add an action**):
 
 | Action | Systems |
 |---|---|
@@ -298,18 +300,18 @@ Then come the actions of **When it succeeds** and **When it fails**, up to 10 ea
 
 A write that fails for a passing reason, such as a timeout, is tried again for up to an hour, and never written twice. One that still fails is dropped, the conversation says why, and your inbox shows **Results could not be written back**.
 
-### Review each result before it is written
+### Review each result first
 
-With **Review each result before it is written**, nothing of a result reaches the issue until the team approves it, or you without a team. The result becomes a **Review** in the inbox, showing the writes exactly as they would be made. Approving sends them; returning it needs a note and sends the agent back to work with it. Failures are not reviewed. In a channel, the thread is told that the answer waits for the team's review, and the answer is posted once approved. The trigger's page has the same switch.
+With **Review each result first**, nothing of a result reaches the issue until the team approves it, or you without a team. The result becomes a **Review** in the inbox, showing the writes exactly as they would be made. Approving sends them; returning it needs a note and sends the agent back to work with it. Failures are not reviewed. In a channel, the thread is told that the answer waits for the team's review, and the answer is posted once approved. The trigger's page has the same switch, under **Rule**, **Results**.
 
 ### In a channel, on a schedule, on a webhook or a feed
 
-- **In a channel**: *Each answer is posted in its thread by the chat's bot.*
-- **On a schedule, a webhook or a feed**: *Results stay in Tinfirm, with its team.* They write nothing outside Tinfirm by themselves, and the review switch holds nothing back. To put a report somewhere, the agent uses its tools, with the trigger's accounts and under their modes.
+- **In a channel**: each answer is posted in its thread by the chat's bot.
+- **On a schedule, a webhook or a feed**: results stay in Tinfirm, with its team. They write nothing outside Tinfirm by themselves, and the review switch holds nothing back. To put a report somewhere, the agent uses its tools, with the trigger's accounts and under their modes.
 
-### Firings per hour, at most
+### Firings an hour at most
 
-*Past it, events are skipped and you are told once an hour.* The field says the company's default, which an empty field takes, and its maximum: 30 and 300 unless your admins changed them. Both a started and a continued conversation count.
+Past it, events are skipped and you are told once an hour. The field says the company's default, which an empty field takes, and its maximum: 30 and 300 unless your admins changed them. Both a started and a continued conversation count.
 
 ## The trigger's conversations
 
@@ -323,21 +325,22 @@ The trigger's page links its open conversations.
 
 ## The trigger's page
 
-Open a trigger from **Triggers**. Under its name: the sentence, the source, the agent and the version the trigger uses, the author and the team. The page shows:
+Open a trigger from **Triggers**. Under its name stand its state, its source and its agent. When something needs you, it is at the top: what paused the trigger and how to fix it, what it waits for, or a new version of its agent. The page has up to four tabs:
 
-- Its state: a **Paused** notice with the reason and what fixes it, or a notice of what it waits for.
-- **Who acts and who pays**: each system's account, the payer, and where its runs run.
-- **The rule**: **When**, **Instruction** and **Limits** (its firings per hour, how many were skipped over it, and how many changes were read too late).
-- **Results**, with the switch **The team reviews each result before it is written**.
-- **Memory** ([below](#the-triggers-memory)) and **Firings** ([below](#firings-and-why-nothing-started)).
+| Tab | What it holds |
+|---|---|
+| **Firings** | The trigger's sentence, when it fires next, what it did ([below](#firings-and-why-nothing-started)), and how many of its conversations are open. On a wide screen, what it does and who acts, pays and decides stand beside it |
+| **Rule** | One line for each part of the rule: **When**, **Only when**, **The agent does**, **Results**, **Limits** and what is **Narrowed for its runs**. A line opens what it is about |
+| **Accounts** | Each system's account and whether it works, the payer, who can start it, who sees and decides, and for an admin **Hand it over to someone** |
+| **Memory** | The notes it keeps ([below](#the-triggers-memory)), while memory is on |
 
-Its buttons, as your rights allow: **Run now**, **Pause** or **Resume**, **Edit**, **Reassign** and **Delete**.
+Its buttons, as your rights allow: **Run now** and **Edit**, **Resume** while it is paused, and behind the three dots **Pause**, **Put in shadow mode**, **Hand over** and **Delete**.
 
 ## Run now
 
 **Run now** fires the trigger by hand, for its author, its team and admins:
 
-- **A tracker trigger** fires on one **Issue** as its first event, with its own accounts and payer. Search with words of its title or type its key: the search uses the trigger's account, in its scope. The issue must be in the scope and meet the conditions; if it does not, the dialog names what fails. **Once per issue** does not hold it back.
+- **A tracker trigger** fires on one issue as its first event, with its own accounts and payer. Search with words of its title or type its key: the search uses the trigger's account, in its scope. The issue must be in the scope and meet the conditions; if it does not, the panel names what fails. **Once per issue** does not hold it back.
 - **A schedule** fires once now, as if it were due. Its next firing stays where it is.
 - Channel, webhook and feed triggers have no **Run now**: a mention, a delivery or a new item fires them.
 
@@ -345,11 +348,11 @@ A paused trigger does not run, and a run over the firing limit is skipped as a f
 
 ## Pause, resume or delete a trigger
 
-**Pause** asks **Pause {trigger}?**: *It fires nothing, its conversations take no new turn and nothing is written back until it is resumed. What happens meanwhile never fires it.* Tick **Also stop the turns running now** to cancel its running turns too. Its author, its team and admins may pause it.
+**Pause** asks first: the trigger then starts nothing, its conversations take no new turn and nothing is written back until it is resumed. What happens in the meantime never fires it. Tick **Also stop the turns running now** to cancel its running turns too. Its author, its team and admins may pause it.
 
 **Resume**, for its author and admins, first checks that what paused it is fixed; if not, it stays paused and says why. *What changed while it was paused fires nothing.*
 
-**Delete**, for its author and admins: *Its open conversations end and what they have not written back is dropped; their history stays. Its name is free again.* Deleting its agent, or its source system, deletes the trigger too.
+**Delete**, for its author and admins: its open conversations end and what they have not written back is dropped; the conversations it started stay, to read. Its name is free again. Deleting its agent, or its source system, deletes the trigger too.
 
 ## Shadow mode: let an agent work without acting
 
@@ -366,11 +369,11 @@ A trigger in shadow mode starts conversations from live events and its agent wor
 
 Tools that read run as usual, so the agent sees your live systems, and what it passes to a read tool reaches that system. Its turns cost model spend like any other turn. Shadow mode holds what Tinfirm would write with the trigger's accounts; the network hosts the agent's sandbox may reach are the ones its agent allows, as in any run.
 
-**Turn it on.** When you create the trigger, switch on **Start in shadow mode** under **Results**. For a trigger that exists, its author or an admin chooses **Put in shadow mode** on the trigger's page; its open conversations follow at once, and a conversation of it that had already ended writes nothing more either (a result that was still waiting to be written becomes a proposal). A turn that is running at that moment loses its access to push, and what it had not pushed is recorded as a proposal. Tinfirm tells the runner host right after the switch, so a push that had already started can still land: to be certain, pause the trigger with **stop the turns running now** first, then put it in shadow mode. A trigger on a chat's channels cannot run in shadow mode: people who mention the agent expect an answer.
+**Turn it on.** When you create the trigger, switch on **Start in shadow mode** under **Team and results**. For a trigger that exists, its author or an admin chooses **Put in shadow mode** behind the three dots on the trigger's page; its open conversations follow at once, and a conversation of it that had already ended writes nothing more either (a result that was still waiting to be written becomes a proposal). A turn that is running at that moment loses its access to push, and what it had not pushed is recorded as a proposal. Tinfirm tells the runner host right after the switch, so a push that had already started can still land: to be certain, pause the trigger with **Also stop the turns running now** first, then put it in shadow mode. A trigger on a chat's channels cannot run in shadow mode: people who mention the agent expect an answer.
 
 **Compare.** Each conversation of the trigger is marked **Shadow** and lists its proposals: the system, the tool, the target, exactly what would have been sent, and the account it would have run as. Beside them it lists what Tinfirm saw people do on the same issue or change request while the conversation was open: comments, status changes, labels, change requests and the close. Tinfirm compares nothing itself. The trigger's author and its team mark each proposal **Matches what we did** or **Does not match**; press the same mark again to take it back.
 
-**Read the record.** The trigger's page says, for example, *Its proposals matched 12 of 15 times. 3 proposals are not marked yet.* The record counts the proposals Tinfirm still keeps: when the company's retention or an erasure removes a conversation's content, its proposals leave the count, so the numbers can go down.
+**Read the record.** The trigger's page says, for example, *12 of 15 proposals were what people then did*, and how many are not marked yet. The record counts the proposals Tinfirm still keeps: when the company's retention or an erasure removes a conversation's content, its proposals leave the count, so the numbers can go down.
 
 **Shadow mode and the agent's access review.** The review of what an agent uses counts tool calls that reached a system and pushes that happened. A write that shadow mode held is neither, so for an agent that works only in shadow mode its writing tools and its repositories show as unused, although it would use them. Read its proposals before you remove one of them as unused. Tools that read are counted as usual.
 
@@ -378,7 +381,7 @@ Tools that read run as usual, so the agent sees your live systems, and what it p
 
 ## A new version of its agent
 
-When the trigger's agent gets a version that may do more, the trigger's runs keep the version its author accepted. The trigger's page shows **{agent} has a new version**, with what it adds, and the author's inbox shows **A new version of its agent to accept**. Only the author chooses **Accept version N**, never an admin on their behalf; an admin and the team see the card without the button, with **Waiting for {author} to accept**. What the agent no longer has applies to the trigger's runs at once. A change of the agent's instructions or skills waits the same way when the agent can act ([Make and share an agent](agents.md#change-an-agent-versions-widening-and-narrowing)), shown as the lines removed and added; until it is accepted, the runs keep the instructions and skills of the accepted version.
+When the trigger's agent gets a version that may do more, the trigger's runs keep the version its author accepted. The trigger's page says *Version N may do more*, with what it adds and **See every change**, and the author's inbox shows **A new version of its agent to accept**. Only the author chooses **Accept version N**, never an admin on their behalf; an admin and the team see that it waits for the author. What the agent no longer has applies to the trigger's runs at once. A change of the agent's instructions or skills waits the same way when the agent can act ([Make and share an agent](agents.md#change-an-agent-versions-widening-and-narrowing)), shown as the lines removed and added; until it is accepted, the runs keep the instructions and skills of the accepted version.
 
 ## The trigger's memory
 
@@ -386,16 +389,16 @@ With **Remember across the trigger's conversations** on (and memory allowed on t
 
 ## Firings, and why nothing started
 
-**Firings**, on the trigger's page, lists what happened, newest first: when, the issue, the event (or **Run now**), the outcome, the depth of a chain, and a link to the conversation.
+**Firings**, on the trigger's page, lists what happened, day by day and newest first: the issue and the event (or **Run now**), the outcome, and when. A firing that started or continued a conversation opens it.
 
 | Outcome | Means |
 |---|---|
 | **Started a conversation** | It fired and a conversation started. |
 | **Continued its conversation** | Its open conversation on the subject took the event. |
-| **Skipped: the last one is still busy** | A schedule under **Skip while the last one is busy**. |
-| **Skipped: missed while Tinfirm was down** | A schedule under **Skip missed firings**. |
+| **Skipped: the last one is still busy** | A schedule with **Skip this one**. |
+| **Skipped: missed while Tinfirm was down** | A schedule with **Skip it**. |
 | **Skipped: too many triggered conversations in a chain** | An issue, or a webhook echo, that the agent's own work caused, more than 3 deep. The conversation that caused it says so. |
-| **Skipped: over its firings per hour** | Past **Firings per hour, at most**. You and the team are told once an hour. |
+| **Skipped: over its firings per hour** | Past **Firings an hour at most**. You and the team are told once an hour. |
 | **Skipped: the agent is paused** | A schedule while the agent was paused. |
 | **Waits for a person** | Other agents woke it as often as **Ask a person after** allows. **Let it go on** continues it. Later it reads **Waited for a person**. |
 | **Failed** | A schedule's firing that could not start; the schedule moves on. |
@@ -404,12 +407,12 @@ A paused or waiting trigger records nothing, nor does an event its rule leaves o
 
 | What you see | Why | What to do |
 |---|---|---|
-| Nothing for an issue that matches by eye | Another event, another kind of subject, the scope, a condition, or **Once per issue** already fired there | **Run now** on the issue: the dialog names the failing clause |
+| Nothing for an issue that matches by eye | Another event, another kind of subject, the scope, a condition, or **Once per issue** already fired there | **Run now** on the issue: the panel names the failing clause |
 | **Assigned** or **mentioned** never fires | They mean the trigger's account, not you | Assign or mention that account's user |
 | Nothing on an issue the account cannot see | Tinfirm reads with the trigger's account | Give that account access, or change the scope |
 | A comment started nothing | Only **Commented on** or a mention fires on a comment; otherwise the next turn reads it | Add **Commented on**, or mention the trigger's account |
 | The agent's own comment or label started nothing | Tinfirm's own writes raise no event | Expected. To let another agent hear it, see [Let one agent review and another fix](#let-one-agent-review-and-another-fix) |
-| A change made a day or more before Tinfirm read it fired nothing, for example after an outage | It was read too late: the page counts it under **Limits** | **Run now** on the issues that need it |
+| A change made a day or more before Tinfirm read it fired nothing, for example after an outage | It was read too late: the page counts it under **Rule**, **Limits** | **Run now** on the issues that need it |
 | **Skipped: over its firings per hour** | More events than its limit | Raise **Firings per hour, at most**, up to the company's maximum |
 | A schedule shows **Skipped: the last one is still busy** | The previous firing's conversation still works or waits | Answer or end that conversation, or choose **Start one anyway** |
 | A schedule shows **Skipped: missed while Tinfirm was down**, or nothing while the company's runs were stopped | Due more than an hour ago under **Skip missed firings**, or due during the stop | Choose **Catch up once**, or **Run now** |
@@ -428,28 +431,29 @@ A trigger never switches to other accounts or another payer by itself. When some
 | Reason | Fix |
 |---|---|
 | **Paused by hand** | Its author or an admin resumes it. |
-| **Its author left the company** | An admin reassigns it; the new author accepts it, which resumes it. |
+| **Its author left the company** | An admin hands it over; the new author accepts it, which resumes it. |
 | **Reassigned: waits for its new author to accept it** | The new author accepts its accounts, its payer and its open events, which resumes it. Nobody else resumes it. |
-| **Its author may no longer use an account, the agent or the payer** | The author was suspended or made a Viewer, the agent is no longer shared with them, a service account is no longer theirs to use or lost its credential, the subscription that paid is gone, the model is no longer allowed, or the model does not meet the security level of the trigger's systems ([Keep sensitive data on your own models](../admin-guide/security-levels.md)). The author changes the accounts, the payer or the model, then resumes it; an admin may also reassign it. |
+| **Its author may no longer use an account, the agent or the payer** | The author was suspended or made a Viewer, the agent is no longer shared with them, a service account is no longer theirs to use or lost its account, the subscription that paid is gone, the model is no longer allowed, or the model does not meet the security level of the trigger's systems ([Keep sensitive data on your own models](../admin-guide/security-levels.md)). The author changes the accounts, the payer or the model, then resumes it; an admin may also hand it over. |
 | **An account it acts with was disconnected** | The account went, became another identity, or its holder left. The author names another account for the system, then resumes it. |
 | **A system it used was removed** | The author checks the accounts, then resumes it. |
-| **An account it acts with needs signing in again** | Your own account needs signing in again, a credential needs an admin to sign it in again or enable it, or the service account it acts through is suspended. Once that is fixed, its author or an admin resumes it: it does not go on by itself. What happened meanwhile fires nothing. |
+| **An account it acts with needs signing in again** | Your own account needs signing in again, one of the company's needs an admin to sign it in again or enable it, or the service account it acts through is suspended. Once that is fixed, its author or an admin resumes it: it does not go on by itself. What happened meanwhile fires nothing. |
 | **An admin paused its system** | It resumes when an admin resumes the system with its triggers, as the resume does by default; otherwise its author or an admin resumes it. |
 
 **Waiting** triggers go on by themselves once the cause is fixed: *It fires nothing meanwhile, and goes on by itself once that is fixed.* They wait while the payer is suspended, while model access is not set up, while an admin stopped the company's runs, while the tracker does not answer or the account cannot read the scope, and while a chat's bot is missing, needs signing in again, is suspended, or is in none of the trigger's channels. When an admin lifts a stop of the company's runs, what happened during the stop fires nothing.
 
-Your **Inbox** tells you: **Paused** or **Waiting** with the reason, **A new version of its agent to accept**, **Results could not be written back**, **Firings were skipped**, **An admin changed it**, **Memory notes to review** and **Reassigned to you: accept it**. The team also gets **Paused** when an account the trigger acts with needs signing in again, and Owners and Admins get it when that account is a credential lent to a service account. Owners and Admins also get **Its author left: reassign it**, and **Its system is not read** when Tinfirm's reading of a tracker waits on a credential or a suspended account. Whoever lent a credential to a service account gets **A credential you lent acts for anyone** when a trigger anyone may drive first acts with it (Owners and Admins, when who lent it is not known).
+Your **Inbox** tells you: **Paused** or **Waiting** with the reason, **A new version of its agent to accept**, **Results could not be written back**, **Firings were skipped**, **An admin changed it**, **Memory notes to review** and **Reassigned to you: accept it**. The team also gets **Paused** when an account the trigger acts with needs signing in again, and Owners and Admins get it when that account is one lent to a service account. Owners and Admins also get **Its author left: reassign it**, and **Its system is not read** when Tinfirm's reading of a tracker waits on an account of the company or a suspended account. Whoever lent an account to a service account gets **A credential you lent acts for anyone** when a trigger anyone may drive first acts with it (Owners and Admins, when who lent it is not known).
 
 ## Hand a trigger to another author
 
-An Owner or Admin reassigns a trigger only after its author left, or lost a right it depends on (it is paused **Its author left the company** or **Its author may no longer use an account, the agent or the payer**). An active trigger cannot be reassigned. *The new author must hold a seat (not a Viewer) and use {agent}, and every account and the payer must be theirs to use: a service account's they may use, or their own budget. Their own accounts are theirs to add.*
+An Owner or Admin hands a trigger over only after its author left, or lost a right it depends on (it is paused **Its author left the company** or **Its author may no longer use an account, the agent or the payer**). An active trigger cannot be handed over. The new author must hold a seat (not a Viewer) and use the agent, and every account and the payer must be theirs to use: a service account's they may use, or their own budget. Their own accounts are theirs to add.
 
-1. Pick the **New author**.
-2. For each row of **The account per system**, **Keep** what is there, if it passes for the new author, or name a service account they may use. A row whose account went with the former author says so.
-3. For **Paid by**, keep the payer if it passes, or pick **The new author's budget** or a service account's.
-4. Choose **Reassign**.
+1. On the trigger's page, choose **Hand over** behind the three dots, or **Hand it over to someone** under **Accounts**.
+2. Pick the **New owner**.
+3. For each system, **Keep** the account that is there, if it passes for the new owner, or name a service account they may use. A line whose account went with the former author says so.
+4. For **Paid from**, keep the payer if it passes, or pick **The new owner's budget** or a service account's.
+5. Choose **Hand over**.
 
-A reassigned trigger stays paused, **Reassigned: waits for its new author to accept it**, and the new author's inbox says **Reassigned to you: accept it**. The new author accepts its accounts, its payer and, when its writes run without asking, the acknowledgement; that resumes it. Nobody else resumes it, and an admin does not accept it for them. Without a team, its open approvals move to the new author. At the resume, each waiting conversation takes the new accounts and payer, and the conversation says so.
+The trigger stays paused, **Reassigned: waits for its new author to accept it**, and the new author's inbox says **Reassigned to you: accept it**. The new author opens it, reads what they take over, and chooses **Accept and resume**, or **Change it first**. When its writes run without asking, they tick **I understand** too. Nobody else resumes it, and an admin does not accept it for them. Without a team, its open approvals move to the new author. At the resume, each waiting conversation takes the new accounts and payer, and the conversation says so.
 
 When an admin edits a trigger on its author's behalf, they cannot add the author's own accounts or the author's own MCP servers: only the author does. An admin cannot accept a new version of the agent for the author either.
 

@@ -18,7 +18,7 @@ The page groups the drafts by who proposed them, with what you imported from fil
 |---|---|
 | **New agent** | Makes the agent, which you then own, as **New agent** under **Agents** does: [Make and share an agent](agents.md) |
 | **New trigger** | Writes the trigger, as **New trigger** does: [Write a trigger](triggers.md) |
-| **Your own MCP server** | Registers an MCP server that only you use, as **Add your MCP server** under **Accounts** does. You then sign in to it there, if it needs an account: [Your accounts](accounts.md) |
+| **Your own MCP server** | Adds an MCP server that only you use, as **Add** under **Your own MCP servers** on your page **You** does. You then sign in to it there, if it needs an account: [Your accounts](accounts.md) |
 | **Connect your account** | Nothing by itself: you connect your account on the system under **Accounts** |
 | **Change an agent** | Changes its name, handle, description, instructions, runtimes, where its turns run, its time limit or whether it may keep memory |
 | **Change an agent’s systems and tools** | Changes its systems and each tool's mode: **Allowed**, **Needs your approval**, two approvers |

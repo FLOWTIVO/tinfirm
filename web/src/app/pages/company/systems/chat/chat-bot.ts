@@ -10,12 +10,9 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit, validate } from '@angular/forms/signals';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideBot, lucideCircleAlert, lucideKeyRound, lucideTrash2 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { provideIcons } from '@ng-icons/core';
+import { lucideBot } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -29,8 +26,13 @@ import type { ExternalSystem, ServiceIdentity } from '../../../../api/generated/
 import { problemMessage, toProblem } from '../../../../api/problem';
 import { Notify } from '../../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../../shared/confirm-dialog';
-import { firstError } from '../../../../shared/forms';
+import { ErrorAlert } from '../../../../shared/error-alert';
+import { shownError } from '../../../../shared/forms';
+import { FIELDS } from '../../../../shared/place/fields';
+import { PANEL } from '../../../../shared/place/panel';
+import { ROWS } from '../../../../shared/place/rows';
 import { refusalReason } from '../../../../shared/token-hints';
+import { SetupRow } from '../setup-row';
 import { CHAT_SYSTEM_MESSAGES, chatPlatform } from './chat-words';
 
 /** The bot's token as each platform calls it, and where its admin finds it (package 5, §5.1). */
@@ -52,108 +54,65 @@ export function botTokenHint(kind: ExternalSystem['kind']): {
       };
 }
 
-/** The bot's holder: the service account that borrows the bot, a credential of the system. */
+/** The bot's holder: the service account that borrows the bot, an account of the company. */
 export interface BotHolder {
   readonly id: string;
   readonly name: string;
 }
 
 /**
- * A chat system's bot (package 5, §3.2; CONVENTIONS §15.16; ADR-0072): a credential of the system
- * that a service account borrows, used only to receive and post in the chat, never lent to a group,
- * bound or used by a trigger. Set, replaced and removed only here (`PUT`, `DELETE
- * /systems/{id}/bot`); only the same service account replaces its token, another one waits until
- * the bot is removed. Among the system's credentials it is marked and offers nothing. Without a
- * bot, the chat's messages are verified and dropped unanswered.
+ * A chat system's bot (package 5, §3.2; CONVENTIONS §15.16; ADR-0072), a line of its Setup: an
+ * account of the company on the system that a service account borrows, used only to receive and post
+ * in the chat, never lent to a group, bound or used by a trigger. Set, replaced and removed only
+ * here (`PUT`, `DELETE /systems/{id}/bot`); only the same service account replaces its token,
+ * another one waits until the bot is removed. Without a bot, the chat's messages are verified and
+ * dropped unanswered.
  */
 @Component({
   selector: 'app-chat-bot',
   imports: [
     ConfirmDialog,
+    ErrorAlert,
     FormField,
     RouterLink,
-    NgIcon,
-    HlmAlertImports,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
     HlmNativeSelectImports,
     HlmSpinner,
+    SetupRow,
+    ...FIELDS,
+    ...PANEL,
+    ...ROWS,
   ],
-  providers: [provideIcons({ lucideBot, lucideCircleAlert, lucideKeyRound, lucideTrash2 })], // gitleaks:allow (icon names)
+  providers: [provideIcons({ lucideBot })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
     @let s = system();
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="chat-bot-title"
+    <app-setup-row
+      icon="lucideBot"
+      name="Bot"
       data-testid="chat-bot"
       [attr.data-bot-set]="botSet()"
-    >
-      <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5 sm:pt-5">
-        <div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-          <h2 id="chat-bot-title" class="text-base font-bold">The bot</h2>
-          <p class="text-muted-foreground text-sm text-pretty">
-            How Tinfirm receives and answers in {{ platform() }}: a credential of {{ s.name }} that
-            a service account borrows, used for nothing else. Agents act as the person who writes,
-            never as the bot.
-          </p>
-        </div>
-        @if (canManage()) {
-          @if (botSet()) {
-            <span class="-me-2 flex flex-wrap gap-1">
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                class="max-sm:h-11"
-                type="button"
-                data-testid="replace-bot"
-                (click)="openSet()"
-              >
-                <ng-icon name="lucideKeyRound" aria-hidden="true" />
-                Replace the {{ tokenWord() }}
-              </button>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                class="max-sm:h-11"
-                type="button"
-                data-testid="remove-bot"
-                (click)="removing.ask(s)"
-              >
-                <ng-icon name="lucideTrash2" aria-hidden="true" />
-                Remove
-              </button>
-            </span>
-          } @else {
-            <button
-              hlmBtn
-              size="sm"
-              class="max-sm:h-11"
-              type="button"
-              data-testid="set-bot"
-              [disabled]="s.paused"
-              (click)="openSet()"
-            >
-              <ng-icon name="lucideBot" aria-hidden="true" />
-              Set the bot
-            </button>
-          }
-        }
-      </div>
+      [tone]="botSet() || !canManage() ? 'muted' : 'human'"
+      [value]="
+        botSet()
+          ? 'Set, borrowed by ' + (holder()?.name ?? 'a service account')
+          : 'Not set: what people write is dropped, unanswered'
+      "
+      [opens]="canManage() || botSet()"
+      (picked)="openSet()"
+    />
 
-      @if (botSet()) {
-        <dl data-testid="bot-details">
-          <div
-            class="grid gap-x-8 gap-y-1 border-t px-4 py-3.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:px-5"
-            data-testid="bot-holder"
-          >
-            <dt class="text-sm font-semibold">Borrowed by</dt>
-            <dd class="text-sm break-words">
+    <app-panel testId="bot-dialog" heading="The bot" [open]="setOpen()" (closed)="closeSet()">
+      <div class="flex flex-col gap-4">
+        <p class="text-sm text-pretty">
+          The bot receives and answers in {{ platform() }}. Agents still act as the person who
+          writes, never as the bot.
+        </p>
+        @if (botSet()) {
+          <dl class="divide-y rounded-xl border px-3.5 py-1" data-testid="bot-details">
+            <div app-fact name="Borrowed by" data-testid="bot-holder">
               @if (holder(); as h) {
                 <a
                   class="text-primary font-semibold underline-offset-2 hover:underline"
@@ -163,165 +122,137 @@ export interface BotHolder {
               } @else {
                 A service account
               }
-            </dd>
-          </div>
-          @if (s.chat?.botCredentialName; as credential) {
-            <div
-              class="grid gap-x-8 gap-y-1 border-t px-4 py-3.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:px-5"
-              data-testid="bot-credential"
-            >
-              <dt class="text-sm font-semibold">Credential</dt>
-              <dd class="text-sm break-words">{{ credential }}</dd>
             </div>
-          }
-          <div
-            class="grid gap-x-8 gap-y-1 border-t px-4 py-3.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:px-5"
-            data-testid="bot-identity"
-          >
-            <dt class="text-sm font-semibold">
-              {{ s.kind === 'TEAMS' ? 'Microsoft App ID' : 'Bot user' }}
-            </dt>
-            <dd class="font-mono text-[0.8125rem] break-all">
-              {{ s.kind === 'TEAMS' ? s.chat?.appId : s.chat?.botUserId }}
-            </dd>
-          </div>
-          @if (s.kind === 'SLACK') {
+            @if (s.chat?.botCredentialName; as account) {
+              <div app-fact name="Account" data-testid="bot-credential">{{ account }}</div>
+            }
             <div
-              class="grid gap-x-8 gap-y-1 border-t px-4 py-3.5 sm:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] sm:px-5"
-              data-testid="bot-workspace"
+              app-fact
+              data-testid="bot-identity"
+              [name]="s.kind === 'TEAMS' ? 'Microsoft App ID' : 'Bot user'"
             >
-              <dt class="text-sm font-semibold">Workspace</dt>
-              <dd class="text-sm break-words">
-                {{ s.chat?.teamName ?? '—' }}
+              <span class="font-mono text-[0.8125rem] break-all">{{
+                s.kind === 'TEAMS' ? s.chat?.appId : s.chat?.botUserId
+              }}</span>
+            </div>
+            @if (s.kind === 'SLACK') {
+              <div app-fact name="Workspace" data-testid="bot-workspace">
+                {{ s.chat?.teamName ?? 'Not known yet' }}
                 @if (s.chat?.teamId; as team) {
-                  <code class="text-muted-foreground font-mono text-xs">({{ team }})</code>
+                  <code class="text-muted-foreground font-mono text-xs">{{ team }}</code>
                 }
-              </dd>
-            </div>
-          }
-        </dl>
-      } @else {
-        <p class="border-t px-4 py-4 text-sm text-pretty sm:px-5" data-testid="bot-missing">
-          No bot yet: what people write to Tinfirm in {{ platform() }} is checked and dropped,
-          unanswered, until one is set.
-          @if (canManage()) {
-            Pick the service account that borrows it, such as svc-{{
-              s.kind === 'TEAMS' ? 'teams' : 'slack'
-            }}-bot, and paste the {{ tokenWord() }}.
-          }
-        </p>
-      }
-    </section>
-
-    <hlm-dialog [state]="setOpen() ? 'open' : 'closed'" (closed)="closeSet()">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-        data-testid="bot-dialog"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>
-            {{ botSet() ? 'Replace the ' + tokenWord() + ' of the bot' : 'Set the bot' }}
-          </h2>
-          <p hlmDialogDescription>
-            @if (botSet()) {
-              The same service account keeps borrowing the bot; only its {{ tokenWord() }} changes.
-              To move the bot to another one, remove it first.
-            } @else {
-              The bot is a credential of {{ s.name }} that the chosen service account borrows. It is
-              never lent to a group, bound in a conversation or used by a trigger.
+              </div>
             }
-          </p>
-        </hlm-dialog-header>
-
-        <form id="bot-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="bot-form-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription class="break-words">{{ message }}</p>
-            </div>
-          }
-
-          <div hlmField>
-            <label hlmFieldLabel for="bot-principal">Service account</label>
-            @if (botSet()) {
-              <p class="text-sm font-semibold" data-testid="bot-principal-fixed">
-                {{ holder()?.name ?? 'The bot’s service account' }}
-              </p>
-            } @else {
-              <hlm-native-select
-                class="w-full"
-                selectId="bot-principal"
-                [value]="model().principalId"
-                (valueChange)="setPrincipal($event)"
+          </dl>
+        }
+        @if (canManage()) {
+          <form id="bot-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+            <app-error-alert testId="bot-form-error" [message]="formError()" />
+            @if (!botSet()) {
+              <app-field
+                name="Borrowed by"
+                for="bot-principal"
+                [hint]="
+                  identitiesRes.hasValue() && !activeIdentities().length
+                    ? ''
+                    : 'A service account that borrows nothing else is best.'
+                "
+                [error]="principalError()"
               >
-                <option value="" disabled>Choose a service account</option>
-                @for (identity of activeIdentities(); track identity.id) {
-                  <option [value]="identity.id">{{ identity.name }}</option>
+                <hlm-native-select
+                  selectId="bot-principal"
+                  [value]="model().principalId"
+                  (valueChange)="setPrincipal($event)"
+                >
+                  <option value="" disabled>Choose a service account</option>
+                  @for (identity of activeIdentities(); track identity.id) {
+                    <option [value]="identity.id">{{ identity.name }}</option>
+                  }
+                </hlm-native-select>
+                @if (identitiesRes.hasValue() && !activeIdentities().length) {
+                  <p class="text-muted-foreground text-xs">
+                    No active service account yet.
+                    <a
+                      class="text-primary font-semibold underline-offset-2 hover:underline"
+                      [routerLink]="['/c', companyId(), 'service-identities']"
+                      >Create one</a
+                    >, such as svc-{{ s.kind === 'TEAMS' ? 'teams' : 'slack' }}-bot.
+                  </p>
                 }
-              </hlm-native-select>
-              @if (identitiesRes.hasValue() && !activeIdentities().length) {
-                <p hlmFieldDescription>
-                  No active service account yet.
-                  <a
-                    class="text-primary font-semibold underline-offset-2 hover:underline"
-                    [routerLink]="['/c', companyId(), 'service-identities']"
-                    >Create one</a
-                  >, such as svc-{{ s.kind === 'TEAMS' ? 'teams' : 'slack' }}-bot.
-                </p>
-              } @else {
-                <p hlmFieldDescription>
-                  One that borrows nothing else is best: it is only the bot.
-                </p>
-              }
+              </app-field>
             }
-            @if (principalError(); as message) {
-              <hlm-field-error forceShow>{{ message }}</hlm-field-error>
-            }
-          </div>
-
-          <div hlmField>
-            <label hlmFieldLabel for="bot-token">{{ hint().label }}</label>
-            <input
-              hlmInput
-              id="bot-token"
-              type="password"
-              class="font-mono"
-              autocomplete="off"
-              spellcheck="false"
-              [placeholder]="hint().placeholder"
-              [formField]="botForm.token"
-            />
-            <p hlmFieldDescription>{{ hint().hint }} It is never shown again.</p>
-            <hlm-field-error>{{ firstError(botForm.token) }}</hlm-field-error>
-          </div>
-        </form>
-
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="bot-form"
-            data-testid="bot-save"
-            [disabled]="botForm().submitting()"
-          >
-            @if (botForm().submitting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Check and set
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+            <app-field
+              for="bot-token"
+              [name]="botSet() ? 'New ' + hint().label.toLowerCase() : hint().label"
+              [hint]="hint().hint + ' It is never shown again.'"
+              [error]="shownError(botForm.token)"
+            >
+              <input
+                hlmInput
+                id="bot-token"
+                type="password"
+                class="font-mono"
+                autocomplete="off"
+                spellcheck="false"
+                [placeholder]="
+                  botSet() ? 'Stored. Paste a new one to replace it' : hint().placeholder
+                "
+                [formField]="botForm.token"
+              />
+            </app-field>
+          </form>
+          @if (botSet()) {
+            <button
+              hlmBtn
+              variant="ghost"
+              size="sm"
+              type="button"
+              class="text-destructive -ms-2.5 self-start max-md:h-11"
+              data-testid="remove-bot"
+              (click)="closeSet(); removing.ask(s)"
+            >
+              Remove the bot
+            </button>
+          }
+        }
+      </div>
+      @if (canManage()) {
+        <button
+          panelFoot
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="max-md:flex-1"
+          (click)="closeSet()"
+        >
+          Cancel
+        </button>
+      }
+      @if (canManage()) {
+        <button
+          panelFoot
+          hlmBtn
+          type="submit"
+          form="bot-form"
+          class="max-md:flex-1"
+          data-testid="bot-save"
+          [disabled]="botForm().submitting() || s.paused"
+        >
+          @if (botForm().submitting()) {
+            <hlm-spinner aria-hidden="true" />
+          }
+          {{ botSet() ? 'Save' : 'Set the bot' }}
+        </button>
+      }
+    </app-panel>
 
     <app-confirm-dialog
-      [open]="removing.open()"
-      heading="Remove the bot of {{ s.name }}?"
       confirmLabel="Remove the bot"
+      confirmTestId="confirm-remove-bot"
+      [open]="removing.open()"
+      [heading]="'Remove the bot of ' + s.name + '?'"
       [busy]="removing.busy()"
       [error]="removing.error()"
-      confirmTestId="confirm-remove-bot"
       (confirm)="confirmRemove()"
       (closed)="removing.close()"
     >
@@ -341,7 +272,7 @@ export class ChatBot {
   /** The bot was set, replaced or removed: the page reads the system again. */
   readonly changed = output<void>();
 
-  protected readonly firstError = firstError;
+  protected readonly shownError = shownError;
   protected readonly botSet = computed(() => !!this.system().chat?.botSet);
   protected readonly platform = computed(() => chatPlatform(this.system().kind));
   protected readonly hint = computed(() => botTokenHint(this.system().kind));
@@ -383,7 +314,7 @@ export class ChatBot {
     maxLength(path.token, 4000, { message: 'At most 4000 characters.' });
   });
 
-  /** Opens the dialog that sets the bot, or replaces its token; the page's health strip uses it. */
+  /** Opens the bot: what it is, and the form that sets it or replaces its token. */
   openSet(): void {
     this.model.set({ principalId: this.holder()?.id ?? '', token: '' });
     this.botForm().reset();

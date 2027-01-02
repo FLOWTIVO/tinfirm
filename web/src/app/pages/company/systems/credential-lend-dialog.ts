@@ -11,12 +11,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -34,6 +29,9 @@ import type {
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { FIELDS } from '../../../shared/place/fields';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { ACCESS_CHOICES, CREDENTIAL_MESSAGES, triggersFollowing } from './credential-labels';
 
@@ -79,137 +77,139 @@ export function borrowedElsewhere(
 @Component({
   selector: 'app-credential-lend-dialog',
   imports: [
-    NgIcon,
-    HlmAlertImports,
+    ErrorAlert,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmNativeSelectImports,
     HlmSpinner,
-    ErrorAlert,
+    Notice,
     Segmented,
+    ...FIELDS,
+    ...PANEL,
   ],
-  providers: [provideIcons({ lucideTriangleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-        data-testid="lend-dialog"
+    <app-panel
+      testId="lend-dialog"
+      [heading]="'Lend ' + (credential()?.name ?? 'it')"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form id="lend-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+        <app-error-alert testId="lend-error" [message]="error()" />
+        <app-field name="To" labelId="lend-to-label">
+          <app-segmented
+            inputId="lend-to"
+            labelledBy="lend-to-label"
+            [options]="toOptions"
+            [value]="to()"
+            (valueChange)="setTo($event)"
+          />
+        </app-field>
+
+        @if (to() === 'group') {
+          <app-field
+            name="Group"
+            for="lend-group"
+            [hint]="
+              'Its people act with it on ' +
+              system().name +
+              ' in their own conversations, where they have no account of their own.'
+            "
+            [error]="submitted() && !pickedId() ? 'Pick the group to lend it to.' : ''"
+          >
+            <hlm-native-select
+              selectId="lend-group"
+              [value]="pickedId()"
+              [disabled]="groups.isLoading()"
+              (valueChange)="pickedId.set($event ?? '')"
+            >
+              <option value="">
+                {{
+                  groups.isLoading()
+                    ? 'Loading…'
+                    : groupOptions().length
+                      ? 'Pick a group'
+                      : 'Every group has it already'
+                }}
+              </option>
+              @for (group of groupOptions(); track group.id) {
+                <option [value]="group.id">{{ group.name }}</option>
+              }
+            </hlm-native-select>
+          </app-field>
+        } @else {
+          <app-field
+            name="Service account"
+            for="lend-service-account"
+            hint="It acts with it in its triggers, which its budget pays. It borrows one account on each system."
+            [error]="submitted() && !pickedId() ? 'Pick the service account to lend it to.' : ''"
+          >
+            <hlm-native-select
+              selectId="lend-service-account"
+              [value]="pickedId()"
+              [disabled]="serviceAccounts.isLoading()"
+              (valueChange)="pickedId.set($event ?? '')"
+            >
+              <option value="">
+                {{
+                  serviceAccounts.isLoading()
+                    ? 'Loading…'
+                    : serviceAccountOptions().length
+                      ? 'Pick a service account'
+                      : 'No service account to lend it to'
+                }}
+              </option>
+              @for (account of serviceAccountOptions(); track account.id) {
+                <option [value]="account.id">
+                  {{ account.name }}{{ account.status === 'SUSPENDED' ? ' (suspended)' : '' }}
+                </option>
+              }
+            </hlm-native-select>
+          </app-field>
+        }
+
+        <app-field name="It may" labelId="lend-access-label" [hint]="accessHint()">
+          <app-segmented
+            inputId="lend-access"
+            labelledBy="lend-access-label"
+            [options]="accessOptions"
+            [value]="access()"
+            (valueChange)="setAccess($event)"
+          />
+        </app-field>
+
+        @if (replaces(); as other) {
+          <app-notice data-testid="lend-replaces">
+            {{ pickedName() }} borrows “{{ other.name }}” on {{ system().name }} now. This one
+            replaces it{{ other.following ? ': ' + other.following : '; no trigger acts with it' }}.
+          </app-notice>
+        }
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="open.set(false)"
       >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>
-            Lend {{ credential()?.name }} to a {{ to() === 'group' ? 'group' : 'service account' }}
-          </h2>
-          <p hlmDialogDescription>
-            @if (to() === 'group') {
-              The group’s members may act with it on {{ system().name }} in their own conversations,
-              when they hold no account of their own there.
-            } @else {
-              Triggers that act as the service account act with it on {{ system().name }}, and the
-              service account’s budget pays. A service account borrows one credential per system.
-            }
-          </p>
-        </hlm-dialog-header>
-
-        <form id="lend-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          <app-error-alert [message]="error()" testId="lend-error" />
-
-          @if (to() === 'group') {
-            <div hlmField>
-              <label hlmFieldLabel for="lend-group">Group</label>
-              <hlm-native-select
-                class="w-full"
-                selectId="lend-group"
-                [value]="pickedId()"
-                [disabled]="groups.isLoading()"
-                (valueChange)="pickedId.set($event ?? '')"
-              >
-                <option value="">
-                  {{
-                    groups.isLoading()
-                      ? 'Loading…'
-                      : groupOptions().length
-                        ? 'Pick a group'
-                        : 'Every group has it already'
-                  }}
-                </option>
-                @for (group of groupOptions(); track group.id) {
-                  <option [value]="group.id">{{ group.name }}</option>
-                }
-              </hlm-native-select>
-              @if (submitted() && !pickedId()) {
-                <hlm-field-error forceShow>Pick the group to lend it to.</hlm-field-error>
-              }
-            </div>
-          } @else {
-            <div hlmField>
-              <label hlmFieldLabel for="lend-service-account">Service account</label>
-              <hlm-native-select
-                class="w-full"
-                selectId="lend-service-account"
-                [value]="pickedId()"
-                [disabled]="serviceAccounts.isLoading()"
-                (valueChange)="pickedId.set($event ?? '')"
-              >
-                <option value="">
-                  {{
-                    serviceAccounts.isLoading()
-                      ? 'Loading…'
-                      : serviceAccountOptions().length
-                        ? 'Pick a service account'
-                        : 'No service account to lend it to'
-                  }}
-                </option>
-                @for (account of serviceAccountOptions(); track account.id) {
-                  <option [value]="account.id">
-                    {{ account.name }}{{ account.status === 'SUSPENDED' ? ' (suspended)' : '' }}
-                  </option>
-                }
-              </hlm-native-select>
-              @if (submitted() && !pickedId()) {
-                <hlm-field-error forceShow>Pick the service account to lend it to.</hlm-field-error>
-              }
-            </div>
-            @if (replaces(); as other) {
-              <div hlmAlert data-testid="lend-replaces">
-                <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
-                <p hlmAlertDescription class="text-foreground text-pretty">
-                  {{ pickedName() }} borrows {{ other.name }} on {{ system().name }} now. Lending it
-                  {{ credential()?.name }} replaces {{ other.name
-                  }}{{
-                    other.following ? ': ' + other.following + '.' : '; no trigger acts with it.'
-                  }}
-                </p>
-              </div>
-            }
-          }
-
-          <div hlmField>
-            <span hlmFieldLabel id="lend-access-label">Access</span>
-            <app-segmented
-              inputId="lend-access"
-              labelledBy="lend-access-label"
-              [options]="accessOptions"
-              [value]="access()"
-              (valueChange)="setAccess($event)"
-            />
-            <p hlmFieldDescription>{{ accessHint() }}</p>
-          </div>
-        </form>
-
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button hlmBtn type="submit" form="lend-form" data-testid="lend-save" [disabled]="busy()">
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Lend it
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="lend-form"
+        class="max-md:flex-1"
+        data-testid="lend-save"
+        [disabled]="busy()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Lend it
+      </button>
+    </app-panel>
   `,
 })
 export class CredentialLendDialog {
@@ -220,7 +220,6 @@ export class CredentialLendDialog {
   readonly system = input.required<ExternalSystem>();
   /** The credential to lend. */
   readonly credential = input<SystemCredential | null>(null);
-  readonly to = input<LendTo>('group');
   /** The system's credentials, to say which one a service account borrows here now. */
   readonly credentials = input<readonly SystemCredential[]>([]);
   readonly lent = output<Lent>();
@@ -229,6 +228,11 @@ export class CredentialLendDialog {
     value: choice.value,
     label: choice.label,
   }));
+  protected readonly toOptions: readonly SegmentedOption[] = [
+    { value: 'service-account', label: 'A service account' },
+    { value: 'group', label: 'A group' },
+  ];
+  protected readonly to = signal<LendTo>('service-account');
   protected readonly pickedId = signal('');
   protected readonly access = signal<AccountAccess>('READ');
   protected readonly accessHint = computed(
@@ -238,7 +242,7 @@ export class CredentialLendDialog {
   protected readonly busy = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  /** Read each time the dialog opens, so that a new group or service account is there. */
+  /** Read each time it opens, so that a new group or service account is there. */
   private readonly loadKey = computed(() =>
     this.open() ? { companyId: this.companyId(), to: this.to(), at: Date.now() } : undefined,
   );
@@ -304,14 +308,22 @@ export class CredentialLendDialog {
     effect(() => {
       if (!this.open()) return;
       untracked(() => {
-        this.pickedId.set('');
-        // A service account's own credential was always WRITE (ADR-0072, open point 1).
-        this.access.set(this.to() === 'group' ? 'READ' : 'WRITE');
+        this.setTo('service-account');
         this.submitted.set(false);
         this.busy.set(false);
         this.error.set(null);
       });
     });
+  }
+
+  /** A group reads only until someone says more; a service account always wrote (ADR-0072, point 1). */
+  protected setTo(value: string): void {
+    const to: LendTo = value === 'group' ? 'group' : 'service-account';
+    this.to.set(to);
+    this.pickedId.set('');
+    this.access.set(to === 'group' ? 'READ' : 'WRITE');
+    this.submitted.set(false);
+    this.error.set(null);
   }
 
   protected setAccess(value: string): void {

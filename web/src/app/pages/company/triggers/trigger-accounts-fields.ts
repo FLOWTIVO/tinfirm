@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, computed, input, model } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideLock } from '@ng-icons/lucide';
-import { HlmLabel } from '@spartan-ng/helm/label';
+import { lucideCircleAlert } from '@ng-icons/lucide';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import type {
   SystemKind,
   TriggerAccount,
   TriggerChoice,
+  TriggerChoiceSystem,
   TriggerPreviewAccount,
 } from '../../../api/generated/models';
 import { formatDay } from '../../../shared/labels';
-import { capitalised } from '../../../shared/words';
+import { FIELDS } from '../../../shared/place/fields';
+import { withPeriod } from '../../../shared/words';
 import {
   fillFromChoice,
   type RowOption,
@@ -19,7 +20,7 @@ import {
   type TriggerDraft,
   withRow,
 } from './trigger-draft';
-import { ACCOUNT_STATUS_LABELS, CHOICE_STATUS_LABELS } from './trigger-labels';
+import { ACCOUNT_STATUS_LABELS } from './trigger-labels';
 
 interface TableRow {
   readonly systemId: string;
@@ -53,105 +54,60 @@ interface TableRow {
  */
 @Component({
   selector: 'app-trigger-accounts-fields',
-  imports: [NgIcon, HlmLabel, HlmNativeSelectImports],
-  providers: [provideIcons({ lucideCircleAlert, lucideLock })],
+  imports: [NgIcon, HlmNativeSelectImports, ...FIELDS],
+  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-4' },
+  host: { class: 'flex flex-col gap-5' },
   template: `
     @let d = draft();
-    <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" data-testid="trigger-choices">
-      <legend class="mb-1 text-sm font-medium">Use the accounts of</legend>
-      <div class="grid min-w-0 gap-2 sm:grid-cols-2">
+    <app-field name="Uses the accounts of" labelId="trigger-choices-label">
+      <div
+        class="flex min-w-0 flex-col gap-2"
+        role="radiogroup"
+        aria-labelledby="trigger-choices-label"
+        data-testid="trigger-choices"
+      >
         @for (c of choices(); track c.principalId) {
-          <label
-            class="has-checked:border-primary has-checked:bg-primary/10 has-focus-visible:ring-ring/50 hover:bg-muted/50 flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2.5 has-focus-visible:ring-3"
+          <app-option
+            framed
+            group="trigger-choice"
             [attr.data-choice]="c.principalId"
-          >
-            <input
-              type="radio"
-              name="trigger-choice"
-              class="accent-primary mt-1 size-4 shrink-0"
-              [id]="'trigger-choice-' + c.principalId"
-              [checked]="d.choice === c.principalId"
-              (change)="choose(c)"
-            />
-            <span class="flex min-w-0 flex-col gap-1">
-              <span class="font-semibold">
-                {{ whoOf(c) }}
-                @if (c.kind === 'SERVICE') {
-                  <span class="text-muted-foreground text-xs font-normal">service account</span>
-                }
-              </span>
-              <span class="text-muted-foreground flex flex-col text-xs">
-                @for (s of c.systems; track s.systemId) {
-                  <span [attr.data-choice-system]="s.systemId">
-                    {{ s.systemName ?? 'A system' }}:
-                    @if (s.status === 'NOT_NEEDED') {
-                      no account needed
-                    } @else if (s.status === 'NONE') {
-                      no account, so not available
-                    } @else {
-                      @if (c.kind === 'SERVICE' && s.credentialName) {
-                        {{ s.credentialName
-                        }}{{ s.externalLogin ? ' (' + s.externalLogin + ')' : '' }}
-                      } @else {
-                        {{ s.externalLogin ?? 'an account' }}
-                      }
-                      @if (s.access === 'READ') {
-                        · <span data-testid="choice-read-only">read-only</span>
-                      }
-                      @if (s.status !== 'OK') {
-                        · {{ choiceStatus[s.status] }}
-                      }
-                    }
-                  </span>
-                }
-                <span>Pays: {{ budgetText(c) }}</span>
-              </span>
-            </span>
-          </label>
+            [inputId]="'trigger-choice-' + c.principalId"
+            [heading]="whoOf(c) + (c.kind === 'SERVICE' ? ', a service account' : '')"
+            [note]="noteOf(c)"
+            [checked]="d.choice === c.principalId"
+            (picked)="choose(c)"
+          />
         } @empty {
-          <p class="text-muted-foreground text-sm sm:col-span-2" data-testid="no-choices">
+          <p class="text-muted-foreground text-sm" data-testid="no-choices">
             Pick the agent{{ needsSystem() ? ' and the system' : '' }} first: the choices are the
             accounts you may lend it.
           </p>
         }
       </div>
-      @if (choices().length && d.choice === null && d.accounts.length) {
-        <p class="text-muted-foreground text-xs" data-testid="choice-changed">
-          Rows changed by hand below.
-        </p>
-      }
-    </fieldset>
+    </app-field>
 
     @if (rows().length) {
-      <div class="flex min-w-0 flex-col gap-1.5" data-testid="trigger-account-table">
-        <span class="text-sm font-medium" id="trigger-table-label">The account per system</span>
-        <ul class="flex flex-col divide-y rounded-lg border" aria-labelledby="trigger-table-label">
+      <app-field name="One by one" labelId="trigger-table-label" [hint]="tableHint()">
+        <ul
+          class="flex flex-col divide-y rounded-[14px] border"
+          aria-labelledby="trigger-table-label"
+          data-testid="trigger-account-table"
+        >
           @for (row of rows(); track row.systemId) {
             <li
-              class="flex min-w-0 flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:gap-3"
+              class="flex min-w-0 items-center gap-3 py-2 ps-3.5 pe-2"
               [attr.data-row]="row.systemId"
             >
               <label
-                hlmLabel
-                class="min-w-0 sm:w-40 sm:shrink-0"
-                [for]="'trigger-row-' + row.systemId"
+                class="w-24 min-w-0 shrink-0 text-sm wrap-anywhere"
+                [attr.for]="'trigger-row-' + row.systemId"
+                >{{ row.name }}</label
               >
-                {{ row.name }}
-                @if (row.source) {
-                  <ng-icon
-                    name="lucideLock"
-                    size="12"
-                    class="text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                }
-              </label>
               <div class="flex min-w-0 flex-1 flex-col gap-1">
                 @if (row.noAccount && !row.accountId) {
-                  <p class="text-sm" [attr.data-row-no-account]="row.systemId">
-                    No account needed: its runs call it without one.
+                  <p class="py-1.5 text-sm" [attr.data-row-no-account]="row.systemId">
+                    Needs no account
                   </p>
                 } @else {
                   <hlm-native-select
@@ -187,29 +143,25 @@ interface TableRow {
                   >
                     {{ row.error }}
                   </p>
-                } @else if (row.source) {
-                  <p class="text-muted-foreground text-xs">
-                    Required: the trigger reads {{ row.name }} and writes its results back with it.
-                  </p>
                 } @else if (row.status && row.status !== 'OK') {
-                  <p class="text-muted-foreground text-xs" [attr.data-row-status]="row.systemId">
+                  <p class="text-warning text-xs" [attr.data-row-status]="row.systemId">
                     {{ accountStatus[row.status] }}
                   </p>
                 } @else if (row.readOnly) {
                   <p class="text-muted-foreground text-xs" [attr.data-row-read-only]="row.systemId">
-                    Lent read-only: its runs call no write tool on {{ row.name }}.
+                    Lent read-only: its runs call no write tool there.
                   </p>
                 } @else if (row.history) {
                   <p class="text-muted-foreground text-xs" [attr.data-row-history]="row.systemId">
-                    Optional: with a Slack sign-in here, the agent reads the thread it is asked in,
-                    and nothing else in Slack, when it lists the history tool.
+                    Optional: with a Slack sign-in the agent reads the thread it is asked in, and
+                    nothing else, when it lists the history tool.
                   </p>
                 }
               </div>
             </li>
           }
         </ul>
-      </div>
+      </app-field>
     }
 
     @if (error(); as message) {
@@ -225,10 +177,9 @@ interface TableRow {
     }
 
     @if (choices().length) {
-      <div class="flex min-w-0 flex-col gap-1.5" data-field="payer">
-        <label hlmLabel for="trigger-payer">Paid by</label>
+      <app-field for="trigger-payer" name="Paid from" data-field="payer">
         <hlm-native-select
-          class="w-full sm:max-w-sm"
+          class="w-full"
           selectId="trigger-payer"
           [forceInvalid]="!!payerError()"
           [value]="d.payerPrincipalId ?? ''"
@@ -243,22 +194,16 @@ interface TableRow {
               [value]="c.principalId"
               [selected]="c.principalId === d.payerPrincipalId"
             >
-              {{
-                c.principalId === author()
-                  ? 'Your budget'
-                  : (c.name ?? 'A service account') + '’s budget'
-              }}
+              {{ payerText(c) }}
             </option>
           }
         </hlm-native-select>
         @if (payerError(); as message) {
           <p class="text-destructive text-sm" role="alert" data-error="payer">{{ message }}</p>
-        } @else {
-          <p class="text-muted-foreground text-xs" data-testid="payer-state">
-            {{ payerState() }}
-          </p>
+        } @else if (payerState(); as text) {
+          <p class="text-warning text-xs text-pretty" data-testid="payer-state">{{ text }}</p>
         }
-      </div>
+      </app-field>
     }
   `,
 })
@@ -278,7 +223,6 @@ export class TriggerAccountsFields {
   /** The source system's kind: a Slack channel trigger's row reads its threads. */
   readonly sourceKind = input<SystemKind | null>(null);
 
-  protected readonly choiceStatus = CHOICE_STATUS_LABELS;
   protected readonly accountStatus = ACCOUNT_STATUS_LABELS;
 
   protected readonly needsSystem = computed(
@@ -325,11 +269,28 @@ export class TriggerAccountsFields {
     });
   });
 
+  /** Under the table: what its rows say together. */
+  protected readonly tableHint = computed(() => {
+    const source = this.rows().find((row) => row.source);
+    const byHand = this.choices().length && this.draft().choice === null;
+    return [
+      ...(source
+        ? [`${source.name} is needed: the trigger reads it and writes results back with it.`]
+        : []),
+      ...(byHand && this.draft().accounts.length ? ['Picked one by one.'] : []),
+    ].join(' ');
+  });
+
+  /** Why the payer cannot pay now; empty while it can. */
   protected readonly payerState = computed(() => {
     const payer = this.choices().find((c) => c.principalId === this.draft().payerPrincipalId);
-    const text = payer ? this.budgetText(payer) : '';
-    return capitalised(text);
+    return payer && payer.budget.state !== 'READY' ? this.budgetText(payer) : '';
   });
+
+  /** "Your budget, $101.80 left of $200"; one that cannot pay now says so under the field. */
+  protected payerText(c: TriggerChoice): string {
+    return c.budget.state === 'READY' && c.budget.detail ? this.budgetText(c) : this.ownerText(c);
+  }
 
   private optionsOf(systemId: string, current: string | undefined): RowOption[] {
     const options = rowOptions(this.choices(), systemId, this.author());
@@ -370,10 +331,36 @@ export class TriggerAccountsFields {
     return c.principalId === this.author() ? 'You' : (c.name ?? 'A service account');
   }
 
-  protected budgetText(c: TriggerChoice): string {
-    const owner = c.principalId === this.author() ? 'your budget' : `${c.name ?? 'its'}’s budget`;
+  /** What it acts with on each system, and what pays: the line under a choice. */
+  protected noteOf(c: TriggerChoice): string {
+    return [...c.systems.map((s) => this.systemText(c, s)), this.budgetText(c)]
+      .map(withPeriod)
+      .join(' ');
+  }
+
+  /** "Jira: reader-bot (svc-reader), read-only". */
+  private systemText(c: TriggerChoice, s: TriggerChoiceSystem): string {
+    const name = s.systemName ?? 'A system';
+    if (s.status === 'NOT_NEEDED') return `${name}: no account needed`;
+    if (s.status === 'NONE') return `${name}: no account, so not available`;
+    const login = s.externalLogin;
+    const what =
+      c.kind === 'SERVICE' && s.credentialName
+        ? `${s.credentialName}${login ? ` (${login})` : ''}`
+        : (login ?? 'an account');
+    const access = s.access === 'READ' ? ', read-only' : '';
+    const status = s.status === 'OK' ? '' : ', needs signing in again';
+    return `${name}: ${what}${access}${status}`;
+  }
+
+  private ownerText(c: TriggerChoice): string {
+    return c.principalId === this.author() ? 'Your budget' : `${c.name ?? 'Its'}’s budget`;
+  }
+
+  private budgetText(c: TriggerChoice): string {
+    const owner = this.ownerText(c);
     const b = c.budget;
-    if (b.state === 'READY') return b.detail ? `${owner}, ${b.detail}` : `${owner}, ready`;
+    if (b.state === 'READY') return b.detail ? `${owner}, ${b.detail}` : `${owner} pays`;
     if (b.state === 'WAITING') {
       const until = formatDay(b.until);
       return `${owner}, spent${until ? ` until ${until}` : ''}: turns wait`;

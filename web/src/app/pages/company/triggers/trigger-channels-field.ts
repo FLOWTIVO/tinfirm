@@ -13,12 +13,13 @@ import type { ChatChannel } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { Option } from '../../../shared/place/fields';
 import { type DraftChannel, MAX_CHANNELS } from './trigger-draft';
 
 const KIND_LABELS: Record<ChatChannel['kind'], string> = {
-  PUBLIC: 'public',
-  PRIVATE: 'private',
-  SHARED: 'shared with another organisation',
+  PUBLIC: 'Public channel',
+  PRIVATE: 'Private channel',
+  SHARED: 'Shared with another organisation',
 };
 
 /**
@@ -29,15 +30,11 @@ const KIND_LABELS: Record<ChatChannel['kind'], string> = {
  */
 @Component({
   selector: 'app-trigger-channels-field',
-  imports: [ListSkeleton],
+  imports: [ListSkeleton, Option],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col gap-1.5', 'data-testid': 'trigger-channels' },
   template: `
-    <span class="text-sm font-medium" id="trigger-channels-label">Channels</span>
-    <p class="text-muted-foreground text-xs">
-      A mention of the agent’s handle in one of them starts a conversation in its thread; in a
-      default channel any mention of the bot does. You must be a member of each.
-    </p>
+    <span class="text-[0.8125rem] font-semibold" id="trigger-channels-label">Channels</span>
     @if (channels.isLoading() && !channels.hasValue()) {
       <app-list-skeleton [rows]="2" />
     } @else if (channels.error()) {
@@ -47,52 +44,42 @@ const KIND_LABELS: Record<ChatChannel['kind'], string> = {
         The bot is in no channel you can see. Invite it to a channel first.
       </p>
     } @else {
-      <ul class="flex flex-col divide-y rounded-lg border" aria-labelledby="trigger-channels-label">
+      <ul
+        class="flex flex-col divide-y rounded-[14px] border"
+        aria-labelledby="trigger-channels-label"
+      >
         @for (c of list(); track c.channelId) {
           @let picked = pickedOf(c.channelId);
-          <li
-            class="flex min-w-0 flex-col gap-1.5 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:gap-3"
-            [attr.data-channel]="c.channelId"
-          >
-            <label class="flex min-w-0 flex-1 items-start gap-2">
-              <input
-                type="checkbox"
-                class="accent-primary mt-0.5 size-4 shrink-0"
-                [checked]="!!picked"
-                [disabled]="!c.available && !picked"
-                (change)="toggle(c, $any($event.target).checked)"
-              />
-              <span class="flex min-w-0 flex-col">
-                <span class="font-medium break-words">#{{ c.name ?? c.channelId }}</span>
-                <span class="text-muted-foreground text-xs">
-                  {{ kindLabels[c.kind] }}
-                  @if (!c.available) {
-                    · the bot cannot use it{{ c.archived ? ': archived' : '' }}
-                  }
-                  @for (t of c.triggers; track t.triggerId) {
-                    · {{ t.name }}{{ t.default ? ' (its default)' : '' }}
-                  }
-                </span>
-              </span>
-            </label>
-            @if (picked) {
-              <label class="flex shrink-0 items-center gap-1.5 text-xs">
-                <input
-                  type="checkbox"
-                  class="accent-primary size-4"
+          <li class="px-3.5 py-1" [attr.data-channel]="c.channelId">
+            <app-option
+              many
+              [heading]="'#' + (c.name ?? c.channelId)"
+              [note]="noteOf(c)"
+              [checked]="!!picked"
+              [disabled]="!c.available && !picked"
+              (picked)="toggle(c, $event)"
+            >
+              @if (picked) {
+                <app-option
+                  many
+                  class="ms-7.5"
+                  heading="Its default: any mention of the bot starts it"
                   [checked]="picked.default"
                   [disabled]="c.hasDefault && !picked.default"
-                  (change)="setDefault(c.channelId, $any($event.target).checked)"
+                  (picked)="setDefault(c.channelId, $event)"
                 />
-                Its default
-              </label>
-            }
+              }
+            </app-option>
           </li>
         }
       </ul>
-    }
-    @if (draft().length >= max) {
-      <p class="text-muted-foreground text-xs">At most {{ max }} channels.</p>
+      <p class="text-muted-foreground text-xs text-pretty">
+        @if (draft().length >= max) {
+          At most {{ max }} channels.
+        }
+        A mention of the agent’s handle starts it, and it answers in the thread. A channel is
+        missing? You must be in it, and the bot too: invite it first.
+      </p>
     }
   `,
 })
@@ -105,7 +92,6 @@ export class TriggerChannelsField {
   readonly authorPrincipalId = input<string | null>(null);
   readonly draft = model.required<readonly DraftChannel[]>();
 
-  protected readonly kindLabels = KIND_LABELS;
   protected readonly max = MAX_CHANNELS;
 
   protected readonly channels = resource({
@@ -125,6 +111,15 @@ export class TriggerChannelsField {
     this.channels.hasValue() ? (this.channels.value()?.items ?? []) : [],
   );
   protected readonly error = computed(() => problemMessage(this.channels.error()));
+
+  /** "Public channel · its default is Sort incoming bugs". */
+  protected noteOf(c: ChatChannel): string {
+    return [
+      KIND_LABELS[c.kind],
+      ...(c.available ? [] : [`the bot cannot use it${c.archived ? ': archived' : ''}`]),
+      ...c.triggers.map((t) => (t.default ? `its default is ${t.name}` : t.name)),
+    ].join(' · ');
+  }
 
   protected pickedOf(channelId: string): DraftChannel | undefined {
     return this.draft().find((c) => c.channelId === channelId);

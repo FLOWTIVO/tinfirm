@@ -1,21 +1,8 @@
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  inject,
-  input,
-  output,
-  signal,
-} from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideShieldPlus } from '@ng-icons/lucide';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { Api } from '../../../api/generated/api';
-import { acceptTriggerWidening } from '../../../api/generated/functions';
 import type { AgentWidening, Trigger } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
-import { CallerPrincipal } from '../../../core/caller-principal';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
 import { InstructionsDiff } from '../agents/instructions-diff';
 import {
   changesOnlyContent,
@@ -24,127 +11,106 @@ import {
   wideningSections,
 } from '../agents/widening-card';
 
+/** How many changes the notice names before "See every change". */
+const NAMED = 3;
+
 /**
- * A new version of a trigger's agent to accept (the package 4 contract, §3.3 and §5.11): what it
- * adds over the version the author accepted for the trigger, and "Accept version N"
- * (`acceptTriggerWidening`), naming the version shown. Only the author accepts (the security
- * review of 2026-10-27, H2: the server answers anyone else 403): orange, with the button, for the
- * author; neutral for an admin and the team, "Waiting for {author} to accept" in its place. A
- * version that changes only what the agent is told (its instructions or skills, D1) says so, as
- * the agent's own widening card does.
+ * A new version of a trigger's agent to accept (the package 4 contract, §3.3 and §5.11), above its
+ * firings: what it adds over the version the author accepted for the trigger, and every change in a
+ * panel. Only the author accepts (the security review of 2026-10-27, H2), with the page's main
+ * button: orange for them (`canAccept`), neutral for an admin and the team. A version that changes
+ * only what the agent is told (its instructions or skills, D1) says so.
  */
 @Component({
   selector: 'app-trigger-widening-card',
-  imports: [NgIcon, HlmButton, HlmSpinner, InstructionsDiff],
-  providers: [provideIcons({ lucideShieldPlus })],
+  imports: [HlmButton, InstructionsDiff, Notice, ...PANEL],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <section
-      class="bg-card flex flex-col gap-3 rounded-xl border px-3.5 py-3 text-sm"
-      [class.border-human]="canAccept()"
+    @let t = trigger();
+    <app-notice
       data-testid="trigger-widening"
-      aria-labelledby="trigger-widening-title"
+      [tone]="canAccept() ? 'human' : 'muted'"
+      [heading]="
+        contentOnly()
+          ? 'Version ' + t.currentVersion + ' is told something else'
+          : 'Version ' + t.currentVersion + ' may do more'
+      "
     >
-      <div class="flex items-start gap-2.5">
-        <ng-icon
-          name="lucideShieldPlus"
-          class="mt-0.5 shrink-0"
-          [class.text-human]="canAccept()"
-          aria-hidden="true"
-        />
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <h2
-            class="font-semibold text-pretty"
-            [class.text-human]="canAccept()"
-            id="trigger-widening-title"
-          >
-            {{ trigger().agentName ?? 'Its agent' }} has a new version
-          </h2>
-          <p class="text-muted-foreground text-pretty">
-            @if (contentOnly()) {
-              Version {{ trigger().currentVersion }} changes what it is told: its instructions or
-              skills. This trigger’s runs keep those of version
-              {{ trigger().acceptedVersion }} until
-              {{ canAccept() ? 'you accept it' : 'its author accepts it' }}.
-            } @else {
-              Version {{ trigger().currentVersion }} may do more than version
-              {{ trigger().acceptedVersion }}, which this trigger’s runs keep until
-              {{ canAccept() ? 'you accept it' : 'its author accepts it' }}.
-            }
-          </p>
-        </div>
-      </div>
-      @if (sections().length || instructions()) {
-        <dl class="flex flex-col gap-2.5">
-          @for (section of sections(); track section.key) {
-            <div class="flex flex-col gap-1" [attr.data-section]="section.key">
-              <dt class="text-muted-foreground text-xs font-semibold">{{ section.title }}</dt>
-              @for (item of section.items; track $index) {
-                <dd class="break-words" [class.font-mono]="item.mono" [class.text-xs]="item.mono">
-                  {{ item.text }}
-                </dd>
-              }
-            </div>
+      <p>
+        @if (contentOnly()) {
+          Its instructions or skills changed.
+        }
+        It runs version {{ t.acceptedVersion }} until
+        {{
+          canAccept() ? 'you accept the new one' : (t.authorName ?? 'its author') + ' accepts it'
+        }}.
+      </p>
+      @if (named().length) {
+        <ul class="pt-1.5">
+          @for (item of named(); track $index) {
+            <li class="flex gap-2 py-0.5">
+              <span class="font-mono" aria-hidden="true">+</span>
+              <span class="min-w-0 wrap-anywhere" [class.font-mono]="item.mono">{{
+                item.text
+              }}</span>
+            </li>
           }
-          @if (instructions(); as instructions) {
-            <div class="flex flex-col gap-1" data-section="instructions">
-              <dt class="text-muted-foreground text-xs font-semibold">Instructions</dt>
-              <dd>
-                <app-instructions-diff
-                  [accepted]="instructions.accepted"
-                  [current]="instructions.current"
-                />
-              </dd>
-            </div>
-          }
-        </dl>
+        </ul>
       }
-      @if (canAccept()) {
+      @if (sections().length || instructions()) {
         <button
+          noticeAction
           hlmBtn
+          variant="outline"
           size="sm"
           type="button"
-          class="self-start"
-          data-testid="accept-trigger-version"
-          [disabled]="busy()"
-          (click)="accept()"
+          data-testid="see-every-change"
+          (click)="open.set(true)"
         >
-          @if (busy()) {
-            <hlm-spinner aria-hidden="true" />
-          }
-          Accept version {{ trigger().currentVersion }}
+          See every change
         </button>
-      } @else {
-        <p class="text-muted-foreground text-xs" data-testid="widening-waits-for-author">
-          Waiting for {{ trigger().authorName ?? 'its author' }} to accept
-        </p>
       }
-      @if (error(); as message) {
-        <p class="text-destructive" role="alert">{{ message }}</p>
-      }
-    </section>
+    </app-notice>
+
+    <app-panel
+      width="wide"
+      testId="trigger-widening-changes"
+      [heading]="'What version ' + t.currentVersion + ' changes'"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <dl class="flex flex-col gap-3.5 text-sm">
+        @for (section of sections(); track section.key) {
+          <div [attr.data-section]="section.key">
+            <dt class="text-muted-foreground pb-1 text-xs font-semibold">{{ section.title }}</dt>
+            @for (item of section.items; track $index) {
+              <dd class="py-0.5 wrap-anywhere" [class.font-mono]="item.mono">{{ item.text }}</dd>
+            }
+          </div>
+        }
+        @if (instructions(); as both) {
+          <div data-section="instructions">
+            <dt class="text-muted-foreground pb-1 text-xs font-semibold">Instructions</dt>
+            <dd>
+              <app-instructions-diff [accepted]="both.accepted" [current]="both.current" />
+            </dd>
+          </div>
+        }
+      </dl>
+    </app-panel>
   `,
 })
 export class TriggerWideningCard {
-  private readonly api = inject(Api);
-  private readonly caller = inject(CallerPrincipal);
-
-  readonly companyId = input.required<string>();
   readonly trigger = input.required<Trigger>();
   /** What the current version adds (`getTriggerSettings().widening`), when known. */
   readonly widening = input<AgentWidening | null>(null);
   /** The agent, to name its systems and tools; the reader may not see it. */
   readonly agent = input<WideningAgent | null>(null);
-  readonly accepted = output<Trigger>();
+  /** The reader is its author, who alone accepts it. */
+  readonly canAccept = input(false);
 
-  protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
-  /** Only its author accepts, never an admin on their behalf (H2). */
-  protected readonly canAccept = computed(() => {
-    const me = this.caller.id();
-    return me !== null && me === this.trigger().authorPrincipalId;
-  });
+  protected readonly open = signal(false);
 
   /** The version adds none of what it may reach, only its instructions or skills (D1). */
   protected readonly contentOnly = computed(() => {
@@ -164,24 +130,11 @@ export class TriggerWideningCard {
     const skills = skillsSection(widening);
     return skills ? [skills] : [];
   });
+  protected readonly named = computed(() =>
+    this.sections()
+      .flatMap((section) => section.items)
+      .slice(0, NAMED),
+  );
   /** The instructions of both versions when they differ (D1), as a diff. */
   protected readonly instructions = computed(() => this.widening()?.instructions ?? null);
-
-  protected async accept(): Promise<void> {
-    if (this.busy()) return;
-    this.busy.set(true);
-    this.error.set(null);
-    try {
-      const trigger = await this.api.invoke(acceptTriggerWidening, {
-        companyId: this.companyId(),
-        triggerId: this.trigger().id,
-        body: { version: this.trigger().currentVersion },
-      });
-      this.accepted.emit(trigger);
-    } catch (error) {
-      this.error.set(problemMessage(error));
-    } finally {
-      this.busy.set(false);
-    }
-  }
 }

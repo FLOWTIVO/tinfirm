@@ -11,8 +11,6 @@ import {
   signal,
 } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmLabel } from '@spartan-ng/helm/label';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -22,13 +20,15 @@ import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { ErrorAlert } from '../../../shared/error-alert';
+import { Field } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
 import { type RowOption, rowOptions } from './trigger-draft';
 
 /** `KEEP`: the row stays as it is when it passes for the new author. */
 const KEEP = '';
 
 /**
- * Reassign a trigger (plan §7's W5 row; the package 4 contract, §5.3 and §11, point 6): an admin
+ * Hand a trigger over (plan §7's W5 row; the package 4 contract, §5.3 and §11, point 6): an admin
  * names a new author, a member who uses the agent, and for each row of the table and for the payer
  * either keeps what passes for that author or names a service account (with the credential it
  * borrows there) and its budget. Only a trigger whose author left or lost a right is reassigned;
@@ -39,127 +39,115 @@ const KEEP = '';
  */
 @Component({
   selector: 'app-reassign-dialog',
-  imports: [HlmButton, HlmDialogImports, HlmLabel, HlmNativeSelectImports, HlmSpinner, ErrorAlert],
+  imports: [HlmButton, HlmNativeSelectImports, HlmSpinner, ErrorAlert, Field, ...PANEL],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-lg"
-        data-testid="reassign-dialog"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>Reassign {{ trigger().name }}</h2>
-          <p hlmDialogDescription>
-            The new author must use {{ trigger().agentName ?? 'its agent' }}. Every account must be
-            a service account’s they may use, never their own (they add those themselves), and the
-            payer theirs to use.
-          </p>
-          <p class="text-muted-foreground text-sm text-pretty" data-testid="reassign-to-accept">
-            It stays paused until the new author accepts it: their inbox shows “Reassigned to you:
-            accept it”, and accepting its accounts, its payer and its open events resumes it. Nobody
-            else resumes it.
-          </p>
-        </hlm-dialog-header>
-
-        <form id="reassign-form" class="flex flex-col gap-4" novalidate (submit)="submit($event)">
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <label hlmLabel for="reassign-author">New author</label>
-            <hlm-native-select
-              selectId="reassign-author"
-              [value]="userId()"
-              (valueChange)="pickAuthor($event ?? '')"
-            >
-              <option hlmNativeSelectOption value="">Pick a member</option>
-              @for (m of members(); track m.userId) {
-                <option hlmNativeSelectOption [value]="m.userId">{{ m.displayName }}</option>
-              }
-            </hlm-native-select>
-            @if (choicesError(); as message) {
-              <p class="text-destructive text-xs" role="alert" data-testid="reassign-choices-error">
-                {{ message }}
-              </p>
+    <app-panel
+      testId="reassign-dialog"
+      heading="Hand it over"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form id="reassign-form" class="flex flex-col gap-4" novalidate (submit)="submit($event)">
+        <app-field
+          for="reassign-author"
+          name="New owner"
+          [hint]="'A member who may use ' + (trigger().agentName ?? 'its agent')"
+        >
+          <hlm-native-select
+            selectId="reassign-author"
+            [value]="userId()"
+            (valueChange)="pickAuthor($event ?? '')"
+          >
+            <option hlmNativeSelectOption value="">Pick a member</option>
+            @for (m of members(); track m.userId) {
+              <option hlmNativeSelectOption [value]="m.userId">{{ m.displayName }}</option>
             }
-          </div>
-
-          @if (trigger().accounts.length) {
-            <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-              <legend class="mb-1 text-sm font-medium">The account per system</legend>
-              @for (row of trigger().accounts; track row.systemId) {
-                <div class="flex min-w-0 flex-col gap-1" [attr.data-reassign-row]="row.systemId">
-                  <label
-                    class="text-muted-foreground text-xs"
-                    [for]="'reassign-row-' + row.systemId"
-                  >
-                    {{ row.systemName ?? 'A system' }}
-                    @if (!row.accountId) {
-                      (its account went with the former author)
-                    }
-                  </label>
-                  <hlm-native-select
-                    [selectId]="'reassign-row-' + row.systemId"
-                    [value]="rows()[row.systemId] ?? keep"
-                    (valueChange)="setRow(row.systemId, $event ?? keep)"
-                  >
-                    <option hlmNativeSelectOption [value]="keep">
-                      {{
-                        row.accountId ? 'Keep ' + keptLabel(row) + ', if it passes' : 'Leave it out'
-                      }}
-                    </option>
-                    @for (a of accountsOn(row.systemId); track a.key) {
-                      <option
-                        hlmNativeSelectOption
-                        [value]="a.key"
-                        [selected]="rows()[row.systemId] === a.key"
-                      >
-                        {{ a.label }}
-                      </option>
-                    }
-                  </hlm-native-select>
-                </div>
-              }
-            </fieldset>
+          </hlm-native-select>
+          @if (choicesError(); as message) {
+            <p class="text-destructive text-xs" role="alert" data-testid="reassign-choices-error">
+              {{ message }}
+            </p>
           }
+        </app-field>
 
-          <div class="flex min-w-0 flex-col gap-1.5">
-            <label hlmLabel for="reassign-payer">Paid by</label>
+        @for (row of trigger().accounts; track row.systemId) {
+          <app-field
+            [for]="'reassign-row-' + row.systemId"
+            [name]="(row.systemName ?? 'A system') + ' acts as'"
+            [hint]="row.accountId ? '' : 'Its account went with the former owner'"
+            [attr.data-reassign-row]="row.systemId"
+          >
             <hlm-native-select
-              selectId="reassign-payer"
-              [value]="payer()"
-              (valueChange)="payer.set($event ?? keep)"
+              [selectId]="'reassign-row-' + row.systemId"
+              [value]="rows()[row.systemId] ?? keep"
+              (valueChange)="setRow(row.systemId, $event ?? keep)"
             >
               <option hlmNativeSelectOption [value]="keep">
-                Keep {{ trigger().payer?.name ?? 'the payer' }}, if it passes
+                {{ row.accountId ? 'Keep ' + keptLabel(row) + ', if it passes' : 'Leave it out' }}
               </option>
-              <option hlmNativeSelectOption value="AUTHOR">The new author’s budget</option>
-              @for (s of identities(); track s.id) {
-                <option hlmNativeSelectOption [value]="s.id">{{ s.name }}’s budget</option>
+              @for (a of accountsOn(row.systemId); track a.key) {
+                <option
+                  hlmNativeSelectOption
+                  [value]="a.key"
+                  [selected]="rows()[row.systemId] === a.key"
+                >
+                  {{ a.label }}
+                </option>
               }
             </hlm-native-select>
-          </div>
+          </app-field>
+        }
 
-          <app-error-alert [message]="error()" testId="reassign-error" />
-        </form>
-
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose [disabled]="busy()">
-            Cancel
-          </button>
-          <button
-            hlmBtn
-            type="submit"
-            form="reassign-form"
-            data-testid="confirm-reassign"
-            [disabled]="busy() || !userId()"
+        <app-field for="reassign-payer" name="Paid from">
+          <hlm-native-select
+            selectId="reassign-payer"
+            [value]="payer()"
+            (valueChange)="payer.set($event ?? keep)"
           >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
+            <option hlmNativeSelectOption [value]="keep">
+              Keep {{ trigger().payer?.name ?? 'the payer' }}, if it passes
+            </option>
+            <option hlmNativeSelectOption value="AUTHOR">The new owner’s budget</option>
+            @for (s of identities(); track s.id) {
+              <option hlmNativeSelectOption [value]="s.id">{{ s.name }}’s budget</option>
             }
-            Reassign
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+          </hlm-native-select>
+        </app-field>
+
+        <p class="text-muted-foreground text-xs text-pretty" data-testid="reassign-to-accept">
+          It stays paused until {{ newOwner() ?? 'the new owner' }} accepts its accounts, its payer
+          and who can start it: their inbox asks for it. Nobody else resumes it.
+        </p>
+        <app-error-alert [message]="error()" testId="reassign-error" />
+      </form>
+
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        [disabled]="busy()"
+        (click)="open.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="reassign-form"
+        class="max-md:flex-1"
+        data-testid="confirm-reassign"
+        [disabled]="busy() || !userId()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Hand over
+      </button>
+    </app-panel>
   `,
 })
 export class ReassignDialog {
@@ -188,6 +176,9 @@ export class ReassignDialog {
     (this.membersRes.hasValue() ? (this.membersRes.value() ?? []) : []).filter((m) => !m.suspended),
   );
 
+  protected readonly newOwner = computed(
+    () => this.members().find((m) => m.userId === this.userId())?.displayName ?? null,
+  );
   /** The new author's principal (`Member.principalId`). */
   private readonly principalId = computed(
     () => this.members().find((m) => m.userId === this.userId())?.principalId ?? null,

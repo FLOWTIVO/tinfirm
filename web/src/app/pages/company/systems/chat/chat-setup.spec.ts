@@ -10,6 +10,7 @@ import {
   submitForm,
   typeInto,
 } from '../../../../testing/test-helpers';
+import { words } from '../../../../testing/words';
 import { ChatSetup, manifestFile, platformUrls, secretRows } from './chat-setup';
 
 const SOCKET = aSlackSystem({
@@ -72,7 +73,7 @@ describe('ChatSetup', () => {
     fixture.componentRef.setInput('canManage', canManage);
     saved = [];
     transportAsked = 0;
-    fixture.componentInstance.changed.subscribe((s) => saved.push(s));
+    fixture.componentInstance.saved.subscribe((s) => saved.push(s));
     fixture.componentInstance.changeTransport.subscribe(() => transportAsked++);
     await settle();
     fixture.detectChanges();
@@ -83,50 +84,53 @@ describe('ChatSetup', () => {
     overlay()?.replaceChildren();
   });
 
+  /** Opens the line of that test id. */
+  async function open(testId: string): Promise<void> {
+    by(testId)!.querySelector('button')!.click();
+    await settle();
+  }
+
   it.each`
-    case                    | system            | transport        | urls | secrets  | download
-    ${'Slack, Events API'}  | ${aSlackSystem()} | ${'Events API'}  | ${2} | ${true}  | ${'Download the manifest'}
-    ${'Slack, Socket Mode'} | ${SOCKET}         | ${'Socket Mode'} | ${0} | ${true}  | ${'Download the manifest'}
-    ${'Teams'}              | ${aTeamsSystem()} | ${null}          | ${1} | ${false} | ${'Download the app package'}
+    case                    | system            | transport                                      | urls | secrets  | download
+    ${'Slack, Events API'}  | ${aSlackSystem()} | ${'Events API: Slack calls Tinfirm'}           | ${2} | ${true}  | ${'Download the manifest'}
+    ${'Slack, Socket Mode'} | ${SOCKET}         | ${'Socket Mode: Tinfirm opens the connection'} | ${0} | ${true}  | ${'Download the manifest'}
+    ${'Teams'}              | ${aTeamsSystem()} | ${null}                                        | ${1} | ${false} | ${'Download the app package'}
   `('draws $case', async ({ system, transport, urls, secrets, download }) => {
     await create(system);
-    if (transport) expect(text(by('chat-transport'))).toContain(`Events arrive by ${transport}`);
+    if (transport) expect(words(by('chat-transport'))).toContain(transport);
     else expect(by('chat-transport')).toBeNull();
-    expect(el().querySelectorAll('[data-testid^=chat-url-]')).toHaveLength(urls);
-    expect(!!by('chat-secrets')).toBe(secrets);
-    expect(text(by('download-manifest'))).toBe(download);
+    expect(!!by('secret-signingSecret')).toBe(secrets);
+    await open('chat-app');
+    expect(overlay().querySelectorAll('code[data-testid^=chat-url-]')).toHaveLength(urls);
+    expect(text(inOverlay('[data-testid=download-manifest]'))).toBe(download);
   });
 
   it('shows the URLs to copy with where each goes', async () => {
     await create(aSlackSystem());
-    expect(text(by('chat-url-0'))).toBe(
-      `https://tinfirm.acme.test/api/chat/slack/${IDS.slack}/events`,
-    );
-    expect(text(by('chat-urls'))).toContain(
+    await open('chat-app');
+    const url = inOverlay('code[data-testid=chat-url-0]');
+    expect(text(url)).toBe(`https://tinfirm.acme.test/api/chat/slack/${IDS.slack}/events`);
+    expect(words(url?.closest('app-field'))).toContain(
       'Store the signing secret first: Slack checks it at once.',
     );
   });
 
-  it('shows a member no URL, no download and no secret to store', async () => {
+  it('opens nothing for a member', async () => {
     await create(aSlackSystem(), false);
-    expect(by('chat-urls')).toBeNull();
-    expect(by('download-manifest')).toBeNull();
-    expect(by('set-signingSecret')).toBeNull();
-    expect(by('change-transport')).toBeNull();
+    expect(by('chat-setup')?.querySelector('button') ?? el().querySelector('button')).toBeNull();
   });
 
   it('asks the page to change the transport', async () => {
     await create(aSlackSystem());
-    by('change-transport')!.click();
+    await open('chat-transport');
     expect(transportAsked).toBe(1);
   });
 
   it('stores the signing secret write-only, and says it is stored', async () => {
     await create(aNewSlackSystem());
     expect(by('secret-signingSecret')?.getAttribute('data-set')).toBe('false');
-    by('set-signingSecret')!.click();
-    await settle();
-    fixture.detectChanges();
+    expect(words(by('secret-signingSecret'))).toContain('nothing arrives without it');
+    await open('secret-signingSecret');
     typeInto(inOverlay('#chat-secret'), ' the-signing-secret ');
     submitForm(inOverlay('form#secret-form'));
     await settle();
@@ -145,21 +149,20 @@ describe('ChatSetup', () => {
 
   it('refuses an app-level token that is not xapp-, before sending it', async () => {
     await create(SOCKET);
-    by('set-appToken')!.click();
-    await settle();
-    fixture.detectChanges();
+    await open('secret-appToken');
     typeInto(inOverlay('#chat-secret'), 'xoxb-not-an-app-token');
     submitForm(inOverlay('form#secret-form'));
     await settle();
     fixture.detectChanges();
-    expect(text(inOverlay('hlm-field-error'))).toBe('An app-level token starts with xapp-.');
+    expect(words(inOverlay('#chat-secret')?.closest('app-field'))).toContain(
+      'An app-level token starts with xapp-.',
+    );
     http.expectNone((r) => r.url.endsWith('/chat/secrets'));
   });
 
   it('says the server’s refusal of a secret', async () => {
     await create(aSlackSystem());
-    by('set-signingSecret')!.click();
-    await settle();
+    await open('secret-signingSecret');
     typeInto(inOverlay('#chat-secret'), 'abc');
     submitForm(inOverlay('form#secret-form'));
     await settle();
@@ -180,7 +183,8 @@ describe('ChatSetup', () => {
       .mockImplementation(() => undefined);
     URL.createObjectURL = vi.fn(() => 'blob:manifest');
     URL.revokeObjectURL = vi.fn();
-    by('download-manifest')!.click();
+    await open('chat-app');
+    inOverlay('[data-testid=download-manifest]')!.click();
     await settle();
     http.expectOne(`/api/companies/c1/systems/${IDS.slack}/chat/manifest`).flush({
       kind: 'SLACK',

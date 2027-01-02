@@ -45,7 +45,7 @@ A change counts at once, for the next request of every running turn too. Each ch
 
 ## Give a system a level
 
-1. Open **Systems** and choose a system, then **Change** in its header. For a new system, the **Details** step of **Register a system** has the same field.
+1. Open **Systems** and choose a system, then **Security level** on its **Setup** tab. For a new system, **More settings** of **Add a system** has the same field.
 2. Choose its **Security level**.
 3. Choose **Save**.
 

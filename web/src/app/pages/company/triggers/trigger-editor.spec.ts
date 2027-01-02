@@ -2,6 +2,7 @@ import type { TestRequest } from '@angular/common/http/testing';
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
+import type { MockInstance } from 'vitest';
 import type { Draft, Trigger, TriggerPreview } from '../../../api/generated/models';
 import {
   aGroupSummary,
@@ -19,11 +20,13 @@ import {
   IDS,
   someTriggerChoices,
 } from '../../../testing/fixtures';
+import { browserTimeZone } from '../../../shared/cron';
 import { EDITOR_MODE_STORAGE_KEY } from '../../../shared/markdown-editor';
 import { type Answer, Refuse, serve } from '../../../testing/serve';
 import {
   fakeCurrentCompany,
   fakeNotify,
+  fakeScreen,
   provideTestHttp,
   settle,
   typeInto,
@@ -37,7 +40,10 @@ const TRIGGER = `${API}/triggers/t-prepare`;
 /** What the editor reads, answered as the server would for Alice. */
 function routes(overrides: Record<string, Answer> = {}): Record<string, Answer> {
   return {
-    [`GET ${API}/agents`]: { items: [anAgentSummary()] },
+    [`GET ${API}/agents`]: {
+      items: [anAgentSummary(), anAgentSummary({ id: 'agent2', name: 'Support' })],
+    },
+    [`GET ${API}/agents/agent2`]: anAgent({ id: 'agent2', name: 'Support' }),
     [`GET ${API}/agents/${IDS.agent}`]: anAgent(),
     [`GET ${API}/systems`]: { items: [aJiraSystem(), aSystem(), aPersonalMcpServer()] },
     [`GET ${API}/systems/${IDS.crm}/tools`]: { items: [] },
@@ -69,9 +75,15 @@ describe('TriggerEditor', () => {
   let served: TestRequest[];
   /** The routes `open` was given: later answers keep them unless they say otherwise. */
   let given: Record<string, Answer> = {};
+  let navigate: MockInstance<Router['navigate']>;
 
   async function open(
-    options: { triggerId?: string; draftId?: string; routes?: Record<string, Answer> } = {},
+    options: {
+      triggerId?: string;
+      draftId?: string;
+      source?: string | null;
+      routes?: Record<string, Answer>;
+    } = {},
   ): Promise<void> {
     TestBed.configureTestingModule({
       imports: [TriggerEditor],
@@ -86,7 +98,23 @@ describe('TriggerEditor', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(TriggerEditor);
     if (options.triggerId) fixture.componentRef.setInput('triggerId', options.triggerId);
-    else if (!options.draftId) fixture.componentRef.setInput('agentId', IDS.agent);
+    else if (!options.draftId) {
+      fixture.componentRef.setInput('agentId', IDS.agent);
+      if (options.source !== null) {
+        fixture.componentRef.setInput('source', options.source ?? 'TRACKER');
+      }
+    }
+    // The address is the page's inputs: what it writes there comes back, as the router binds it.
+    navigate = vi
+      .spyOn(TestBed.inject(Router), 'navigate')
+      .mockImplementation(async (commands, extras) => {
+        if (commands.length === 0) {
+          for (const [name, value] of Object.entries(extras?.queryParams ?? {})) {
+            fixture.componentRef.setInput(name, value ?? undefined);
+          }
+        }
+        return true;
+      });
     if (options.draftId) fixture.componentRef.setInput('draftId', options.draftId);
     el = fixture.nativeElement;
     given = options.routes ?? {};
@@ -108,35 +136,38 @@ describe('TriggerEditor', () => {
 
   const $ = <T extends Element = HTMLElement>(selector: string) => el.querySelector<T>(selector);
   const save = () => $<HTMLButtonElement>('[data-testid=save-trigger]')!;
-  const tab = (id: string) => $<HTMLElement>(`#section-tab-${id}`)!;
-  /** What a section's tab says it holds. */
-  const summary = (id: string) => words(tab(id).querySelector('[data-summary]'));
-  /** The section the page shows: the one panel not hidden. */
-  const openSection = () =>
-    $('[role=tabpanel][id^="section-panel-"]:not([hidden])')?.id.replace('section-panel-', '');
-  const key = (target: HTMLElement, name: string) =>
-    target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true }));
+  /** What opens over the page is not inside it. */
+  const over = <T extends Element = HTMLElement>(selector: string) =>
+    document.querySelector<T>(selector)!;
+  const item = (id: string) => $<HTMLElement>(`[data-section=${id}]`)!;
+  /** What the index says a section holds. */
+  const summary = (id: string) => words(item(id).querySelector('span > span:last-child'));
+  const summaries = () =>
+    ['when', 'agent', 'accounts', 'results', 'settings'].map((id) => summary(id));
+  /** The section the page shows. */
+  const openSection = () => $('#section-pane')?.getAttribute('data-testid')?.replace('editor-', '');
+  const status = () => words($('[data-testid=save-status]'));
 
-  /** A narrow screen: the sections and the open one are one screen each, as on a phone. */
-  function onAPhone(): () => void {
-    const original = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-    }) as unknown as typeof window.matchMedia;
-    return () => (window.matchMedia = original);
+  async function go(id: string): Promise<void> {
+    item(id).click();
+    await answer();
+  }
+
+  async function choose(selector: string, value: string, root: ParentNode = el): Promise<void> {
+    const select = root.querySelector<HTMLSelectElement>(selector)!;
+    select.value = value;
+    select.dispatchEvent(new Event('change'));
+    await answer();
   }
 
   async function fillTheRule(): Promise<void> {
     typeInto($('#trigger-name'), 'Prepare assigned issues');
-    await settle();
-    const system = $<HTMLSelectElement>('#trigger-system')!;
-    system.value = IDS.jira;
-    system.dispatchEvent(new Event('change'));
-    await settle();
+    await go('when');
+    await choose('#trigger-system', IDS.jira);
+    await go('agent');
     typeInto($('#trigger-instruction'), 'Prepare it.');
     await answer();
+    await go('accounts');
   }
 
   it('fills the account table from the one choice, service accounts first', async () => {
@@ -177,127 +208,106 @@ describe('TriggerEditor', () => {
       payerPrincipalId: IDS.alice,
     });
 
-    // The preview: the sentence, under the title and beside the sections, and who acts and pays.
-    expect(words($('[data-testid=trigger-sentence]'))).toBe(
-      'When an issue in SHOP is assigned to svc-reader, Business analyst prepares it.',
-    );
+    // "Before you save": the sentence, and who acts and pays.
     expect(words($('[data-testid=preview-sentence]'))).toContain(
       'When an issue in SHOP is assigned to svc-reader',
     );
     expect(words($('[data-testid=who-acts-who-pays]'))).toContain(
       'Jira: svc-reader with reader-bot',
     );
-    expect(words($('[data-testid=save-status]'))).toBe(
-      'It fires from now on; nothing before counts.',
-    );
+    expect(status()).toBe('It fires from now on; nothing before counts.');
   });
 
-  it('shows one section at a time, each tab saying how it stands and what it holds', async () => {
-    await open();
-    expect(openSection()).toBe('when');
-    expect(tab('when').getAttribute('aria-selected')).toBe('true');
-    expect(tab('agent').getAttribute('tabindex')).toBe('-1');
-    const rows = () =>
-      [...el.querySelectorAll<HTMLElement>('[role=tab][id^="section-tab-"]')].map((t) => [
-        t.dataset['state'],
-        words(el.querySelector(`#${t.id}-label`)),
-        words(t.querySelector('[data-summary]')),
-      ]);
-    expect(rows()).toEqual([
-      ['todo', 'When', 'Pick the system it watches'],
-      ['todo', 'The agent does', 'Business analyst · no instruction yet'],
-      ['todo', 'Acts as and pays', 'No account yet · nobody pays yet'],
-      ['todo', 'Narrowed for its runs', '1 write asks · no model yet'],
-      ['done', 'Team', 'Only you'],
-      ['done', 'Results', 'Comment on the issue · at most 30 an hour'],
-    ]);
-    // Create waits, and says for what.
-    expect(save().disabled).toBe(true);
-    expect(words($('[data-testid=save-status]'))).toBe('Name the trigger.');
-
-    await fillTheRule();
-    expect(rows().slice(0, 3)).toEqual([
-      ['done', 'When', 'Jira · assigned · all it sees'],
-      ['done', 'The agent does', 'Business analyst · instruction written'],
-      ['done', 'Acts as and pays', 'svc-reader · svc-reader’s budget'],
-    ]);
-    // A tab says what is not complete yet to a screen reader too.
-    expect(words(el.querySelector('#section-tab-settings-details'))).toBe(
-      'Not complete yet: 1 write asks · no model yet',
-    );
-
-    // Every section stays in the page while another shows, so nothing typed is lost.
-    tab('team').click();
-    await settle();
-    expect(openSection()).toBe('team');
-    expect($<HTMLInputElement>('#trigger-name')!.value).toBe('Prepare assigned issues');
-
-    // Back and Next step along them; the last has no Next.
-    const steps = () => $('[data-testid=section-steps]')!;
-    expect(words(steps())).toBe('Narrowed for its runs Next: Results');
-    steps().querySelectorAll<HTMLElement>('button')[1].click();
-    await settle();
-    expect(openSection()).toBe('results');
-    expect(document.activeElement?.id).toBe('results-title');
-    expect(words(steps())).toBe('Team');
-    steps().querySelector<HTMLElement>('button')!.click();
-    await settle();
-    expect(openSection()).toBe('team');
-  });
-
-  it('moves along the tabs with the arrow keys, Home and End', async () => {
-    await open();
-    key(tab('when'), 'ArrowDown');
-    await settle();
-    expect(openSection()).toBe('agent');
-    expect(document.activeElement).toBe(tab('agent'));
-    key(tab('agent'), 'End');
-    await settle();
-    expect(openSection()).toBe('results');
-    key(tab('results'), 'ArrowDown');
-    await settle();
-    expect(openSection()).toBe('when');
-    key(tab('when'), 'ArrowUp');
-    await settle();
-    expect(openSection()).toBe('results');
-    key(tab('results'), 'Home');
-    await settle();
-    expect(openSection()).toBe('when');
-  });
-
-  it('picks how it starts from a select, each way with its detail', async () => {
-    await open();
-    const field = $<HTMLButtonElement>('#trigger-source')!;
-    expect(words(field)).toBe('Something happens on an issue');
-    expect(words($('#trigger-source-hint'))).toBe('In Jira, Linear, GitHub, GitLab or Bitbucket.');
-    expect(field.getAttribute('aria-labelledby')).toBe('trigger-source-label trigger-source-value');
-
-    field.click();
-    await settle();
-    const options = [...document.querySelectorAll<HTMLElement>('[role=menuitemradio]')];
-    expect(options.map((o) => words(o))).toEqual([
+  it('first asks what starts a new trigger, or takes it in words for the Setup assistant', async () => {
+    const assistant = { enabled: true, state: 'READY', agentId: 'setup1', dailyCapUsd: 2 };
+    await open({ source: null, routes: { [`GET ${API}/assistant`]: assistant } });
+    expect($('[data-testid=trigger-editor]')).toBeNull();
+    expect(words($('h1'))).toBe('New trigger');
+    expect([...el.querySelectorAll('[data-source]')].map((o) => words(o))).toEqual([
       'Something happens on an issue In Jira, Linear, GitHub, GitLab or Bitbucket',
       'Someone mentions it in a channel In Slack or Teams',
       'A webhook is delivered Any other software calls Tinfirm',
       'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
       'On a schedule Every day, week or month',
     ]);
-    expect(options.map((o) => o.getAttribute('aria-checked'))).toEqual([
-      'true',
-      'false',
-      'false',
-      'false',
-      'false',
+
+    typeInto($('#describe-it-text'), 'Sort new bugs');
+    await settle();
+    $('[data-testid=draft-it]')!.click();
+    expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'conversations', 'new'], {
+      queryParams: { agentId: 'setup1', prompt: 'Draft a trigger for me: Sort new bugs' },
+    });
+
+    $('[data-source=SCHEDULE]')!.click();
+    await answer();
+    expect($('[data-testid=trigger-editor]')).not.toBeNull();
+    expect(words($('#trigger-source'))).toBe('On a schedule');
+    expect($('#trigger-system')).toBeNull();
+    expect(summary('when')).toBe('Every Monday at 09:00, ' + browserTimeZone());
+  });
+
+  it('shows one section at a time beside an index that says what each holds', async () => {
+    await open();
+    expect(openSection()).toBe('when');
+    expect(item('when').getAttribute('aria-current')).toBe('true');
+    expect(summaries()).toEqual([
+      'Pick where it happens',
+      'Business analyst: say what it should do',
+      'Pick who it acts as and who pays',
+      'Only you, comments on the issue',
+      'Pick the model',
     ]);
 
-    options[4].click();
+    await fillTheRule();
+    expect(summaries().slice(0, 3)).toEqual([
+      'An issue is assigned to the trigger’s account',
+      'Business analyst',
+      'svc-reader',
+    ]);
+    // What was typed stays when another section opens.
+    await go('results');
+    expect(openSection()).toBe('results');
+    await go('agent');
+    expect($<HTMLTextAreaElement>('#trigger-instruction')!.value).toBe('Prepare it.');
+  });
+
+  it('answers Save with what is missing, where it is set', async () => {
+    await open();
+    await go('results');
+    save().click();
     await answer();
-    expect(document.querySelector('[role=menuitemradio]')).toBeNull();
-    expect(words(field)).toBe('On a schedule');
-    expect(words($('#trigger-source-hint'))).toBe('Every day, week or month.');
-    expect($('#trigger-cron')).not.toBeNull();
-    expect($('#trigger-system')).toBeNull();
-    expect(summary('when')).toContain('Schedule · 0 9 * * 1');
+    expect(words($('app-field [role=alert]'))).toBe('Name the trigger.');
+    expect(document.activeElement?.id).toBe('trigger-name');
+    expect(summary('when')).toBe('Pick the system the trigger watches.');
+
+    typeInto($('#trigger-name'), 'Prepare assigned issues');
+    await answer();
+    save().click();
+    await answer();
+    expect(openSection()).toBe('when');
+    expect(words($('[data-error=when]'))).toBe('Pick the system the trigger watches.');
+    expect(
+      served.some((r) => r.request.url === `${API}/triggers` && r.request.method === 'POST'),
+    ).toBe(false);
+  });
+
+  it('picks another start and the agent in a panel each', async () => {
+    await open();
+    $('#trigger-source')!.click();
+    await settle();
+    over('[data-testid=source-panel] [data-source=FEED]').click();
+    await answer();
+    expect(words($('#trigger-source'))).toBe('A feed has a new item');
+    expect(words($('label[for=trigger-system]'))).toBe('Feed');
+
+    await go('agent');
+    $('#trigger-agent')!.click();
+    await settle();
+    const other = over<HTMLInputElement>(`[data-testid=agent-panel] [data-agent=agent2] input`);
+    other.click();
+    await answer();
+    expect(words($('#trigger-agent'))).toContain('Support');
+    expect(summary('agent')).toBe('Support: say what it should do');
   });
 
   it('makes every write ask once the model is picked: the preview refuses a budget without one', async () => {
@@ -309,49 +319,64 @@ describe('TriggerEditor', () => {
         : new Refuse(400, 'MODEL_REQUIRED');
     await open({ routes: { [`POST ${API}/triggers/preview`]: preview } });
     await fillTheRule();
+    await go('settings');
     expect($('[data-testid=ask-prefilled]')).toBeNull();
+    expect(words($('[data-part=model]'))).toContain('Pick the model');
 
-    tab('settings').click();
-    await answer();
-    const model = $<HTMLSelectElement>('[data-field=model] select')!;
-    model.value = 'claude-sonnet';
-    model.dispatchEvent(new Event('change'));
+    $('[data-part=model]')!.click();
+    await settle();
+    await choose(
+      '[data-field=model] select',
+      'claude-sonnet',
+      over('[data-testid=settings-panel]'),
+    );
+    over('[data-testid=settings-done]').click();
     await answer();
 
     expect($('[data-testid=ask-prefilled]')).not.toBeNull();
-    expect(summary('settings')).toContain('claude-sonnet');
+    expect(words($('[data-part=model]'))).toBe('Model and effort claude-sonnet');
+    expect(words($('[data-part=systems]'))).toBe(
+      'Systems and tools GitHub asks before every write, Jira asks before every write',
+    );
+    expect(summary('settings')).toBe('2 changes');
   });
 
   it('holds Save until “I understand” while anyone may drive it with the author’s own account (V14)', async () => {
-    const open$ = aTriggerPreview({ openToAnyone: anOpenToAnyone() });
+    const open$ = aTriggerPreview({
+      openToAnyone: anOpenToAnyone(),
+      warnings: ['Anyone drives this trigger: acknowledge it (acknowledgeOpenEvents)'],
+    });
     await open({ routes: { [`POST ${API}/triggers/preview`]: open$ } });
     await fillTheRule();
     await answer({ [`POST ${API}/triggers/preview`]: open$ });
 
-    // Every write was made to ask, once, since anyone may drive it.
-    expect($('[data-testid=ask-prefilled]')).not.toBeNull();
-    const box = $('[data-testid=open-to-anyone]')!;
-    expect(words(box)).toContain('Anyone who may comment on issues in SHOP can drive');
-    expect(words(box)).toContain('comment on Jira, as you (your own account)');
-    expect(box.className).toContain('border-human');
-    // The tab whose choice causes it says so, in orange.
-    expect(tab('accounts').querySelector('[data-testid=needs-you-dot]')).not.toBeNull();
-    expect(words(el.querySelector('#section-tab-accounts-details'))).toContain(', needs you');
-
-    expect(save().disabled).toBe(true);
-    expect(words($('[data-testid=save-status]'))).toBe(
-      'Tick “I understand” in the warning to create it.',
+    // Said once, in the editor's own words: the server's are for an API client.
+    expect($('[data-testid=preview-warnings]')).toBeNull();
+    const notice = () => $('[data-testid=open-notice]')!;
+    expect(words(notice())).toContain(
+      'Anyone who may comment on issues in SHOP can start it, and it writes as you.',
     );
-    expect($('[data-testid=save-status]')!.className).toContain('text-human');
+    expect(notice().getAttribute('data-tone')).toBe('human');
+    // The section whose choice causes it says so too.
+    expect(summary('accounts')).toBe('svc-reader. Confirm who can start it');
+    expect(words($('#trigger-open'))).toBe(
+      'Anyone who may comment on issues in SHOP It writes as you. Confirm this',
+    );
+    expect(status()).toBe('Confirm that anyone can drive this agent.');
 
-    $<HTMLInputElement>('#trigger-acknowledge')!.click();
-    await answer({ [`POST ${API}/triggers/preview`]: open$ });
-    expect(save().disabled).toBe(false);
+    // Save asks for it, rather than saving.
+    save().click();
+    expect(await answer()).toEqual([]);
+    const box = over('[data-testid=open-to-anyone]');
+    expect(words(box)).toContain('comment on Jira as you');
+    over<HTMLInputElement>('#trigger-acknowledge').click();
+    await answer();
+    over('[data-testid=open-done]').click();
+    await settle();
     // Acknowledged, nothing waits on the reader: no orange.
-    expect($('[data-testid=open-to-anyone]')!.className).not.toContain('border-human');
-    expect(tab('accounts').querySelector('[data-testid=needs-you-dot]')).toBeNull();
+    expect(notice().getAttribute('data-tone')).toBe('warn');
+    expect(summary('accounts')).toBe('svc-reader');
 
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
     save().click();
     const posted = await answer({ [`POST ${API}/triggers`]: aTrigger() });
     const create = posted.find(
@@ -379,14 +404,20 @@ describe('TriggerEditor', () => {
     await open({ routes: { [`POST ${API}/triggers/preview`]: open$ } });
     await fillTheRule();
     $<HTMLInputElement>(`#trigger-choice-${IDS.alice}`)!.click();
-    await answer({ [`POST ${API}/triggers/preview`]: open$ });
+    await answer();
 
-    const warning = $('[data-testid=open-to-anyone]')!;
+    $('#trigger-open')!.click();
+    await settle();
+    const warning = over('[data-testid=open-to-anyone]');
     expect(warning.querySelector('[data-testid=use-service-identity]')).toBeNull();
     expect(warning.querySelector('[data-testid=ask-every-write]')).not.toBeNull();
     expect(words(warning.querySelector('[data-testid=acknowledge]'))).toContain(
-      'which then writes without asking, with my own account',
+      'They drive the agent, and it writes with my own account without asking.',
     );
+    over('[data-testid=ask-every-write]').click();
+    await answer();
+    await go('settings');
+    expect(words($('[data-part=systems]'))).toContain('GitHub asks before every write');
   });
 
   it('asks the author to acknowledge an open write with a lent credential too, its lender told (D2)', async () => {
@@ -402,9 +433,11 @@ describe('TriggerEditor', () => {
     await open({ routes: { [`POST ${API}/triggers/preview`]: lent } });
     await fillTheRule();
     $<HTMLInputElement>(`#trigger-choice-${IDS.alice}`)!.click();
-    await answer({ [`POST ${API}/triggers/preview`]: lent });
+    await answer();
 
-    expect(words($('[data-testid=open-to-anyone] [data-testid=acknowledge]'))).toContain(
+    $('[data-testid=see-open]')!.click();
+    await settle();
+    expect(words(over('[data-testid=open-to-anyone] [data-testid=acknowledge]'))).toContain(
       'with a credential lent to a service account, whose lender is told',
     );
   });
@@ -437,9 +470,9 @@ describe('TriggerEditor', () => {
     [
       'DUPLICATE_TRIGGER_NAME marks the name',
       new Refuse(409, 'DUPLICATE_TRIGGER_NAME'),
-      '[data-error=name]',
+      'app-field [role=alert]',
       'A trigger with this name already exists.',
-      'when',
+      'results',
       'trigger-name',
     ],
     [
@@ -455,37 +488,42 @@ describe('TriggerEditor', () => {
       new Refuse(409, 'TOO_MANY_TRIGGERS'),
       '[data-testid=editor-error]',
       'as many triggers as it can hold',
-      'team',
+      'results',
       '',
     ],
     [
       'OPEN_EVENTS_NOT_ACKNOWLEDGED is the warning’s',
       new Refuse(400, 'OPEN_EVENTS_NOT_ACKNOWLEDGED'),
       '[data-error=acknowledge]',
-      'set the write tools to Ask',
-      'team',
-      'trigger-acknowledge',
+      'let every write ask first',
+      'results',
+      '',
     ],
-  ])('places a refused save: %s', async (_case, refusal, where, says, section, focused) => {
+  ])('places a refused save: %s', async (name, refusal, where, says, section, focused) => {
+    const code = name.split(' ')[0];
     const preview = aTriggerPreview({
-      openToAnyone: anOpenToAnyone({ writes: [], acknowledgementNeeded: true }),
+      openToAnyone: anOpenToAnyone({ acknowledgementMissing: false }),
     });
     await open({ routes: { [`POST ${API}/triggers/preview`]: preview } });
     await fillTheRule();
-    $<HTMLInputElement>('#trigger-acknowledge')?.click();
-    await answer({ [`POST ${API}/triggers/preview`]: preview });
     // The author is elsewhere when the save is refused: the section it names opens.
-    tab('team').click();
-    await settle();
+    await go('results');
     save().click();
-    await answer({ [`POST ${API}/triggers`]: refusal, [`POST ${API}/triggers/preview`]: preview });
-    expect(words($(where))).toContain(says);
+    const missing = aTriggerPreview({ openToAnyone: anOpenToAnyone() });
+    const late = code === 'OPEN_EVENTS_NOT_ACKNOWLEDGED';
+    await answer({
+      [`POST ${API}/triggers`]: refusal,
+      ...(late ? { [`POST ${API}/triggers/preview`]: missing } : {}),
+    });
+    expect(words(late ? over('[data-testid=open-to-anyone]') : $(where))).toContain(
+      late ? 'Anyone who may comment' : says,
+    );
     expect(openSection()).toBe(section);
     if (focused) expect(document.activeElement?.id).toBe(focused);
-    if (section !== 'team') expect(tab(section).dataset['state']).toBe('error');
+    if (section !== 'results') expect(summary(section)).toContain(says);
   });
 
-  it('says why the preview refuses, and keeps Save held', async () => {
+  it('says why the preview refuses, and saves nothing', async () => {
     await open({
       routes: {
         [`POST ${API}/triggers/preview`]: new Refuse(409, 'CANNOT_RUN_ANYWHERE', {
@@ -503,90 +541,45 @@ describe('TriggerEditor', () => {
     expect(words($('[data-testid=preview-error]'))).toContain(
       'may not hold the credentials a service account borrows',
     );
-    expect(save().disabled).toBe(true);
+    save().click();
+    expect(await answer()).toEqual([]);
   });
 
-  it('on a phone, lists the sections first, opens each on its own, and saves from a bar', async () => {
-    const restore = onAPhone();
-    try {
+  describe('on a phone', () => {
+    beforeEach(() => fakeScreen(24));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('lists the sections first, opens each on its own, and checks before it saves', async () => {
       const open$ = aTriggerPreview({ openToAnyone: anOpenToAnyone() });
       await open({ routes: { [`POST ${API}/triggers/preview`]: open$ } });
-      await fillTheRule();
-      await answer({ [`POST ${API}/triggers/preview`]: open$ });
+      expect(openSection()).toBeUndefined();
+      expect(words($('h1'))).toBe('New trigger');
+      typeInto($('#trigger-name'), 'Prepare assigned issues');
+      await go('when');
 
-      // The first screen: the sections with what each holds, and who acts and who pays.
-      const index = $('[data-testid=section-index]')!;
-      expect(index.className).not.toContain('max-lg:hidden');
-      expect(words($('[data-testid=who-acts-who-pays]'))).toContain(
-        'Jira: svc-reader with reader-bot',
-      );
-      // "Before you save" is a sheet behind the bar, not a column.
-      expect($('aside')).toBeNull();
-      const bar = $('[data-testid=trigger-save-bar]')!;
-      expect(words(bar.querySelector('[data-testid=save-status]'))).toBe(
-        'Tick “I understand” in the warning to create it.',
-      );
-      expect(words(bar.querySelector('[data-testid=save-trigger]'))).toBe('Create');
-
-      // A section opens on its own, its heading taking the focus; the warning is in Acts as.
-      tab('accounts').click();
-      await settle();
-      expect(openSection()).toBe('accounts');
-      expect(index.className).toContain('max-lg:hidden');
-      expect(document.activeElement?.id).toBe('accounts-title');
-      expect($('#section-panel-accounts [data-testid=open-to-anyone]')).not.toBeNull();
-      $<HTMLInputElement>('#trigger-acknowledge')!.click();
-      await answer({ [`POST ${API}/triggers/preview`]: open$ });
-      expect(words(bar.querySelector('[data-testid=preview-summary]'))).toBe(
-        'Acts as svc-reader · paid by svc-reader · can run',
-      );
-      expect(save().disabled).toBe(false);
-
-      // "All sections" goes back to the list, onto the tab of the section left.
-      [...el.querySelectorAll<HTMLElement>('button')]
-        .find((b) => words(b) === 'All sections')!
-        .click();
-      await settle();
-      expect(index.className).not.toContain('max-lg:hidden');
-      expect(document.activeElement).toBe(tab('accounts'));
-    } finally {
-      restore();
-    }
-  });
-
-  it('on a phone, picks how it starts from a sheet of the five ways', async () => {
-    const restore = onAPhone();
-    try {
-      await open();
-      tab('when').click();
-      await settle();
-      const field = $<HTMLButtonElement>('#trigger-source')!;
-      expect(field.getAttribute('aria-haspopup')).toBe('dialog');
-      field.click();
-      await settle();
-      const options = [...document.querySelectorAll<HTMLElement>('[role=radio][data-source]')];
-      expect(options.map((o) => words(o))).toEqual([
-        'Something happens on an issue In Jira, Linear, GitHub, GitLab or Bitbucket',
-        'Someone mentions it in a channel In Slack or Teams',
-        'A webhook is delivered Any other software calls Tinfirm',
-        'A feed has a new item An RSS, Atom or JSON feed, such as CVEs',
-        'On a schedule Every day, week or month',
-      ]);
-      expect(options[0].getAttribute('aria-checked')).toBe('true');
-      // The arrow keys move along the ways, End to the last.
-      options[0].focus();
-      key(options[0], 'ArrowDown');
-      expect(document.activeElement).toBe(options[1]);
-      key(options[1], 'End');
-      expect(document.activeElement).toBe(options[4]);
-      options[3].click();
+      // The section is the screen: its name is the title, and the way back leads to the others.
+      expect(openSection()).toBe('when');
+      expect($('[data-testid=section-index]')).toBeNull();
+      expect(words($('h1'))).toBe('When');
+      expect($('[data-testid=page-back]')?.getAttribute('aria-label')).toBe('Back to the sections');
+      await choose('#trigger-system', IDS.jira);
+      fixture.componentRef.setInput('section', 'agent');
       await answer();
-      expect(document.querySelector('[role=radio][data-source]')).toBeNull();
-      expect(words(field)).toBe('A feed has a new item');
-      expect(words($('label[for=trigger-system]'))).toBe('Feed');
-    } finally {
-      restore();
-    }
+      typeInto($('#trigger-instruction'), 'Prepare it.');
+      fixture.componentRef.setInput('section', undefined);
+      await answer();
+
+      // "Before you save" is a panel, not a column.
+      expect($('[data-testid=trigger-preview]')).toBeNull();
+      $('[data-testid=check]')!.click();
+      await settle();
+      const panel = over('[data-testid=check-panel]');
+      expect(words(panel)).toContain('Jira: svc-reader with reader-bot');
+      over('[data-testid=save-checked]').click();
+      await answer();
+      expect(over('[data-testid=check-panel]')).toBeNull();
+      expect(over('[data-testid=open-to-anyone]')).not.toBeNull();
+    });
   });
 
   describe('a change', () => {
@@ -609,19 +602,17 @@ describe('TriggerEditor', () => {
     it('keeps the source and the agent fixed, and sends only what changed', async () => {
       await openChange(aTrigger(), aTriggerPreview({ openConversationsKeepingAccounts: 3 }));
       expect(words($('[data-testid=fixed-system]'))).toContain('Jira');
-      expect(words($('[data-testid=fixed-agent]'))).toContain('Business analyst');
-      // How it starts is fixed: no select.
-      expect($('#trigger-source')).toBeNull();
-      expect(words($('[data-testid=trigger-sentence]'))).toBe(
-        'When an issue in SHOP is assigned to svc-reader, Business analyst prepares it.',
-      );
+      expect($<HTMLButtonElement>('#trigger-source')!.disabled).toBe(true);
+      await go('agent');
+      expect(words($('#trigger-agent'))).toContain('Business analyst');
+      expect($<HTMLButtonElement>('#trigger-agent')!.disabled).toBe(true);
       expect(words(save())).toBe('Save');
       expect(save().disabled).toBe(true);
-      expect(words($('[data-testid=save-status]'))).toBe('No changes');
+      expect(status()).toBe('No changes');
       expect(words($('[data-testid=who-acts-who-pays]'))).toContain(
         '3 open conversations keep the accounts they started with.',
       );
-      expect(summary('team')).toBe('Analysts');
+      expect(summary('results')).toBe('Analysts, comments on the issue');
 
       typeInto($('#trigger-name'), 'Prepare issues');
       await answer({
@@ -631,7 +622,6 @@ describe('TriggerEditor', () => {
       expect(words($('[data-testid=save-status]'))).toBe(
         'Its open conversations keep the accounts they started with.',
       );
-      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       save().click();
       const sent = await answer({ [`PATCH ${TRIGGER}`]: aTrigger({ name: 'Prepare issues' }) });
       const writes = sent.filter((r) => r.request.method !== 'GET' && r.request.method !== 'POST');
@@ -643,17 +633,16 @@ describe('TriggerEditor', () => {
 
     it('replaces the table and the payer, and the settings, each when changed', async () => {
       await openChange();
-      const payer = $<HTMLSelectElement>('#trigger-payer')!;
-      payer.value = IDS.alice;
-      payer.dispatchEvent(new Event('change'));
-      await answer();
-      const choice = el.querySelector<HTMLSelectElement>(
+      await go('accounts');
+      await choose('#trigger-payer', IDS.alice);
+      await go('settings');
+      $('[data-part=systems]')!.click();
+      await settle();
+      await choose(
         `[data-system="${IDS.github}"] [data-tool="create_pull_request"] select`,
-      )!;
-      choice.value = 'OFF';
-      choice.dispatchEvent(new Event('change'));
-      await answer();
-      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+        'OFF',
+        over('[data-testid=settings-panel]'),
+      );
       save().click();
       const sent = await answer({
         [`PUT ${TRIGGER}/accounts`]: aTrigger(),
@@ -686,10 +675,8 @@ describe('TriggerEditor', () => {
       await openChange();
       typeInto($('#trigger-name'), 'Prepare issues');
       await answer();
-      const payer = $<HTMLSelectElement>('#trigger-payer')!;
-      payer.value = IDS.alice;
-      payer.dispatchEvent(new Event('change'));
-      await answer();
+      await go('accounts');
+      await choose('#trigger-payer', IDS.alice);
       const writes = (sent: TestRequest[]) =>
         sent
           .filter((r) => r.request.method === 'PATCH' || r.request.method === 'PUT')
@@ -712,7 +699,6 @@ describe('TriggerEditor', () => {
       // The name set back to the one the page loaded is a change of the trigger now.
       typeInto($('#trigger-name'), 'Prepare assigned issues');
       await answer();
-      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       save().click();
       sent = await answer({
         [`PATCH ${TRIGGER}`]: aTrigger(),
@@ -726,6 +712,7 @@ describe('TriggerEditor', () => {
 
     it('reads the trigger again after a save whose answer was lost, and saves the draft against it', async () => {
       await openChange(aTrigger({ instruction: 'Before.' }));
+      await go('agent');
       typeInto($('#trigger-instruction'), 'After.');
       await answer();
       const writes = (sent: TestRequest[]) =>
@@ -748,11 +735,8 @@ describe('TriggerEditor', () => {
       // of the trigger as it is now.
       typeInto($('#trigger-instruction'), 'Before.');
       await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
-      const payer = $<HTMLSelectElement>('#trigger-payer')!;
-      payer.value = IDS.alice;
-      payer.dispatchEvent(new Event('change'));
-      await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
-      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      await go('accounts');
+      await choose('#trigger-payer', IDS.alice);
       save().click();
       sent = await answer({
         [`PATCH ${TRIGGER}`]: aTrigger({ instruction: 'Before.' }),
@@ -767,6 +751,7 @@ describe('TriggerEditor', () => {
 
     it('keeps Save open after a lost answer it could not check, and reads the trigger before it saves', async () => {
       await openChange(aTrigger({ instruction: 'Before.' }));
+      await go('agent');
       typeInto($('#trigger-instruction'), 'After.');
       await answer();
       const unavailable = new Refuse(503, 'UNAVAILABLE');
@@ -778,7 +763,6 @@ describe('TriggerEditor', () => {
       expect(words($('[data-testid=save-status]'))).not.toBe('No changes');
 
       // Saved again: the trigger holds the instruction already, so nothing is written.
-      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
       save().click();
       const sent = await answer({ [`GET ${TRIGGER}`]: aTrigger({ instruction: 'After.' }) });
       expect(
@@ -794,8 +778,10 @@ describe('TriggerEditor', () => {
       );
       typeInto($('#trigger-name'), 'Answer mentions');
       await answer();
-      expect($('[data-testid=acknowledged-before]')).not.toBeNull();
-      expect($('#trigger-acknowledge')).toBeNull();
+      $('[data-testid=see-open]')!.click();
+      await settle();
+      expect(over('[data-testid=acknowledged-before]')).not.toBeNull();
+      expect(over('#trigger-acknowledge')).toBeNull();
       expect(save().disabled).toBe(false);
     });
 
@@ -854,7 +840,6 @@ describe('TriggerEditor', () => {
     });
 
     it('fills a new trigger, whose save applies the draft as the person left it', async () => {
-      const navigate = vi.spyOn(Router.prototype, 'navigate').mockResolvedValue(true);
       await open({
         draftId: 'd2',
         routes: { ...applied(TRIAGE), [`POST ${API}/triggers`]: aTrigger() },
@@ -865,7 +850,7 @@ describe('TriggerEditor', () => {
       expect($<HTMLInputElement>('#trigger-name')!.value).toBe('Triage new bugs');
       expect(summary('when')).toContain('SHOP');
       // As picking her in Acts as and pays would fill it.
-      expect(summary('accounts')).toBe('You · your budget');
+      expect(summary('accounts')).toBe('You');
 
       typeInto($('#trigger-name'), 'Triage bugs');
       await answer();
@@ -886,7 +871,6 @@ describe('TriggerEditor', () => {
         objectId: aTrigger().id,
       });
       expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'drafts', 'd2']);
-      navigate.mockRestore();
     });
 
     it('puts a change over the trigger as it is, and says what it changes', async () => {

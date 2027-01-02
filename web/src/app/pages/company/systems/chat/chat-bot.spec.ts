@@ -12,6 +12,7 @@ import {
   submitForm,
   typeInto,
 } from '../../../../testing/test-helpers';
+import { words } from '../../../../testing/words';
 import { botProblemMessage, botTokenHint, ChatBot } from './chat-bot';
 
 const API = '/api/companies/c1';
@@ -82,7 +83,6 @@ describe('ChatBot', () => {
     await settle();
   }
 
-  /** Answers the identities, and each one's accounts: svc-slack-bot holds the bot. */
   /** Answers the service accounts, which only a system without a bot reads, to pick from. */
   async function flushIdentities(identities = [SVC_BOT, SVC_READER, SVC_GONE]) {
     for (const req of http.match((r) => r.url === `${API}/service-identities`)) {
@@ -97,48 +97,65 @@ describe('ChatBot', () => {
     overlay()?.replaceChildren();
   });
 
+  const bot = (testId: string) => inOverlay(`[data-testid=${testId}]`);
+
+  /** Opens the bot's line. */
+  async function open(): Promise<void> {
+    by('chat-bot')!.querySelector('button')!.click();
+    await settle();
+  }
+
   it.each`
-    case                  | system               | botSet   | identity                                  | workspace
-    ${'Slack with a bot'} | ${aSlackSystem()}    | ${true}  | ${'U07BOT001'}                            | ${'Acme (T02XYZ789)'}
-    ${'Teams with a bot'} | ${aTeamsSystem()}    | ${true}  | ${'0b9c1f5e-3d4a-4b8c-9e2f-6a7b8c9d0e1f'} | ${null}
-    ${'Slack without'}    | ${aNewSlackSystem()} | ${false} | ${null}                                   | ${null}
-  `('draws $case', async ({ system, botSet, identity, workspace }) => {
+    case                  | system            | identity                                  | workspace
+    ${'Slack with a bot'} | ${aSlackSystem()} | ${'U07BOT001'}                            | ${'Acme T02XYZ789'}
+    ${'Teams with a bot'} | ${aTeamsSystem()} | ${'0b9c1f5e-3d4a-4b8c-9e2f-6a7b8c9d0e1f'} | ${null}
+  `('draws $case', async ({ system, identity, workspace }) => {
     await create(system);
-    await flushIdentities();
-    expect(by('chat-bot')?.getAttribute('data-bot-set')).toBe(String(botSet));
-    expect(!!by('bot-missing')).toBe(!botSet);
-    expect(!!by('set-bot')).toBe(!botSet);
-    expect(!!by('replace-bot')).toBe(botSet);
-    if (identity) expect(text(by('bot-identity'))).toContain(identity);
-    if (workspace) expect(text(by('bot-workspace'))).toBe(`Workspace ${workspace}`);
-    else expect(by('bot-workspace')).toBeNull();
+    expect(by('chat-bot')?.getAttribute('data-bot-set')).toBe('true');
+    expect(words(by('chat-bot'))).toContain('Set, borrowed by');
+    await open();
+    expect(words(bot('bot-identity'))).toContain(identity);
+    if (workspace) expect(words(bot('bot-workspace'))).toContain(workspace);
+    else expect(bot('bot-workspace')).toBeNull();
+    expect(words(bot('bot-save'))).toBe('Save');
   });
 
-  it('names the service account that holds the bot, and reads no identity to do it', async () => {
+  it('says in its line that none is set, to whoever can set one', async () => {
+    await create(aNewSlackSystem());
+    await flushIdentities();
+    expect(by('chat-bot')?.getAttribute('data-bot-set')).toBe('false');
+    expect(words(by('chat-bot'))).toContain('what people write is dropped, unanswered');
+    await open();
+    expect(bot('bot-details')).toBeNull();
+    expect(words(bot('bot-save'))).toBe('Set the bot');
+  });
+
+  it('names the service account that holds the bot, and reads none to do it', async () => {
     await create(aSlackSystem());
     http.expectNone((r) => r.url === `${API}/service-identities`);
-    fixture.detectChanges();
-    expect(text(by('bot-holder')?.querySelector('dd'))).toBe('svc-slack-bot');
-    expect(by('bot-holder')?.querySelector('a')?.getAttribute('href')).toBe(
+    await open();
+    expect(words(bot('bot-holder'))).toContain('svc-slack-bot');
+    expect(bot('bot-holder')?.querySelector('a')?.getAttribute('href')).toBe(
       `/c/c1/service-identities/${IDS.svcSlackBot}`,
     );
-    // The bot is a credential of the system, by its name (ADR-0072).
-    expect(text(by('bot-credential')?.querySelector('dd'))).toBe('Bot');
+    // The bot is an account of the system, by its name (ADR-0072).
+    expect(words(bot('bot-credential'))).toContain('Bot');
   });
 
   it('shows a member the bot without its controls', async () => {
     await create(aSlackSystem(), false);
-    expect(by('replace-bot')).toBeNull();
-    expect(by('remove-bot')).toBeNull();
-    expect(text(by('bot-holder')?.querySelector('dd'))).toBe('svc-slack-bot');
+    await open();
+    expect(words(bot('bot-holder'))).toContain('svc-slack-bot');
+    expect(bot('bot-form')).toBeNull();
+    expect(inOverlay('form#bot-form')).toBeNull();
+    expect(bot('bot-save')).toBeNull();
+    expect(bot('remove-bot')).toBeNull();
   });
 
   it('sets a new bot with the chosen active service account and the token, and drops the token', async () => {
     await create(aNewSlackSystem());
     await flushIdentities();
-    by('set-bot')!.click();
-    await settle();
-    fixture.detectChanges();
+    await open();
     const options = Array.from(
       inOverlay<HTMLSelectElement>('select#bot-principal')!.querySelectorAll('option'),
     ).map((o) => o.textContent?.trim());
@@ -150,7 +167,7 @@ describe('ChatBot', () => {
     submitForm(inOverlay('form#bot-form'));
     await settle();
     fixture.detectChanges();
-    expect(text(inOverlay('hlm-field-error'))).toBe(
+    expect(words(inOverlay('select#bot-principal')?.closest('app-field'))).toContain(
       'Choose the service account that borrows the bot.',
     );
 
@@ -182,11 +199,9 @@ describe('ChatBot', () => {
   it('replaces the token with the same service account only', async () => {
     await create(aSlackSystem());
     await flushIdentities();
-    by('replace-bot')!.click();
-    await settle();
-    fixture.detectChanges();
+    await open();
     expect(inOverlay('select#bot-principal')).toBeNull();
-    expect(text(inOverlay('[data-testid=bot-principal-fixed]'))).toBe('svc-slack-bot');
+    expect(words(bot('bot-holder'))).toContain('svc-slack-bot');
     typeInto(inOverlay('#bot-token'), 'xoxb-new');
     submitForm(inOverlay('form#bot-form'));
     await settle();
@@ -204,7 +219,8 @@ describe('ChatBot', () => {
   it('removes the bot after a confirmation', async () => {
     await create(aSlackSystem());
     await flushIdentities();
-    by('remove-bot')!.click();
+    await open();
+    bot('remove-bot')!.click();
     await settle();
     fixture.detectChanges();
     expect(text(overlay())).toContain('checked and dropped, and never answered later');
@@ -221,6 +237,7 @@ describe('ChatBot', () => {
   it('cannot set a paused system’s bot', async () => {
     await create(aNewSlackSystem({ paused: true }));
     await flushIdentities();
-    expect(by('set-bot')?.hasAttribute('disabled')).toBe(true);
+    await open();
+    expect(bot('bot-save')?.hasAttribute('disabled')).toBe(true);
   });
 });

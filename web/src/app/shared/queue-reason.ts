@@ -108,8 +108,7 @@ function fixFor(
   const companyHosts: QueueReasonFix | null = reader.admin
     ? {
         label: 'Runner hosts',
-        commands: ['runner-hosts'],
-        ...(hostId ? { fragment: `host-${hostId}` } : {}),
+        commands: ['runner-hosts', ...(hostId ? [hostId] : [])],
       }
     : null;
   switch (reason.code) {

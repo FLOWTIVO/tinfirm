@@ -3,7 +3,6 @@ import type {
   SystemKind,
   TriggerAccount,
   TriggerAction,
-  TriggerChoiceSystem,
   TriggerEvent,
   TriggerFiringOutcome,
   TriggerPausedReason,
@@ -135,23 +134,6 @@ export function eventLabel(event: TriggerEvent, kind: SystemKind | null | undefi
     ? 'The trigger’s account asked to review'
     : EVENT_LABELS[event];
 }
-
-/** Short words for lists: "assigned", "commented". */
-export const EVENT_SHORT: Record<TriggerEvent, string> = {
-  CREATED: 'created',
-  UPDATED: 'updated',
-  STATUS_ENTERED: 'moved to',
-  LABEL_ADDED: 'labelled',
-  LABEL_REMOVED: 'unlabelled',
-  ASSIGNED: 'assigned',
-  MENTIONED: 'mentioned',
-  COMMENTED: 'commented',
-  CHANGE_REQUEST_OPENED: 'change request opened',
-  CHANGE_REQUEST_UPDATED: 'change request updated',
-  CLOSED: 'closed',
-  SCHEDULE: 'scheduled',
-  DELIVERED: 'delivered',
-};
 
 /** Events that take a value: the status entered, the label added or removed. */
 export const EVENTS_WITH_VALUE: ReadonlySet<TriggerEvent> = new Set<TriggerEvent>([
@@ -389,13 +371,6 @@ export const ACCOUNT_STATUS_LABELS: Record<
   SUSPENDED: 'Its holder is suspended',
   NOT_ENTITLED: 'Not yours to use',
   ACCOUNT_REMOVED: 'Disconnected',
-};
-
-export const CHOICE_STATUS_LABELS: Record<TriggerChoiceSystem['status'], string> = {
-  OK: 'Ready',
-  RECONNECT: 'Needs signing in again',
-  NONE: 'No account: not available',
-  NOT_NEEDED: 'No account needed',
 };
 
 export const INBOX_TRIGGER_LABELS: Record<InboxTrigger['reason'], string> = {

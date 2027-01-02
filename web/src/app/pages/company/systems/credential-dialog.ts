@@ -12,12 +12,10 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideLogIn } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideLogIn } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
+import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
@@ -37,9 +35,13 @@ import type {
 } from '../../../api/generated/models';
 import { toProblem } from '../../../api/problem';
 import { BrowserNavigation } from '../../../core/browser-navigation';
+import { ErrorAlert } from '../../../shared/error-alert';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { signInReturnTo } from '../../../shared/sign-in-result';
 import { MAX_TOKEN_LENGTH } from '../../../shared/token-hints';
+import { withPeriod } from '../../../shared/words';
 import {
   clientHint,
   clientLabel,
@@ -62,104 +64,93 @@ type Method = 'token' | 'sign-in' | 'client' | 'app';
 const METHODS: readonly Method[] = ['token', 'sign-in', 'client', 'app'];
 
 /**
- * Add a credential to a company system, or give one a new token or sign it in again (ADR-0072): a
- * name, unique on the system, then a token of the user the credential is at the system (checked
+ * Add an account to a company system, or give one a new token or sign it in again (ADR-0072): a
+ * name, unique on the system, then a token of the user the account is at the system (checked
  * with the system before it is kept), a sign-in with the system's app as that user, which comes
  * back to this page (`?account=`), or, on Jira Cloud, an Atlassian service account's OAuth 2.0
  * credential (its client id and secret), which mints its own access tokens; or, on a GitHub
  * system with a GitHub App, one of the App's installations (ADR-0116), whose tokens Tinfirm mints
- * itself, an hour at a time. A new credential is
- * lent to nobody yet. The tools section opens
- * it too, when the server asks for a credential none was given for.
+ * itself, an hour at a time. A new account is lent to nobody yet. The tools open it too, when the
+ * server asks for an account and there is none.
  */
 @Component({
   selector: 'app-credential-dialog',
   imports: [
-    NgIcon,
-    HlmAlertImports,
+    ErrorAlert,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
+    HlmNativeSelectImports,
     HlmSpinner,
+    NgIcon,
     Segmented,
+    ...FIELDS,
+    ...PANEL,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideLogIn })],
+  providers: [provideIcons({ lucideLogIn })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-        data-testid="credential-dialog"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>{{ title() }}</h2>
-          <p hlmDialogDescription>
-            @if (credential(); as c) {
-              {{ c.name }} keeps its name, the groups and service accounts it is lent to, and its
-              id, so triggers that act with it go on.
+    <app-panel
+      testId="credential-dialog"
+      [heading]="credential()?.name ?? 'Add an account'"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form id="credential-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+        <p class="text-sm text-pretty wrap-anywhere" data-testid="credential-about">
+          @if (credential(); as c) {
+            @if (c.status !== 'OK') {
+              {{ refusal(c) }} What it is lent to stays, and its triggers go on once it works.
             } @else {
-              A credential is the company’s: whoever it is lent to acts as its user at
-              {{ system().name }}. Use a user of the company’s own, such as a machine user. It is
-              lent to nobody until you lend it.
+              It keeps its name and what it is lent to, so its triggers go on.
             }
-          </p>
-        </hlm-dialog-header>
-
-        <form
-          id="credential-form"
-          class="flex flex-col gap-4"
-          novalidate
-          (submit)="onSubmit($event)"
-        >
-          @if (error(); as message) {
-            <div hlmAlert variant="destructive" data-testid="credential-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription class="break-words">{{ message }}</p>
-            </div>
+          } @else {
+            It is the company’s: whoever it is lent to acts as its user at {{ system().name }}, so
+            use one of the company’s own, such as a machine user. Nobody uses it until you lend it.
           }
+        </p>
+        <app-error-alert testId="credential-error" [message]="error()" />
 
-          @if (!credential()) {
-            <div hlmField>
-              <label hlmFieldLabel for="credential-name">Name</label>
-              <input
-                hlmInput
-                id="credential-name"
-                autocomplete="off"
-                data-testid="credential-name"
-                [attr.maxlength]="maxName"
-                [placeholder]="namePlaceholder()"
-                [value]="name()"
-                (input)="name.set($any($event.target).value)"
-              />
-              <p hlmFieldDescription>
-                What it is for, as the system’s page and the trigger editor name it.
-              </p>
-              @if (nameError(); as message) {
-                <hlm-field-error forceShow data-testid="credential-name-error">{{
-                  message
-                }}</hlm-field-error>
-              }
-            </div>
-          }
+        @if (!credential()) {
+          <app-field name="Name" for="credential-name" hint="What it is for." [error]="nameError()">
+            <input
+              hlmInput
+              id="credential-name"
+              autocomplete="off"
+              data-testid="credential-name"
+              [attr.maxlength]="maxName"
+              [placeholder]="namePlaceholder()"
+              [value]="name()"
+              (input)="name.set($any($event.target).value)"
+            />
+          </app-field>
+        }
 
-          @if (methods().length > 1) {
-            <div hlmField>
-              <span hlmFieldLabel id="credential-method-label">How</span>
-              <app-segmented
-                inputId="credential-method"
-                labelledBy="credential-method-label"
-                [options]="methodOptions()"
-                [value]="method()"
-                (valueChange)="setMethod($event)"
-              />
-            </div>
-          }
+        @if (methodOptions().length > 1) {
+          <app-field name="How" labelId="credential-method-label">
+            <app-segmented
+              inputId="credential-method"
+              labelledBy="credential-method-label"
+              scroll
+              [options]="methodOptions()"
+              [value]="method()"
+              (valueChange)="setMethod($event)"
+            />
+          </app-field>
+        }
 
-          @if (method() === 'token') {
-            <div hlmField>
-              <label hlmFieldLabel for="credential-token">Token</label>
+        @switch (method()) {
+          @case ('token') {
+            <app-field
+              for="credential-token"
+              [name]="credential() ? 'New token' : 'Token'"
+              [hint]="
+                tokenHint() +
+                ' Tinfirm checks it with ' +
+                system().name +
+                ' and keeps it in the vault. Nobody sees it again.'
+              "
+              [error]="tokenError()"
+            >
               <input
                 hlmInput
                 id="credential-token"
@@ -167,24 +158,16 @@ const METHODS: readonly Method[] = ['token', 'sign-in', 'client', 'app'];
                 class="font-mono"
                 autocomplete="off"
                 spellcheck="false"
+                placeholder="Paste it here"
                 data-testid="credential-token"
                 [attr.maxlength]="maxToken"
                 [value]="token()"
                 (input)="token.set($any($event.target).value)"
               />
-              <p hlmFieldDescription>
-                {{ tokenHint() }} Tinfirm checks it with {{ system().name }} and keeps it in the
-                vault; nobody sees it again.
-              </p>
-              @if (tokenError(); as message) {
-                <hlm-field-error forceShow data-testid="credential-token-error">{{
-                  message
-                }}</hlm-field-error>
-              }
-            </div>
-          } @else if (method() === 'client') {
-            <div hlmField>
-              <label hlmFieldLabel for="credential-client-id">Client ID</label>
+            </app-field>
+          }
+          @case ('client') {
+            <app-field name="Client ID" for="credential-client-id" [error]="clientIdError()">
               <input
                 hlmInput
                 id="credential-client-id"
@@ -196,14 +179,13 @@ const METHODS: readonly Method[] = ['token', 'sign-in', 'client', 'app'];
                 [value]="clientId()"
                 (input)="clientId.set($any($event.target).value)"
               />
-              @if (clientIdError(); as message) {
-                <hlm-field-error forceShow data-testid="credential-client-id-error">{{
-                  message
-                }}</hlm-field-error>
-              }
-            </div>
-            <div hlmField>
-              <label hlmFieldLabel for="credential-client-secret">Client secret</label>
+            </app-field>
+            <app-field
+              name="Client secret"
+              for="credential-client-secret"
+              [hint]="clientHint(system())"
+              [error]="clientSecretError()"
+            >
               <input
                 hlmInput
                 id="credential-client-secret"
@@ -216,77 +198,119 @@ const METHODS: readonly Method[] = ['token', 'sign-in', 'client', 'app'];
                 [value]="clientSecret()"
                 (input)="clientSecret.set($any($event.target).value)"
               />
-              <p hlmFieldDescription>{{ clientHint(system()) }}</p>
-              @if (clientSecretError(); as message) {
-                <hlm-field-error forceShow data-testid="credential-client-secret-error">{{
-                  message
-                }}</hlm-field-error>
-              }
-            </div>
-          } @else if (method() === 'app') {
-            <div hlmField>
-              <label hlmFieldLabel for="credential-installation">Installation</label>
-              <select
-                id="credential-installation"
-                class="border-input bg-background h-9 rounded-md border px-3 text-sm"
+            </app-field>
+          }
+          @case ('app') {
+            <app-field
+              name="Installation"
+              for="credential-installation"
+              [hint]="
+                'Of ' +
+                system().name +
+                '’s GitHub App. Each run gets a token of its own, for its repositories only and for an hour, never with Workflows.'
+              "
+              [error]="installationError()"
+            >
+              <hlm-native-select
+                selectId="credential-installation"
                 data-testid="credential-installation"
                 [value]="installationId()"
-                (change)="installationId.set($any($event.target).value)"
+                (valueChange)="installationId.set($event ?? '')"
               >
-                <option value="">Choose an installation</option>
+                <option value="">
+                  {{ freeInstallations().length ? 'Pick one' : 'Each is an account already' }}
+                </option>
                 @for (i of freeInstallations(); track i.id) {
                   <option [value]="i.id">
                     {{ i.accountLogin }} ({{ i.accountType }}, {{ i.repositorySelection }})
                   </option>
                 }
-              </select>
-              <p hlmFieldDescription>
-                An installation of {{ system().name }}’s GitHub App. Tinfirm mints its tokens
-                itself: for each run one limited to the run’s repositories, valid an hour, never
-                with Workflows.
-              </p>
-              @if (installationError(); as message) {
-                <hlm-field-error forceShow data-testid="credential-installation-error">{{
-                  message
-                }}</hlm-field-error>
-              }
-            </div>
-          } @else if (method() === 'sign-in') {
+              </hlm-native-select>
+            </app-field>
+          }
+          @case ('sign-in') {
             <p class="text-muted-foreground text-sm text-pretty" data-testid="credential-sign-in">
-              You sign in at {{ system().name }} as the user the credential should be, then come
-              back to this page.
+              You sign in at {{ system().name }} as the user the account should be, then come back
+              to this page.
             </p>
-          } @else {
+          }
+          @default {
             <p class="text-muted-foreground text-sm text-pretty" data-testid="credential-no-method">
               @if (system().kind === 'SLACK') {
-                {{ system().name }} takes a credential by signing in only, once its sign-in app is
-                set up.
+                An account on {{ system().name }} signs in, once its sign-in app is set up under
+                Setup.
               } @else {
-                {{ system().name }} takes no credential here: a chat’s bot is set under Bot.
+                {{ system().name }} takes no account here: a chat’s bot is set under Setup.
               }
             </p>
           }
-        </form>
+        }
 
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
+        @if (credential() && method() !== 'sign-in' && methods().includes('sign-in')) {
+          <div class="text-muted-foreground flex items-center gap-3 text-xs" aria-hidden="true">
+            <span class="flex-1 border-t"></span>or<span class="flex-1 border-t"></span>
+          </div>
           <button
             hlmBtn
-            type="submit"
-            form="credential-form"
-            data-testid="credential-save"
-            [disabled]="busy() || !method()"
+            variant="outline"
+            type="button"
+            class="max-md:h-11"
+            data-testid="credential-sign-in-instead"
+            [disabled]="busy()"
+            (click)="signInInstead()"
           >
-            @if (busy()) {
-              <hlm-spinner aria-hidden="true" />
-            } @else if (method() === 'sign-in') {
-              <ng-icon name="lucideLogIn" aria-hidden="true" />
-            }
-            {{ saveLabel() }}
+            <ng-icon name="lucideLogIn" aria-hidden="true" />
+            Sign in with {{ system().name }}
           </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        } @else if (credential() && method() === 'sign-in' && typed().length) {
+          <button
+            type="button"
+            class="text-primary focus-visible:ring-ring/50 w-fit rounded-md text-sm font-semibold outline-none hover:underline focus-visible:ring-3"
+            data-testid="credential-token-instead"
+            (click)="setMethod(typed()[0])"
+          >
+            Store a token instead
+          </button>
+        }
+        @if (credential()) {
+          <button
+            type="button"
+            class="text-primary focus-visible:ring-ring/50 w-fit rounded-md text-sm font-semibold outline-none hover:underline focus-visible:ring-3"
+            data-testid="credential-details"
+            (click)="open.set(false); details.emit()"
+          >
+            Who borrows it, and the rest about it
+          </button>
+        }
+      </form>
+
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="open.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="credential-form"
+        class="max-md:flex-1"
+        data-testid="credential-save"
+        [disabled]="busy() || !method()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        } @else if (method() === 'sign-in') {
+          <ng-icon name="lucideLogIn" aria-hidden="true" />
+        }
+        {{ saveLabel() }}
+      </button>
+    </app-panel>
   `,
 })
 export class CredentialDialog {
@@ -301,6 +325,8 @@ export class CredentialDialog {
   readonly credential = input<SystemCredential | null>(null);
   /** The credential as the server keeps it now, after a token was taken. */
   readonly saved = output<SystemCredential>();
+  /** The reader wants the account's own panel: who borrows it, and what else can be done to it. */
+  readonly details = output<void>();
 
   protected readonly maxName = MAX_CREDENTIAL_NAME;
   protected readonly maxToken = MAX_TOKEN_LENGTH;
@@ -335,34 +361,25 @@ export class CredentialDialog {
     if (!this.credential() && this.installations() !== null) methods.push('app');
     return methods;
   });
-  protected readonly methodOptions = computed<SegmentedOption[]>(() =>
-    this.methods().map((m) => ({
+  /** The ways that take something typed or picked here: a sign-in of an account again stands apart. */
+  protected readonly typed = computed(() => this.methods().filter((m) => m !== 'sign-in'));
+  protected readonly methodOptions = computed<SegmentedOption[]>(() => {
+    if (this.credential() && this.method() === 'sign-in') return [];
+    return (this.credential() ? this.typed() : this.methods()).map((m) => ({
       value: m,
       label:
         m === 'token'
-          ? 'Paste a token'
+          ? 'Token'
           : m === 'client'
             ? clientLabel(this.system())
             : m === 'app'
-              ? 'GitHub App installation'
-              : `Sign in to ${this.system().name}`,
-    })),
-  );
-  protected readonly title = computed(() => {
-    const credential = this.credential();
-    if (!credential) return `Add a credential to ${this.system().name}`;
-    switch (this.method()) {
-      case 'sign-in':
-        return `Sign ${credential.name} in again`;
-      case 'client':
-        return `Store new client credentials for ${credential.name}`;
-      default:
-        return `Store a new token for ${credential.name}`;
-    }
+              ? 'GitHub App'
+              : 'Sign in',
+    }));
   });
   protected readonly saveLabel = computed(() => {
-    if (this.method() === 'sign-in') return `Sign in to ${this.system().name}`;
-    return this.credential() ? 'Check and store' : 'Check and add';
+    if (this.method() === 'sign-in') return `Sign in with ${this.system().name}`;
+    return this.credential() ? 'Save' : 'Add';
   });
   protected readonly namePlaceholder = computed(
     () => `${this.system().kind === 'MCP' ? 'Server' : 'Bot'} token`,
@@ -379,7 +396,7 @@ export class CredentialDialog {
     if (this.nameTaken()) return this.nameTaken();
     if (!this.submitted()) return null;
     const name = this.name().trim();
-    if (!name) return 'Name the credential.';
+    if (!name) return 'Name the account.';
     return name.length > MAX_CREDENTIAL_NAME ? `At most ${MAX_CREDENTIAL_NAME} characters.` : null;
   });
   protected readonly tokenError = computed(() => {
@@ -443,8 +460,23 @@ export class CredentialDialog {
     this.error.set(null);
   }
 
+  /** "GitHub refused it: Bad credentials." */
+  protected refusal(credential: SystemCredential): string {
+    const reason = credential.lastError ? `: ${withPeriod(credential.lastError)}` : '.';
+    return `${this.system().name} refused it${reason}`;
+  }
+
+  protected signInInstead(): void {
+    this.method.set('sign-in');
+    void this.save();
+  }
+
   protected async onSubmit(event: Event): Promise<void> {
     event.preventDefault();
+    await this.save();
+  }
+
+  private async save(): Promise<void> {
     if (this.busy()) return;
     this.submitted.set(true);
     this.nameTaken.set(null);

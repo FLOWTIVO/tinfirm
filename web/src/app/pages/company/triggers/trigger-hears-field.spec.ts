@@ -32,11 +32,15 @@ describe('TriggerHearsField', () => {
     fixture.componentRef.setInput('triggerId', 't-self');
     el = fixture.nativeElement;
     await serve(http, { [TRIGGERS]: answer });
+    el.querySelector<HTMLElement>('#trigger-hears-open')!.click();
+    await settle();
   }
+
+  const panel = () => document.querySelector<HTMLElement>('[data-testid=hears-panel]')!;
 
   afterEach(() => http.verify());
 
-  const row = (id: string) => el.querySelector<HTMLElement>(`[data-hears=${id}]`);
+  const row = (id: string) => panel().querySelector<HTMLElement>(`[data-hears=${id}]`);
   const box = (id: string) => row(id)!.querySelector<HTMLInputElement>('input')!;
 
   async function tick(id: string): Promise<void> {
@@ -46,22 +50,27 @@ describe('TriggerHearsField', () => {
 
   it('offers the other tracker triggers the reader sees, and asks after how many rounds', async () => {
     await open();
+    expect(words(el.querySelector('#trigger-hears-open'))).toBe('Hears no other trigger');
     expect(row('t-self')).toBeNull();
     expect(row('t-weekly')).toBeNull();
     expect(words(row('t-review'))).toBe('Review changes Reviewer · Jira');
-    expect(el.querySelector('#trigger-max-rounds')).toBeNull();
+    expect(panel().querySelector('#trigger-max-rounds')).toBeNull();
 
     await tick('t-review');
     expect(fixture.componentInstance.draft()).toEqual({
       triggers: [{ id: 't-review', name: 'Review changes' }],
       maxRounds: 3,
     });
-    const rounds = el.querySelector<HTMLSelectElement>('#trigger-max-rounds')!;
+    const rounds = panel().querySelector<HTMLSelectElement>('#trigger-max-rounds')!;
     expect(rounds.value).toBe('3');
     rounds.value = '1';
     rounds.dispatchEvent(new Event('change'));
     await settle();
     expect(fixture.componentInstance.draft().maxRounds).toBe(1);
+    // The form says it in one line once the panel is closed.
+    expect(words(el.querySelector('#trigger-hears-open'))).toBe(
+      'Hears “Review changes” Asks a person after 1 round',
+    );
 
     await tick('t-review');
     expect(fixture.componentInstance.draft().triggers).toEqual([]);
@@ -74,7 +83,7 @@ describe('TriggerHearsField', () => {
     });
     expect(box('t-review').disabled).toBe(true);
     expect(box('t-1').disabled).toBe(false);
-    expect(words(el)).toContain('At most 5 triggers.');
+    expect(words(panel())).toContain('At most 5 triggers.');
     await tick('t-1');
     expect(box('t-review').disabled).toBe(false);
   });
@@ -89,19 +98,19 @@ describe('TriggerHearsField', () => {
 
   it('says what a trigger that fires once per issue still hears', async () => {
     await open({ triggers: [{ id: 't-review', name: 'Review changes' }], maxRounds: 3 });
-    expect(el.querySelector('[data-testid=hears-once]')).toBeNull();
+    expect(panel().querySelector('[data-testid=hears-once]')).toBeNull();
     fixture.componentRef.setInput('firesOnce', true);
     await settle();
-    expect(words(el.querySelector('[data-testid=hears-once]'))).toContain(
+    expect(words(panel().querySelector('[data-testid=hears-once]'))).toContain(
       'only on a change request that its own conversation opened',
     );
   });
 
   it('says when there is none, and when they cannot be read', async () => {
     await open(NO_HEARS, { items: [aTriggerSummary({ id: 't-self' })] });
-    expect(words(el.querySelector('[data-testid=no-hears]'))).toContain('no other trigger');
+    expect(words(panel().querySelector('[data-testid=no-hears]'))).toContain('no other trigger');
     TestBed.resetTestingModule();
     await open(NO_HEARS, new Refuse(500, 'INTERNAL'));
-    expect(el.querySelector('[role=alert]')).not.toBeNull();
+    expect(panel().querySelector('[role=alert]')).not.toBeNull();
   });
 });

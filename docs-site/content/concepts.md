@@ -38,19 +38,19 @@ When an agent needs a person, it does not guess. It asks, and the request lands 
 
 ## Systems
 
-> The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. People connect their own accounts; each system holds the company's credentials on its page.
+> The services agents work with: trackers, code hosts and MCP servers, the chats people talk to them in, and webhooks other software posts to. People connect their own accounts; each system holds the company's accounts on its page.
 
-The kinds of system are Jira Data Center, Jira Cloud, Linear, GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Git, MCP server, Slack, Microsoft Teams, Webhook and Feed. A company's Owners and Admins register its systems. When the company allows it, a member can also add MCP servers of their own, which only they use. [Register systems and lend their credentials](admin-guide/systems.md) says more.
+The kinds of system are Jira Data Center, Jira Cloud, Linear, GitHub, GitLab, Bitbucket Cloud, Bitbucket Data Center, Git, MCP server, Slack, Microsoft Teams, Webhook and Feed. A company's Owners and Admins add its systems. When the company allows it, a member can also add MCP servers of their own, which only they use. [Add systems and lend their accounts](admin-guide/systems.md) says more.
 
-## Accounts and credentials
+## Accounts
 
-An **account** is who you are on a system: your own token, or your own sign-in to it through OAuth. You connect your accounts on the **Accounts** page, and an agent you talk to acts with them.
+An **account** is who you are on a system: your own token, or your own sign-in to it through OAuth. You connect your accounts on your page **You**, and an agent you talk to acts with them.
 
-A **credential** is the company's own access to a system, kept on that system's page. Owners and Admins **lend** a credential, read-only or read and write, to groups and to service accounts; a service account borrows at most one credential on each system. When you have no account of your own on a system, an agent you talk to acts with a credential lent to one of your groups. [Connect your accounts](user-guide/accounts.md) says more.
+The company has accounts of its own on a system too, kept on that system's page. The API and the audit log call such an account a **credential**. Owners and Admins **lend** it, read-only or read and write, to groups and to service accounts; a service account borrows at most one account on each system. When you have no account of your own on a system, an agent you talk to acts with one lent to one of your groups. [Connect your accounts](user-guide/accounts.md) says more.
 
 ## Service accounts
 
-> Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget.
+> Accounts of the company rather than a person: they act with the accounts they are lent on systems, in the triggers of whoever may use them, and pay with their own budget.
 
 A service account never signs in. Use one when work should not act as, or be paid by, a particular person: for example, a trigger that comments on every new issue in a tracker. [Service accounts](admin-guide/service-accounts.md) says more.
 

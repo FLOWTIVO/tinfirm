@@ -16,18 +16,18 @@ Results stay in Tinfirm: the trigger's team and its author read them in the conv
 
 ## 1. Register the webhook system
 
-Register a system of the kind **Webhook** ([Receive webhooks](webhooks.md)):
+Under **Systems**, choose **Add a system** and **Webhook** ([Receive webhooks](webhooks.md)):
 
 | Setting | Value | Why |
 |---|---|---|
 | **Name** | *Alertmanager* | |
-| **How the sender proves it is them** | **Secret in a header (weaker)**, with the **Header** `X-Tinfirm-Secret` | Alertmanager cannot sign a body. The secret travels in every request: send it over https only, and rotate it every 90 days |
+| **How it proves it is them** | **Secret in a header (weaker)**, with the **Header** `X-Tinfirm-Secret` | Alertmanager cannot sign a body. The secret travels in every request: send it over https only, and rotate it every 90 days |
 | **Event** | `/status` | `firing`, or `resolved` if Alertmanager sends resolved notices |
-| **Subject key** | `/groupKey` | One per alert group, stable while the group lives: one conversation per service |
-| **Subject title** | `/commonAnnotations/summary` | |
+| **What it is about** | `/groupKey` | One per alert group, stable while the group lives: one conversation per service |
+| **Its title** | `/commonAnnotations/summary` | |
 | **Text** | `/commonAnnotations/top_message` | Any annotation every alert of the group shares |
 
-Leave **Delivery id** empty. Without one, Tinfirm takes a hash of the body, and a body it saw in the last 7 days starts nothing. Alertmanager's later repeats of an unchanged group are byte for byte the same, so a service that keeps failing is looked at again when its alert changes. Put a changing count or message in the annotations, and it usually does.
+Leave **Delivery ID** empty. Without one, Tinfirm takes a hash of the body, and a body it saw in the last 7 days starts nothing. Alertmanager's later repeats of an unchanged group are byte for byte the same, so a service that keeps failing is looked at again when its alert changes. Put a changing count or message in the annotations, and it usually does.
 
 Copy the **Delivery URL** and the secret when Tinfirm shows them. Then try the mapping on the **Mapping** tab with a body like this one, trimmed from what Alertmanager sends:
 
@@ -79,7 +79,7 @@ receivers:
 
 Every delivery that fires is a turn of an agent, paid from the trigger's budget. The repeat interval is how often a service that keeps failing is looked at again.
 
-Raise alerts only for the services that have an agent. An alert about any other service matches no trigger, and shows as **No trigger matched** on the system's **Deliveries**.
+Raise alerts only for the services that have an agent. An alert about any other service matches no trigger, and shows as **Fired nothing** under the system's **Deliveries**.
 
 ## 3. Give each agent its service's logs
 
@@ -89,8 +89,8 @@ For each instance:
 
 1. **Tinfirm reaches it.** It runs on your own network, so ask your operator to name its host as an internal host and, if Tinfirm's outbound traffic is limited, to allow it ([Server configuration](../reference/configuration.md)).
 2. **Only Tinfirm reaches it.** A log server like this usually checks no credential, and neither does the log store behind it. A network policy that lets only the Tinfirm server reach it is its boundary.
-3. **Register it.** On **Systems**, register an **MCP server** named for its service, for example *Logs orders-prod*, at its endpoint, and tick **Needs no account** in its settings. Tinfirm first checks that the server answers without a credential. From then on, nobody connects an account there and a trigger needs none ([A server that needs no account](mcp-servers.md#a-server-that-needs-no-account)).
-4. **Confirm its tools.** The system's page opens on them, each named after the system's handle, such as `logs_orders_prod_query`. Until you confirm them, they count as writes and need approval. Where the server's hints say a tool only reads, **It only reads** is marked **Its hints say so**: check it, and confirm each read-only tool with **It only reads** ([Confirm what each tool does](mcp-servers.md#confirm-what-each-tool-does)).
+3. **Add it.** Under **Systems**, add an **MCP server** named for its service, for example *Logs orders-prod*, at its endpoint, and turn on **Needs no account**. Tinfirm first checks that the server answers without a credential. From then on, nobody connects an account there and a trigger needs none ([A server that needs no account](mcp-servers.md#a-server-that-needs-no-account)).
+4. **Confirm its tools.** The system's page opens on them. In a run each is named after the system's handle, such as `logs_orders_prod_query`. Until you confirm them, they count as writes and need approval. Open one to read what it does and what the server's hints say, and confirm each read-only tool with **Reads** ([Confirm what each tool does](mcp-servers.md#confirm-what-each-tool-does)).
 
 Tinfirm passes a tool's result to the agent up to 800 KiB. Tell the agent to ask for a `limit` and only the fields it needs.
 

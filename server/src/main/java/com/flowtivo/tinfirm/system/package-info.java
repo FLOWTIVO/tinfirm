@@ -15,8 +15,9 @@
  * {@link com.flowtivo.tinfirm.system.FixedTools}, and the events of {@link com.flowtivo.tinfirm.system.SystemEvents}.
  * It implements the principal module's port {@link com.flowtivo.tinfirm.principal.PrincipalDependents} (a leaving
  * member's personal servers go) and the vault's {@link com.flowtivo.tinfirm.vault.SecretKeeper} (an app's client secret
- * is not deleted on the Secrets page). Port: {@link com.flowtivo.tinfirm.system.SystemAccounts} (the accounts on a
- * system), implemented by the account module. No call to a system runs inside a database transaction.
+ * is not deleted on the Secrets page). Ports: {@link com.flowtivo.tinfirm.system.SystemAccounts} (the accounts on a
+ * system), implemented by the account module, and {@link com.flowtivo.tinfirm.system.SystemAgents} (how many agents use
+ * it), by the agent module. No call to a system runs inside a database transaction.
  * <p>
  * Package 6: a company system's pause, a kill switch ({@link com.flowtivo.tinfirm.system.SystemSwitches},
  * {@code SystemInfo.paused}), whose effects above the module the port

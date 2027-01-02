@@ -42,9 +42,10 @@ export function poolSize(host: RunnerHost): number {
   return host.desiredMaxConcurrentRuns ?? host.maxConcurrentRunsCeiling;
 }
 
-const WEEK_MS = 7 * 86_400_000;
+const HOUR_MS = 3_600_000;
+const WEEK_MS = 7 * 24 * HOUR_MS;
 
-/** A time of the week in the reader's zone: "18:00" today, "Mon 08:00" on another day. */
+/** A time of the week in the zone: "18:00" today, "Mon 08:00" on another day. */
 export function poolWhen(at: string | Date, zone: string, now: Date = new Date()): string {
   const [weekday, day, time] = formatInZone(new Date(at), zone).split(' ');
   const today = formatInZone(now, zone).split(' ')[1];
@@ -69,22 +70,21 @@ export function zoneCity(zone: string): string {
 }
 
 /**
- * The count now and its next change, in the pool's zone: "Now 2 ready until 18:00, then 1."; a
- * reader elsewhere also gets their own time: "until 08:00 Prague, 02:00 your time". Without
- * settings no sandbox waits (D5), and every run starts cold.
+ * The count now and its next change, in the pool's zone: "2 until 18:00, then 1."; a reader
+ * elsewhere also gets their own time: "until 08:00 Prague, 02:00 your time". Without settings no
+ * sandbox waits (D5), and every run starts cold.
  */
 export function poolNow(pool: RunnerHostPool, readerZone: string, now: Date = new Date()): string {
-  if (!pool.settings) return 'No sandbox waits ready: each run starts its own.';
+  if (!pool.settings) return 'Not set up: each run starts its own.';
   if (!pool.next) {
-    return pool.readyTarget === 0
-      ? 'No sandbox waits ready at any time.'
-      : `Always ${pool.readyTarget} ready.`;
+    return pool.readyTarget === 0 ? 'None at any time.' : `Always ${pool.readyTarget}.`;
   }
   const zone = poolZone(pool, readerZone);
   const there = poolWhen(pool.next.at, zone, now);
   const here = poolWhen(pool.next.at, readerZone, now);
   const until = there === here ? there : `${there} ${zoneCity(zone)}, ${here} your time`;
-  return `Now ${ready(pool.readyTarget)} ready until ${until}, then ${ready(pool.next.readyTarget)}.`;
+  const count = pool.readyTarget === 0 ? 'None' : String(pool.readyTarget);
+  return `${count} until ${until}, then ${ready(pool.next.readyTarget)}.`;
 }
 
 /**
@@ -104,9 +104,9 @@ export function poolCeilingNote(pool: RunnerHostPool): string | null {
     : null;
 }
 
-/** The host's last report: "2 ready · 1 starting · 3 busy". */
+/** The host's last report: "2 ready, 1 starting, 3 busy". */
 export function poolCounts(status: RunnerHostPoolStatus): string {
-  return `${status.ready} ready · ${status.starting} starting · ${status.busy} busy`;
+  return `${status.ready} ready, ${status.starting} starting, ${status.busy} busy`;
 }
 
 /** "1 min 35 s": how long a cold start takes, at the 90th percentile; null before the first. */
@@ -119,10 +119,10 @@ export function coldStart(status: RunnerHostPoolStatus): string | null {
   return rest ? `${minutes} min ${rest} s` : `${minutes} min`;
 }
 
-/** "Last 24 hours: 7 runs took a ready sandbox, 2 started cold." */
+/** "Last 24 hours: 7 runs took a ready one, 2 started cold." */
 export function poolServed(status: RunnerHostPoolStatus): string {
   const runs = (n: number) => (n === 1 ? '1 run' : `${n} runs`);
-  return `Last 24 hours: ${runs(status.servedReady)} took a ready sandbox, ${status.servedCold} started cold.`;
+  return `Last 24 hours: ${runs(status.servedReady)} took a ready one, ${status.servedCold} started cold.`;
 }
 
 /** One stretch of the week strip: a count from `from` to `to`, its share of the week. */
@@ -163,19 +163,53 @@ export function poolSegments(
   });
 }
 
-/** Where each day of the strip begins in the reader's zone: its share of the week and its weekday. */
-export function poolDayTicks(
+/** An hour of the day's strip: how many wait ready in it, at the most. */
+export interface PoolHour {
+  readonly at: Date;
+  readonly count: number;
+  /** The hour it is now. */
+  readonly now: boolean;
+  /** "08:00 to 09:00: 2 ready". */
+  readonly label: string;
+}
+
+/**
+ * Today in the zone, hour by hour, from the week the server computed: an hour that has passed shows
+ * what the same hour has a week from now, as the schedule repeats each week.
+ */
+export function poolDay(
   week: readonly RunnerHostPoolChange[],
   zone: string,
-): { share: number; label: string }[] {
+  now: Date = new Date(),
+): PoolHour[] {
   if (week.length === 0) return [];
-  const start = new Date(week[0].at);
-  return midnightsAfter(start, 7, zone)
-    .map((midnight) => ({
-      share: (midnight.getTime() - start.getTime()) / WEEK_MS,
-      label: formatInZone(midnight, zone).split(' ')[0],
-    }))
-    .filter((tick) => tick.share > 0 && tick.share < 1);
+  const midnights = midnightsAfter(new Date(now.getTime() - 36 * HOUR_MS), 4, zone);
+  const next = midnights.findIndex((midnight) => midnight > now);
+  const begin = midnights[next - 1].getTime();
+  const end = midnights[next].getTime();
+  const changes = week.map((change) => ({
+    at: new Date(change.at).getTime(),
+    count: change.readyTarget,
+  }));
+  const clock = (at: number) => formatInZone(new Date(at), zone).split(' ')[2];
+  const hours: PoolHour[] = [];
+  for (let at = begin; at < end; at += HOUR_MS) {
+    const from = at + HOUR_MS <= changes[0].at ? at + WEEK_MS : at;
+    const to = from + HOUR_MS;
+    const count = Math.max(
+      0,
+      ...changes
+        .filter((change, i) => change.at < to && (changes[i + 1]?.at ?? Infinity) > from)
+        .map((change) => change.count),
+    );
+    hours.push({
+      at: new Date(at),
+      count,
+      now: at <= now.getTime() && now.getTime() < at + HOUR_MS,
+      label: `${clock(at)} to ${clock(at + HOUR_MS)}: ${ready(count)} ready`,
+    });
+  }
+  return hours;
 }
 
 /** A window in the editor: its own zone, or null for the pool's. */
@@ -240,23 +274,26 @@ export function poolDraftProblems(
   const count = (n: number) => Number.isInteger(n) && n >= 0 && n <= size;
   if (!knownZone(draft.zone)) problems.set('zone', 'Choose a time zone, e.g. Europe/Prague.');
   if (!count(draft.readyDefault)) {
-    problems.set('readyDefault', `Choose a number from 0 to ${size}, the host’s slots.`);
+    problems.set('readyDefault', `Choose a number from 0 to ${size}, the runs it takes at a time.`);
   }
   if (draft.windows.length > MAX_POOL_WINDOWS) {
-    problems.set('windows', `At most ${MAX_POOL_WINDOWS} windows.`);
+    problems.set('windows', `At most ${MAX_POOL_WINDOWS} times.`);
   }
   draft.windows.forEach((w, i) => {
     if (w.days.length === 0) problems.set(`windows.${i}.days`, 'Choose at least one day.');
     if (!TIME.test(w.from) || !TIME.test(w.to)) {
       problems.set(`windows.${i}.time`, 'Give a start and an end, 00:00 to 23:59.');
     } else if (w.from === w.to) {
-      problems.set(`windows.${i}.time`, 'A window ends at another time than it starts.');
+      problems.set(`windows.${i}.time`, 'It ends at another time than it starts.');
     }
     if (!count(w.ready)) {
-      problems.set(`windows.${i}.ready`, `Choose a number from 0 to ${size}, the host’s slots.`);
+      problems.set(
+        `windows.${i}.ready`,
+        `Choose a number from 0 to ${size}, the runs it takes at a time.`,
+      );
     }
     if (w.zone !== null && !knownZone(w.zone)) {
-      problems.set(`windows.${i}.zone`, 'Choose a time zone, or the pool’s.');
+      problems.set(`windows.${i}.zone`, 'Choose a time zone, or none.');
     }
   });
   return problems;

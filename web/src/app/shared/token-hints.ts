@@ -92,14 +92,14 @@ function asSentence(text: string): string {
 
 /**
  * Why `409 IDENTITY_IN_USE` refused one's own account, from its `details` (CONVENTIONS §15.3;
- * ADR-0072): the user is one of the system's credentials, which groups act with as a shared
+ * ADR-0072): the user is one of the company's accounts on the system, which groups act with as a shared
  * account, so the person learns whom to ask; another member's is never said by who they are.
  */
 export function identityInUseMessage(error: unknown, systemName: string): string {
   const credential = problemDetail(error, 'credentialName');
   if (problemDetail(error, 'holder') === 'CREDENTIAL' && credential) {
     return (
-      `This ${systemName} account is the company’s credential “${credential}”, which groups act ` +
+      `This ${systemName} account is the company’s own, “${credential}”, which groups act ` +
       `with as a shared account. Ask an owner or admin to give “${credential}” another user, such ` +
       'as a machine user; then connect yours.'
     );

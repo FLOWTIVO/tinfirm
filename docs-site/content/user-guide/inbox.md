@@ -171,7 +171,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *The licence ends on …* (marked **Licence**) | Ask for the renewal's key; an instance admin enters it |
 | *{n} open conversations older than the retention period* (Owners) | End the conversations nobody needs: retention removes texts only once a conversation has ended |
 
-Items about credentials and chat bots name how many conversations they keep waiting, never which. [Register systems and lend their credentials](../admin-guide/systems.md) and [Set up Slack and Microsoft Teams](../admin-guide/chat-systems.md) explain how to fix them; the rest of the [Admin guide](../admin-guide/index.md) covers the others.
+Items about credentials and chat bots name how many conversations they keep waiting, never which. [Add systems and lend their accounts](../admin-guide/systems.md) and [Set up Slack and Microsoft Teams](../admin-guide/chat-systems.md) explain how to fix them; the rest of the [Admin guide](../admin-guide/index.md) covers the others.
 
 ## From your AI client
 
