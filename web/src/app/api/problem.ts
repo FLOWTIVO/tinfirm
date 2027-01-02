@@ -265,7 +265,7 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   DUPLICATE_INSTALLATION: 'A credential of this system is that installation already.',
   GITHUB_UNREACHABLE: 'Tinfirm could not reach GitHub. Try again in a moment.',
   GATEWAY_NOT_CONFIGURED:
-    'The company’s model gateway is not set up yet. An admin sets it up under Model access.',
+    'The company’s model gateway is not set up yet. An admin sets it up under Models and spend.',
   GATEWAY_UNREACHABLE: 'Tinfirm could not reach the model gateway.',
   MODEL_KEYS_MANAGED: 'This key cannot be entered or changed here.',
   MODEL_KEY_REFUSED: 'The gateway refused this key.',

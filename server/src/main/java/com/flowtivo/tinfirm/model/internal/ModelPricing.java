@@ -242,6 +242,6 @@ class ModelPricing {
     static String refusal(String model) {
         return "The model " + model + " has no price in the company's model gateway, so no budget can limit it: choose "
                 + "another model, or ask an admin to add its price to the gateway (0 for a model that costs nothing) or to "
-                + "allow this model without one under Model access";
+                + "allow this model without one under Models and spend";
     }
 }

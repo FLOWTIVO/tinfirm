@@ -284,7 +284,7 @@ class RunReviewsImpl implements RunReviews {
             // One the key no longer allows does not keep an admin from changing the rest; it is not asked.
             if (!platform.allows(companyId, model) && !before.models().contains(model)) {
                 throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
-                        + model + ": choose one of its models, or widen them under Model access");
+                        + model + ": choose one of its models, or widen them under Models and spend");
             }
         }
         if (!checks.equals(before)) {

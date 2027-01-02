@@ -169,7 +169,7 @@ describe('problem details', () => {
       }),
     ).toContain('Runs are queued for or running on this runner host');
     expect(problemMessage(httpError(409, { code: 'GATEWAY_NOT_CONFIGURED' }))).toContain(
-      'Model access',
+      'Models and spend',
     );
     expect(
       problemMessage(httpError(502, { code: 'GATEWAY_UNREACHABLE', detail: 'connection refused' })),
