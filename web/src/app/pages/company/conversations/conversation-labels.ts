@@ -5,7 +5,10 @@ import type {
   ConversationWaitingOn,
 } from '../../../api/generated/models';
 
-/** Why a conversation ended (`endedReason`), in a few words for its row. */
+/**
+ * Why a conversation ended (`endedReason`), in a few words for its row. A trigger's next firing
+ * ends the one before (`SUPERSEDED`): that is how each of them ends, so its row says no more.
+ */
 export const ENDED_REASON_LABELS: Record<ConversationEndedReason, string> = {
   USER: 'Ended',
   AGENT_DELETED: 'Ended: its agent was deleted',
@@ -13,13 +16,22 @@ export const ENDED_REASON_LABELS: Record<ConversationEndedReason, string> = {
   AUTHOR_LEFT: 'Ended: its trigger’s author left',
   TRIGGER_DELETED: 'Ended: its trigger was deleted',
   SUBJECT_CLOSED: 'Ended: its issue was closed',
-  SUPERSEDED: 'Ended: a newer one took over',
+  SUPERSEDED: 'Ended',
   SYSTEM_REMOVED: 'Ended: its chat was removed',
   TEST_DONE: 'Ended: the test is done',
 };
 
 export function endedLabel(reason: ConversationEndedReason | null | undefined): string {
   return reason ? (ENDED_REASON_LABELS[reason] ?? 'Ended') : 'Ended';
+}
+
+/** When it ended and, where its row leaves that out, what ended it; for the page of a conversation. */
+export function endedSentence(
+  reason: ConversationEndedReason | null | undefined,
+  at: string | null,
+): string {
+  const on = at ? ` on ${at}` : '';
+  return `${endedLabel(reason)}${on}${reason === 'SUPERSEDED' ? ', when the next one started' : ''}`;
 }
 
 /** What the list shows, as one row of pills: its state and whom it waits on, together. */

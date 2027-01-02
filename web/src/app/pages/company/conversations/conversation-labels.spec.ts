@@ -1,7 +1,9 @@
+import type { ConversationEndedReason } from '../../../api/generated/models';
 import type { ConversationFilters, ConversationShow } from './conversation-labels';
 import {
   conversationTitle,
   endedLabel,
+  endedSentence,
   filterCount,
   filtersOf,
   SHOW_FILTERS,
@@ -55,8 +57,18 @@ describe('conversation labels', () => {
   it('says why a conversation ended, and names a purged one by its key', () => {
     expect(endedLabel('USER')).toBe('Ended');
     expect(endedLabel('AGENT_DELETED')).toBe('Ended: its agent was deleted');
+    expect(endedLabel('SUPERSEDED')).toBe('Ended');
     expect(endedLabel(null)).toBe('Ended');
     expect(conversationTitle({ title: '', key: 'SHOP-1-2' })).toBe('SHOP-1-2');
     expect(conversationTitle({ title: 'Brief', key: 'SHOP-1-2' })).toBe('Brief');
+  });
+
+  it.each<[ConversationEndedReason | null, string | null, string]>([
+    ['USER', '1 Jan, 09:50', 'Ended on 1 Jan, 09:50'],
+    ['SUBJECT_CLOSED', '1 Jan, 09:50', 'Ended: its issue was closed on 1 Jan, 09:50'],
+    ['SUPERSEDED', '1 Jan, 09:50', 'Ended on 1 Jan, 09:50, when the next one started'],
+    [null, null, 'Ended'],
+  ])('says on its page when and why %s ended it', (reason, at, sentence) => {
+    expect(endedSentence(reason, at)).toBe(sentence);
   });
 });

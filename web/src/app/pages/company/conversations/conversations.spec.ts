@@ -16,6 +16,7 @@ import {
   AT,
   IDS,
 } from '../../../testing/fixtures';
+import { failureClassLabel } from '../../../shared/run-status';
 import { fakeCurrentCompany, provideTestHttp, settle } from '../../../testing/test-helpers';
 import { Conversations } from './conversations';
 
@@ -167,6 +168,36 @@ describe('Conversations', () => {
     expect(text(by('conversation-ended', ended))).toBe('Ended: its issue was closed');
     expect(by('waiting-on', ended)).toBeNull();
     expect(by('conversation-cost', ended)).not.toBeNull();
+  });
+
+  it('tells how each earlier run of a schedule went, which its next run ended', async () => {
+    const run = (overrides: Partial<ConversationSummary>) =>
+      aConversationSummary({
+        subject: null,
+        state: 'ENDED',
+        endedReason: 'SUPERSEDED',
+        waitingOn: 'NONE',
+        waitingReason: null,
+        lastLine: { kind: 'ANSWER', text: 'Nothing new hits us.' },
+        ...overrides,
+      });
+    await open({
+      conversations: [
+        run({ id: 'cv1', turnStatus: 'SUCCEEDED' }),
+        run({ id: 'cv2', turnStatus: 'FAILED', failureClass: 'PROTOCOL_ERROR' }),
+        run({ id: 'cv3', turnStatus: 'FAILED', failureClass: 'TIME_LIMIT' }),
+      ],
+    });
+    const [done, failed, stopped] = rows();
+    const state = (row: HTMLElement) => by('conversation-ended', row);
+    expect(text(state(done))).toBe('Ended');
+    expect(state(done)?.className).not.toContain('destructive');
+    expect(text(by('conversation-last', done))).toBe('Nothing new hits us.');
+    expect(text(state(failed))).toBe('Turn failed');
+    expect(state(failed)?.className).toContain('destructive');
+    expect(text(by('conversation-last', failed))).toBe(failureClassLabel('PROTOCOL_ERROR'));
+    expect(text(state(stopped))).toBe('Stopped · Time limit');
+    expect(state(stopped)?.className).not.toContain('destructive');
   });
 
   it('shows the key of a conversation whose content retention removed', async () => {

@@ -20,7 +20,7 @@ import {
   turnReasonPhrase,
   usageTitle,
 } from '../../../shared/run-status';
-import { waitingBadge } from '../../../shared/waiting-on';
+import { failedBadge, waitingBadge } from '../../../shared/waiting-on';
 
 /**
  * The words and the order of the conversation page (plan §4.1), from what the server answers: the
@@ -104,9 +104,7 @@ export function stateChip(c: Conversation, mine: boolean, agentPaused = false): 
   const badge = waitingBadge(c, mine, c.personName);
   if (badge) return { label: badge.label, tone: badge.tone, live: c.waitingOn === 'AGENT' };
   if (c.turnStatus === 'FAILED') {
-    return stoppedAtTimeLimit(c.failureClass)
-      ? { label: 'Stopped · Time limit', tone: 'muted', live: false }
-      : { label: 'Turn failed', tone: 'destructive', live: false };
+    return { ...failedBadge(c.failureClass), live: false };
   }
   if (c.turnStatus === 'CANCELLED') return { label: 'Cancelled', tone: 'muted', live: false };
   if (agentPaused) return { label: 'Agent paused', tone: 'muted', live: false };

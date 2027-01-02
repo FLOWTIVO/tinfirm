@@ -319,6 +319,7 @@ A trigger keeps one open conversation per issue, per channel thread, or per webh
 
 - **On an issue**, people talk on the issue. Every new comment there is passed to the agent's next turn; a comment wakes the agent only when it fires a trigger or answers an open question. In Tinfirm, such a conversation takes answers to its open questions only.
 - **On a schedule, a webhook or a feed**, the team and the author write in the conversation in Tinfirm, and each message starts a turn.
+- On a schedule, each firing ends the conversations of the earlier ones, except one whose agent still works or waits for an answer. They stay in the list, read only, and say **Ended**, or **Turn failed** when the run failed.
 - A conversation on an issue ends when the issue closes. There is no idle timeout.
 
 The trigger's page links its open conversations.
