@@ -6,8 +6,8 @@ import type {
   ExternalSystem,
 } from '../../../api/generated/models';
 import { RUNTIME_LABELS, SYSTEM_KIND_LABELS } from '../../../shared/labels';
+import { SYSTEM_ICON, SYSTEM_KIND_ICONS } from '../../../shared/system-icons';
 import { type AgentDraft, type DraftTool, toolsForNewSystem } from '../agents/agent-draft';
-import { systemKindIcon } from '../systems/system-kinds';
 import { SOURCE_LABELS } from '../triggers/trigger-labels';
 import { ISOLATION_WORDS, triggerFieldText } from './draft-change';
 import { draftedSkill, draftedTool } from './draft-prefill';
@@ -108,7 +108,7 @@ export function agentReach(body: Draft['body'], facts: DraftFacts): ReachRow[] {
     return {
       key: `system:${id}`,
       kind: 'system',
-      icon: system ? systemKindIcon(system.kind) : 'lucidePlug',
+      icon: system ? SYSTEM_KIND_ICONS[system.kind] : SYSTEM_ICON,
       name: system?.name ?? id,
       detail: system ? kindDetail(system) : null,
       lines: lines(),
@@ -147,7 +147,7 @@ export function reachAfter(agent: Pick<AgentDraft, 'systems' | 'repositories' | 
       return {
         key: `system:${s.systemId}`,
         kind: 'system',
-        icon: systemKindIcon(s.kind),
+        icon: SYSTEM_KIND_ICONS[s.kind],
         name: s.name,
         detail: null,
         lines: lines.length > 0 ? lines : [note('No tools: its repositories only.')],

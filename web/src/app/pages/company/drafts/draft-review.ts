@@ -20,11 +20,9 @@ import {
   lucideArrowLeft,
   lucideBot,
   lucideCheck,
-  lucideGitBranch,
   lucideGlobe,
   lucideKeyRound,
   lucideMessagesSquare,
-  lucidePlug,
   lucideTrash2,
   lucideUndo2,
   lucideUserRoundKey,
@@ -53,8 +51,8 @@ import { Folded } from '../../../shared/place/folded';
 import { Notice } from '../../../shared/place/notice';
 import { Fact, Setting } from '../../../shared/place/rows';
 import { Tile } from '../../../shared/place/tile';
+import { SYSTEM_ICON_SET } from '../../../shared/system-icons';
 import { Time } from '../../../shared/time';
-import { SYSTEM_KIND_ICONS } from '../systems/system-kinds';
 import { previewRequest } from '../triggers/trigger-draft';
 import { triggerFailure } from '../triggers/trigger-errors';
 import { TriggerOpenEvents } from '../triggers/trigger-open-events';
@@ -125,15 +123,13 @@ let nextId = 0;
   ],
   providers: [
     provideIcons({
-      ...SYSTEM_KIND_ICONS,
+      ...SYSTEM_ICON_SET,
       lucideArrowLeft,
       lucideBot,
       lucideCheck,
-      lucideGitBranch,
       lucideGlobe,
       lucideKeyRound,
       lucideMessagesSquare,
-      lucidePlug,
       lucideTrash2,
       lucideUndo2,
       lucideUserRoundKey,

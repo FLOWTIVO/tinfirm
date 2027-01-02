@@ -18,7 +18,7 @@ import { Tile } from './tile';
 @Component({
   selector: 'app-field',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex min-w-0 flex-col gap-1.5' },
+  host: { class: 'flex min-w-0 flex-col gap-1.5 [&>hlm-native-select]:w-full' },
   template: `
     @if (for(); as id) {
       <label class="text-[0.8125rem] font-semibold" [attr.for]="id" [attr.id]="labelId() || null">{{
@@ -187,9 +187,11 @@ export class SwitchRow {
         >{{ value() || placeholder() }}</span
       >
       @if (note(); as text) {
-        <span class="text-xs wrap-anywhere" [class]="needs() ? 'text-human' : 'text-muted-foreground'">{{
-          text
-        }}</span>
+        <span
+          class="text-xs wrap-anywhere"
+          [class]="needs() ? 'text-human' : 'text-muted-foreground'"
+          >{{ text }}</span
+        >
       }
     </span>
     <ng-icon

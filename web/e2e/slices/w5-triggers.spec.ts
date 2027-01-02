@@ -82,21 +82,66 @@ async function capture(page: Page, testInfo: TestInfo, name: string): Promise<vo
 }
 
 /**
- * Opens a section of the editor by its tab, which shows one section at a time; on a phone the
- * tabs are the first screen, and "All sections" goes back to them from a section. A tab is named
- * by its content, the label and then how the section stands: the tab is the one whose label reads
- * `name`. It returns once the section shows.
+ * Opens a section of the editor from its index, which stands beside the section on a wide screen; on a phone a
+ * section is a screen of its own, and the arrow leads back to the index.
  */
 async function openSection(page: Page, name: string): Promise<void> {
-  const tab = page.getByRole('tab').filter({ has: page.getByText(name, { exact: true }) });
-  const back = page.getByRole('button', { name: 'All sections' });
+  const row = page
+    .getByTestId('section-index')
+    .getByRole('button')
+    .filter({
+      has: page.getByText(name, { exact: true }),
+    });
+  const back = page.getByRole('link', { name: 'Back to the sections' });
   // The editor first: until it has loaded, neither shows.
-  await expect(tab.or(back).first()).toBeVisible();
-  if (!(await tab.isVisible())) await back.click();
-  await tab.click();
-  // Until the editor has drawn the section (a frame after the click), a phone still shows the
-  // tabs: a next call would see its tab visible, click it as it hides, and wait for it forever.
-  await expect(page.getByRole('tabpanel', { name, exact: true })).toBeVisible();
+  await expect(row.or(back).first()).toBeVisible();
+  if (!(await row.isVisible())) await back.click();
+  await row.click();
+  await expect(page.getByRole('region', { name, exact: true })).toBeVisible();
+}
+
+/** Back to the editor's index, where its name and the check before a save are on a phone. */
+async function openIndex(page: Page): Promise<void> {
+  const back = page.getByRole('link', { name: 'Back to the sections' });
+  if (await back.isVisible()) await back.click();
+  await expect(page.locator('#trigger-name')).toBeVisible();
+}
+
+/** What the editor says before a save: beside the form where there is room, else behind "Check". */
+async function beforeSaving(page: Page): Promise<void> {
+  await openIndex(page);
+  const check = page.getByTestId('check');
+  if (await check.isVisible()) await check.click();
+  await expect(page.getByTestId('preview-sentence')).toBeVisible();
+}
+
+/** Saves the new trigger from wherever the editor stands, and answers its id from its page's address. */
+async function save(page: Page): Promise<string> {
+  const checked = page.getByTestId('save-checked');
+  const button = (await checked.isVisible()) ? checked : page.getByTestId('save-trigger');
+  await expect(button).toBeEnabled();
+  await button.click();
+  await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
+  return page.url().split('/').pop()!;
+}
+
+/** Ticks what fires it, on the panel the events open, and an event's value where it takes one. */
+async function chooseEvent(page: Page, event: string, value?: string): Promise<void> {
+  await page.getByTestId('add-event').click();
+  const panel = page.getByTestId('events-panel');
+  const option = panel.locator(`#trigger-on-${event}`);
+  await option.check();
+  if (value) {
+    await panel.locator(`#trigger-event-value-${event}`).fill(value);
+    await panel.locator(`#trigger-event-value-${event}`).press('Enter');
+  }
+  // The others it came with are taken out: one of them is left on a new trigger.
+  const checked = panel.locator('input[id^="trigger-on-"]:checked');
+  for (const id of await checked.evaluateAll((inputs) => inputs.map((input) => input.id))) {
+    if (id !== `trigger-on-${event}`) await panel.locator(`#${id}`).uncheck();
+  }
+  await panel.getByTestId('events-done').click();
+  await expect(panel).toBeHidden();
 }
 
 /** The editor's instruction, in its Markdown source. */
@@ -119,10 +164,11 @@ async function fillRule(
   event: string,
   instruction: string,
 ): Promise<void> {
+  await openIndex(page);
+  await page.locator('#trigger-name').fill(name);
   await openSection(page, 'When');
-  await page.getByLabel('Name', { exact: true }).fill(name);
   await page.locator('#trigger-system').selectOption(seed.systems.jira.id);
-  await page.locator('#trigger-event-0').selectOption(event);
+  await chooseEvent(page, event);
   await page.locator('#trigger-scope').fill('SHOP');
   await fillInstruction(page, instruction);
 }
@@ -139,11 +185,49 @@ async function choose(page: Page, principalId: string): Promise<void> {
  */
 async function chooseModel(page: Page): Promise<void> {
   await openSection(page, 'Narrowed for its runs');
-  await page.locator('[data-field="model"] select').selectOption(company.agent.model);
+  await page.locator('[data-part="model"]').click();
+  const panel = page.getByTestId('settings-panel');
+  await panel.locator('[data-field="model"] select').selectOption(company.agent.model);
+  await panel.getByTestId('settings-done').click();
+  await expect(panel).toBeHidden();
 }
 
-function settingsTool(page: Page, systemId: string, tool: string): Locator {
-  return page.locator(`[data-system="${systemId}"] [data-tool="${tool}"]`);
+/** A tool of the trigger's runs, on the panel of "Systems and tools", which stays open. */
+async function settingsTool(page: Page, systemId: string, tool: string): Promise<Locator> {
+  await openSection(page, 'Narrowed for its runs');
+  await page.locator('[data-part="systems"]').click();
+  const row = page.locator(`[data-system="${systemId}"] [data-tool="${tool}"]`);
+  // Folded at first, or as it was left.
+  const expand = page.getByTestId(`system-expand-${systemId}`);
+  await expect(expand).toBeVisible();
+  if ((await expand.getAttribute('aria-expanded')) !== 'true') await expand.click();
+  return row;
+}
+
+/** Fills the form of a new system that is read every 30 seconds, adds it, and answers its id. */
+async function addSystem(
+  page: Page,
+  testInfo: TestInfo,
+  shot: string,
+  fields: { name: string; address: string; url: string },
+): Promise<string> {
+  const form = page.getByTestId('new-system-form');
+  await form.getByLabel(fields.address).fill(fields.url);
+  await form.getByLabel('Name', { exact: true }).fill(fields.name);
+  await form.getByTestId('more-settings').getByRole('button').first().click();
+  await form.getByLabel('Check for changes every').selectOption('30');
+  await axeWhenStill(page, testInfo);
+  await capture(page, testInfo, shot);
+  await page.getByTestId('system-save').click();
+  await expect(page.getByRole('heading', { level: 1, name: fields.name })).toBeVisible();
+  return page.url().split('/').pop()!.split('?')[0];
+}
+
+/** Pauses the open trigger: a button where there is room, else a line of its three dots. */
+async function choosePause(page: Page): Promise<void> {
+  const pause = page.getByTestId('pause-trigger');
+  if (!(await pause.isVisible())) await page.getByTestId('trigger-actions').click();
+  await pause.click();
 }
 
 test.describe('W5: triggers', { tag: '@app' }, () => {
@@ -180,8 +264,14 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
         const page = alicePage;
         await page.goto(appPath(`/triggers/new?agentId=${agent.id}`));
         await expect(page.getByRole('heading', { level: 1, name: 'New trigger' })).toBeVisible();
+        // First what starts it, each way with what it is.
+        await axeWhenStill(page, testInfo);
+        if (testInfo.project.name === 'phone') await expectNoHorizontalOverflow(page);
+        await capture(page, testInfo, 'new-trigger');
+        await page.locator('[data-source="TRACKER"]').click();
         await fillRule(page, seed, name, 'MENTIONED', 'Answer the question asked of you.');
-        await expect(page.locator('#trigger-agent')).toHaveValue(agent.id);
+        await openSection(page, 'The agent does');
+        await expect(page.getByTestId('editor-agent')).toContainText(agentName);
 
         // Anyone who may comment can mention it: svc-dev comes first, and every write asks.
         await openSection(page, 'Acts as and pays');
@@ -193,27 +283,23 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
 
         // Alice picks her own accounts and lets the comment run as the agent says.
         await choose(page, seed.people.alice.principalId);
-        await openSection(page, 'Narrowed for its runs');
-        const comment = settingsTool(page, seed.systems.jira.id, 'comment');
+        const comment = await settingsTool(page, seed.systems.jira.id, 'comment');
         await comment.getByRole('combobox').selectOption({ label: 'Allowed' });
-        // The warning stands beside the sections; on a phone, in Acts as and pays, whose tab says
-        // it needs the reader (on a phone the tabs are hidden while a section is open).
+        await page.getByTestId('settings-done').click();
+        // The section says that it needs the reader, and the warning says who may drive it with what.
         await openSection(page, 'Acts as and pays');
-        await expect(
-          page
-            .getByRole('tab', { name: 'Acts as and pays', includeHidden: true })
-            .getByTestId('needs-you-dot'),
-        ).toBeAttached();
-        const warning = page.getByTestId('open-to-anyone');
-        await expect(warning).toContainText('Anyone can drive this agent');
-        await expect(warning).toContainText('as you (your own account)');
-        await expect(page.getByTestId('save-status')).toHaveText(
-          'Tick “I understand” in the warning to create it.',
+        await expect(page.getByTestId('save-status')).toContainText(
+          'Confirm that anyone can drive this agent',
         );
-        await expect(page.getByTestId('save-trigger')).toBeDisabled();
+        // Save answers by opening what holds it.
+        await page.getByTestId('save-trigger').click();
+        const warning = page.getByRole('dialog', { name: 'Anyone can drive this agent' });
+        await expect(warning).toContainText('can drive');
+        await expect(warning.getByTestId('open-writes')).toContainText('as you');
         await axeWhenStill(page, testInfo);
         if (testInfo.project.name === 'phone') await expectNoHorizontalOverflow(page);
-        await capture(page, testInfo, 'editor-open-events');
+        await shoot(page, testInfo, 'w5', 'editor-open-events', { fullPage: false });
+        await warning.getByTestId('open-done').click();
 
         // The server refuses to save it without the acknowledgement too (V14).
         const refused = await alice.raw('POST', apiPath('/triggers'), {
@@ -243,17 +329,16 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
         // The warning's one way out is every write asking (D2: a service account is none, so it offers no
         // "use svc-dev instead"); svc-dev's accounts are chosen in Acts as and pays as any other.
         await choose(page, seed.serviceIdentity.id);
-        await page.getByTestId('ask-every-write').click();
-        await expect(page.getByTestId('open-to-anyone')).toContainText(
-          'Every write asks the team first',
-        );
-        await expect(page.getByTestId('save-trigger')).toBeEnabled();
-        await page.getByTestId('save-trigger').click();
-        await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
+        await page.locator('#trigger-open').click();
+        await warning.getByTestId('ask-every-write').click();
+        await expect(warning).toContainText('Every write asks the team first');
+        await warning.getByTestId('open-done').click();
+        await save(page);
         await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-        await expect(page.getByTestId('who-acts-who-pays')).toContainText(
-          'Jira: svc-dev with svc-dev',
-        );
+        await page.getByTestId('tab-accounts').click();
+        const acts = page.locator('[data-part=accounts], app-trigger-accounts-tab').first();
+        await expect(acts).toContainText('svc-dev');
+        await expect(page.getByTestId('trigger-pays')).toContainText('svc-dev’s budget');
       } finally {
         await deleteTriggers(admin, apiPath, [name]);
         await deleteAgents(admin, apiPath, [agentName]);
@@ -290,20 +375,31 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
         const page = alicePage;
         await page.goto(appPath('/triggers'));
         const row = page.getByTestId(`trigger-${created.id}`);
-        await expect(row).toContainText('Schedule · Analyst · by Alice');
+        await expect(row).toContainText('Analyst');
+        await expect(row).toContainText('Alice');
         await axeWhenStill(page, testInfo);
         if (testInfo.project.name === 'phone') await expectNoHorizontalOverflow(page);
         if (testInfo.project.name === 'phone') await capture(page, testInfo, 'triggers-list');
 
-        await row.getByRole('link', { name }).click();
+        await row.getByTestId('trigger-link').click();
         await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-        await expect(page.getByTestId('trigger-rule')).toContainText('0 9 * * 1 in Europe/Prague');
-        await expect(page.getByRole('switch', { name: /reviews each result/ })).toBeChecked();
         await expect(page.getByTestId('firings-empty')).toBeVisible();
+        await expect(page.getByTestId('next-firing')).toBeVisible();
         await capture(page, testInfo, 'trigger-schedule');
+        await page.getByTestId('tab-rule').click();
+        await expect(page.getByTestId('rule-when')).toContainText('Every Monday at 09:00');
+        await axeWhenStill(page, testInfo);
+        if (testInfo.project.name === 'phone') await expectNoHorizontalOverflow(page);
+        await capture(page, testInfo, 'trigger-rule');
+        await page.getByTestId('rule-results').getByRole('button').click();
+        const results = page.getByTestId('rule-results-panel');
+        await expect(results.locator('#trigger-page-review')).toBeChecked();
+        await page.keyboard.press('Escape');
+        await expect(results).toBeHidden();
+        await page.getByTestId('tab-firings').click();
 
         // Paused by its team's member, and the page says so.
-        await page.getByTestId('pause-trigger').click();
+        await choosePause(page);
         await page.getByTestId('confirm-pause').click();
         await expect(page.getByTestId('paused-notice')).toContainText('Paused: Paused by hand');
         await axeWhenStill(page, testInfo);
@@ -344,28 +440,28 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     const secret: string = system.webhook.secret;
     try {
       const page = alicePage;
-      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}`));
-      await page.getByLabel('Name', { exact: true }).fill(name);
-      // "It starts when" is a select: its menu offers each way with its detail.
+      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}&source=TRACKER`));
+      await page.locator('#trigger-name').fill(name);
+      // "It starts when" may change until it is saved: its panel offers each way with its detail.
       await page.locator('#trigger-source').click();
-      await page.getByRole('menuitemradio', { name: /^A webhook is delivered/ }).click();
-      await expect(page.locator('#trigger-source')).toHaveText(/A webhook is delivered/);
+      await page.getByTestId('source-panel').locator('[data-source="WEBHOOK"]').click();
+      await expect(page.locator('#trigger-source')).toContainText('webhook');
       await page.locator('#trigger-system').selectOption(system.id);
       await page.locator('#trigger-webhook-events').fill('opened');
+      await page.locator('#trigger-webhook-events').press('Enter');
       await page.getByTestId('add-webhook-condition').click();
       await page.locator('#trigger-wc-pointer-0').fill('/issue/severity');
       await page.locator('#trigger-wc-values-0').fill('high');
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'editor-webhook');
       await fillInstruction(page, 'Open the incident and say what you see.');
       await choose(page, seed.serviceIdentity.id);
       await chooseModel(page);
-      await expect(page.getByTestId('preview-sentence')).toBeVisible();
-      await expect(page.getByTestId('save-trigger')).toBeEnabled();
-      await axeWhenStill(page, testInfo);
-      await capture(page, testInfo, 'editor-webhook');
-      await page.getByTestId('save-trigger').click();
-      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-      const triggerId = page.url().split('/').pop()!;
-      await expect(page.getByTestId('trigger-webhook-events')).toContainText('delivers opened');
+      await beforeSaving(page);
+      const triggerId = await save(page);
+      await page.getByTestId('tab-rule').click();
+      await expect(page.getByTestId('rule-when')).toContainText('opened');
+      await page.getByTestId('tab-firings').click();
       await expect(page.getByTestId('run-now')).toHaveCount(0);
 
       // A low-severity incident is left out by the condition; a high one fires.
@@ -535,7 +631,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     await deleteTriggers(admin, apiPath, [name]);
     try {
       const page = alicePage;
-      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}`));
+      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}&source=TRACKER`));
       await fillRule(
         page,
         seed,
@@ -545,18 +641,18 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       );
       await choose(page, seed.serviceIdentity.id);
       await chooseModel(page);
-      await openSection(page, 'Team');
+      await openSection(page, 'Team and results');
       await page.locator('#trigger-team').selectOption(seed.groups['Analysts']);
-      await expect(page.getByTestId('preview-sentence')).toBeVisible();
+      await axeWhenStill(page, testInfo);
+      await capture(page, testInfo, 'editor-new');
+      await beforeSaving(page);
       await expect(page.getByTestId('who-acts-who-pays')).toContainText(
         'Jira: svc-dev with svc-dev',
       );
       await expect(page.getByTestId('who-acts-who-pays')).toContainText('svc-dev’s budget');
       await axeWhenStill(page, testInfo);
-      await capture(page, testInfo, 'editor-new');
-      await page.getByTestId('save-trigger').click();
-      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-      const triggerId = page.url().split('/').pop()!;
+      await shoot(page, testInfo, 'w5', 'editor-check', { fullPage: false });
+      const triggerId = await save(page);
 
       // Run now on SHOP-2, found by the trigger's own account.
       await page.getByTestId('run-now').click();
@@ -600,6 +696,8 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       await carol.goto(appPath(`/triggers/${triggerId}`));
       await expect(carol.getByRole('heading', { level: 1, name })).toBeVisible();
       await expect(carol.getByTestId('run-now')).toBeVisible();
+      await carol.getByTestId('trigger-actions').click();
+      await expect(carol.getByTestId('pause-trigger')).toBeVisible();
       await expect(carol.getByTestId('edit-trigger')).toHaveCount(0);
       // Dave is not: the trigger does not exist for him (T15).
       const dave = await pageAs('dave');
@@ -629,7 +727,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     await deleteTriggers(admin, apiPath, [name]);
     try {
       const page = alicePage;
-      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}`));
+      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}&source=TRACKER`));
       await fillRule(
         page,
         seed,
@@ -639,19 +737,16 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       );
       await choose(page, seed.serviceIdentity.id);
       await chooseModel(page);
-      await openSection(page, 'Team');
+      await openSection(page, 'Team and results');
       await page.locator('#trigger-team').selectOption(seed.groups['Analysts']);
       // A new trigger may start in shadow mode: nothing is written outside Tinfirm.
-      await openSection(page, 'Results');
-      await page.locator('#trigger-shadow').click();
-      await expect(page.getByTestId('trigger-shadow-hint')).toContainText('writes nothing outside');
+      await page.getByText('Start in shadow mode', { exact: true }).click();
+      await expect(page.locator('#trigger-shadow')).toBeChecked();
       await axeWhenStill(page, testInfo);
       await capture(page, testInfo, 'shadow-editor');
-      await page.getByTestId('save-trigger').click();
-      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-      const triggerId = page.url().split('/').pop()!;
-      await expect(page.getByTestId('trigger-shadow')).toContainText('Shadow mode');
-      await expect(page.getByTestId('trigger-shadow-record')).toContainText('no proposal yet');
+      const triggerId = await save(page);
+      await expect(page.getByTestId('trigger-shadow').first()).toContainText('Shadow mode');
+      await expect(page.getByTestId('trigger-shadow-text')).toContainText('writes nothing outside');
 
       // It fires on a live issue and its agent works as usual.
       await page.getByTestId('run-now').click();
@@ -721,9 +816,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
 
       // The trigger's page: its record. Its team reads it and cannot leave shadow mode.
       await page.goto(appPath(`/triggers/${triggerId}`));
-      await expect(page.getByTestId('trigger-shadow-record')).toContainText(
-        'Its proposals matched 1 of 1 time.',
-      );
+      await expect(page.getByTestId('trigger-shadow-matched')).toContainText('1 of 1');
       await axeWhenStill(page, testInfo);
       await capture(page, testInfo, 'shadow-trigger');
       const carol = await pageAs('carol');
@@ -735,6 +828,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       await page.getByTestId('leave-shadow').click();
       await expect(page.getByTestId('leave-shadow-confirm')).toContainText('write for real');
       await page.getByTestId('leave-shadow-confirmed').click();
+      await expect(page.getByTestId('leave-shadow')).toHaveCount(0);
       await expect(page.getByTestId('trigger-shadow')).toHaveCount(0);
       expect((await alice.get<Body>(apiPath(`/triggers/${triggerId}`))).shadow).toBe(false);
     } finally {
@@ -742,7 +836,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     }
   });
 
-  test('Linear: a system registered in the browser fires on a status and comments its result (ADR-0137)', async ({
+  test('Linear: a system added in the browser fires on a status and comments its result (ADR-0137)', async ({
     adminPage,
     alicePage,
     api,
@@ -762,21 +856,14 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     let page = adminPage;
     let systemId: string | null = null;
     try {
-      // An admin registers the workspace and stores an API key on it, which the service account may use.
-      await page.goto(appPath('/systems'));
-      await page.getByTestId('register-system').click();
-      const register = page.getByRole('dialog', { name: 'Register a system' });
-      await register.getByRole('radio', { name: /^Linear/ }).check();
-      await register.getByTestId('system-next').click();
-      await register.getByLabel('Name').fill(name);
-      await register.getByLabel('Workspace URL').fill(`${urls.stubs}/${workspace}`);
-      await axeWhenStill(page, testInfo);
-      await shoot(page, testInfo, 'w5', 'linear-register', { fullPage: false });
-      await register.getByTestId('system-next').click();
-      await register.getByLabel('Check for changes every').fill('30');
-      await register.getByRole('button', { name: 'Register' }).click();
-      await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-      systemId = page.url().split('/').pop()!.split('?')[0];
+      // An admin adds the workspace and stores an API key on it, which the service account may use.
+      await page.goto(appPath('/systems/new'));
+      await page.getByRole('button', { name: 'Linear', exact: true }).click();
+      systemId = await addSystem(page, testInfo, 'linear-add', {
+        name,
+        address: 'Workspace URL',
+        url: `${urls.stubs}/${workspace}`,
+      });
       const credential: Body = await admin.post(apiPath(`/systems/${systemId}/credentials`), {
         name: 'Tinfirm bot',
         token: `lin_api_e2e_${tag}_tinfirm`,
@@ -813,27 +900,26 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
 
       // Alice, who may use the service account, writes the rule in Linear's own words.
       page = alicePage;
-      await page.goto(appPath(`/triggers/new?agentId=${agent.id}`));
+      await page.goto(appPath(`/triggers/new?agentId=${agent.id}&source=TRACKER`));
+      await page.locator('#trigger-name').fill(name);
       await openSection(page, 'When');
-      await page.getByLabel('Name', { exact: true }).fill(name);
       await page.locator('#trigger-system').selectOption(systemId);
-      await page.locator('#trigger-event-0').selectOption('STATUS_ENTERED');
+      await chooseEvent(page, 'STATUS_ENTERED', 'In Progress');
       await page.locator('#trigger-scope').fill('ENG');
-      await page.locator('#trigger-event-value-0').fill('In Progress');
       await axeWhenStill(page, testInfo);
       await capture(page, testInfo, 'linear-trigger-when');
       await fillInstruction(page, 'Do what the issue asks and say what you did.');
       await choose(page, seed.serviceIdentity.id);
       await chooseModel(page);
-      await openSection(page, 'Results');
-      await page.getByTestId('add-onSuccess').click();
-      await page.locator('#trigger-onSuccess-0').selectOption('TRANSITION');
-      await page.getByLabel('Move to status, when it succeeds').fill('In Review');
-      await expect(page.getByTestId('save-trigger')).toBeEnabled();
+      await openSection(page, 'Team and results');
+      await page.getByRole('button', { name: /^When it succeeds/ }).click();
+      const then = page.getByTestId('panel-onSuccess');
+      await then.getByTestId('add-onSuccess').click();
+      await then.locator('#trigger-onSuccess-0').selectOption('TRANSITION');
+      await then.locator('#trigger-onSuccess-value-0').fill('In Review');
+      await then.getByRole('button', { name: 'Done' }).click();
       await capture(page, testInfo, 'linear-trigger-results');
-      await page.getByTestId('save-trigger').click();
-      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-      const triggerId = page.url().split('/').pop()!;
+      const triggerId = await save(page);
 
       // Someone writes an issue at Linear and, once a poll has read it, starts it: that fires.
       await stubs.putLinearIssue(workspace, {
@@ -904,7 +990,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       login: 'tinfirm',
     },
   ]) {
-    test(`Bitbucket ${edition.kind}: a system registered in the browser fires on a review asked of its account (ADR-0141)`, async ({
+    test(`Bitbucket ${edition.kind}: a system added in the browser fires on a review asked of its account (ADR-0141)`, async ({
       adminPage,
       alicePage,
       api,
@@ -926,23 +1012,17 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       let page = adminPage;
       let systemId: string | null = null;
       try {
-        // An admin registers the site and stores a token on it, which the service account may use.
-        await page.goto(appPath('/systems'));
-        await page.getByTestId('register-system').click();
-        const register = page.getByRole('dialog', { name: 'Register a system' });
-        await register.getByRole('radio', { name: `Bitbucket ${edition.kind}` }).check();
-        await register.getByTestId('system-next').click();
-        await register.getByLabel('Name').fill(name);
-        await register
-          .getByLabel(edition.url)
-          .fill(`${urls.stubs}/bitbucket/${site}${edition.path}`);
-        await axeWhenStill(page, testInfo);
-        await shoot(page, testInfo, 'w5', `bitbucket-${slug}-register`, { fullPage: false });
-        await register.getByTestId('system-next').click();
-        await register.getByLabel('Check for changes every').fill('30');
-        await register.getByRole('button', { name: 'Register' }).click();
-        await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-        systemId = page.url().split('/').pop()!.split('?')[0];
+        // An admin adds the site and stores a token on it, which the service account may use.
+        await page.goto(appPath('/systems/new'));
+        await page.getByRole('button', { name: 'Bitbucket', exact: true }).click();
+        if (edition.kind === 'Data Center') {
+          await page.getByText('Our own server', { exact: true }).click();
+        }
+        systemId = await addSystem(page, testInfo, `bitbucket-${slug}-add`, {
+          name,
+          address: edition.url,
+          url: `${urls.stubs}/bitbucket/${site}${edition.path}`,
+        });
         const credential: Body = await admin.post(apiPath(`/systems/${systemId}/credentials`), {
           name: 'Tinfirm bot',
           token: `bitbucket-e2e_${tag}_tinfirm`,
@@ -970,23 +1050,19 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
 
         // Alice, who may use the service account, says which repository, which Bitbucket needs.
         page = alicePage;
-        await page.goto(appPath(`/triggers/new?agentId=${agent.id}`));
+        await page.goto(appPath(`/triggers/new?agentId=${agent.id}&source=TRACKER`));
+        await page.locator('#trigger-name').fill(name);
         await openSection(page, 'When');
-        await page.getByLabel('Name', { exact: true }).fill(name);
         await page.locator('#trigger-system').selectOption(systemId);
-        await page
-          .locator('#trigger-event-0')
-          .selectOption({ label: 'The trigger’s account asked to review' });
+        await chooseEvent(page, 'ASSIGNED');
+        await expect(page.locator('[data-event="ASSIGNED"]')).toContainText('asked to review');
         await page.locator('#trigger-scope').fill(repository);
         await axeWhenStill(page, testInfo);
         await capture(page, testInfo, `bitbucket-${slug}-trigger-when`);
         await fillInstruction(page, 'Review the pull request and say what you found.');
         await choose(page, seed.serviceIdentity.id);
         await chooseModel(page);
-        await expect(page.getByTestId('save-trigger')).toBeEnabled();
-        await page.getByTestId('save-trigger').click();
-        await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-        const triggerId = page.url().split('/').pop()!;
+        const triggerId = await save(page);
 
         // Dana opens a pull request and, once a poll has read it, asks the account to review it: that fires.
         const { number } = await stubs.putBitbucketPull(site, {
@@ -1060,16 +1136,16 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
     const bobs = `SHOP-${300_000 + suffix}`;
     try {
       const page = alicePage;
-      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}`));
+      await page.goto(appPath(`/triggers/new?agentId=${seed.agent.id}&source=TRACKER`));
       await fillRule(page, seed, name, 'ASSIGNED', 'Prepare what is assigned to me.');
       await choose(page, seed.people.alice.principalId);
       await chooseModel(page);
+      await openSection(page, 'Team and results');
       await expect(page.locator('#trigger-team')).toHaveValue('');
+      await beforeSaving(page);
       await expect(page.getByTestId('who-acts-who-pays')).toContainText('Jira: your own account');
       await expect(page.getByTestId('who-acts-who-pays')).toContainText('Your budget');
-      await page.getByTestId('save-trigger').click();
-      await expect(page).toHaveURL(/\/triggers\/[0-9a-f-]{36}$/);
-      const triggerId = page.url().split('/').pop()!;
+      const triggerId = await save(page);
 
       // Someone assigns one issue to Alice and another to Bob, after the trigger was made.
       await stubs.putJiraIssue({
@@ -1105,7 +1181,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       expect(written.author).toBe('alice');
 
       await page.goto(appPath('/triggers'));
-      await expect(page.getByTestId(`trigger-${triggerId}`)).toContainText(`on ${mine}`);
+      await expect(page.getByTestId(`trigger-${triggerId}`)).toContainText(mine);
       await axeWhenStill(page, testInfo);
       await capture(page, testInfo, 'triggers-list');
 
@@ -1187,9 +1263,12 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       const page = adminPage;
       await page.goto(appPath('/triggers?status=PAUSED'));
       await expect(
-        page.getByTestId(`trigger-${created.id}`).getByTestId('trigger-paused'),
-      ).toHaveText('Paused: Its author left the company');
-      await page.getByTestId(`trigger-${created.id}`).getByRole('link', { name }).click();
+        page.getByTestId(`trigger-${created.id}`).getByTestId('trigger-asks'),
+      ).toHaveText('Paused');
+      await expect(
+        page.getByTestId(`trigger-${created.id}`).getByTestId('trigger-note'),
+      ).toContainText('Its author left');
+      await page.getByTestId(`trigger-${created.id}`).getByTestId('trigger-link').click();
       const notice = page.getByTestId('paused-notice');
       await expect(notice).toContainText('An admin reassigns it to another member');
       await axeWhenStill(page, testInfo);
@@ -1198,7 +1277,7 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       // Reassigned to Bob: svc-dev is not his to use, so it is not offered, and keeping the rows is refused.
       // An option is the holder and the account (rowKey in trigger-draft.ts).
       const svcDevJira = `${seed.serviceIdentity.id}:${seed.serviceIdentity.accounts.jira}`;
-      await notice.getByRole('button', { name: 'Reassign it' }).click();
+      await page.getByTestId('reassign-trigger').click();
       const dialog = page.getByTestId('reassign-dialog');
       await dialog.locator('#reassign-author').selectOption(seed.people.bob.id);
       const jiraRow = dialog.locator(`#reassign-row-${seed.systems.jira.id}`);
@@ -1214,10 +1293,10 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       await dialog.locator('#reassign-payer').selectOption(seed.serviceIdentity.id);
       await dialog.getByTestId('confirm-reassign').click();
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByTestId('trigger-meta')).toContainText('by Carol');
-      await expect(page.getByTestId('who-acts-who-pays')).toContainText(
-        'Jira: svc-dev with svc-dev',
-      );
+      await expect(page.getByTestId('to-accept-waits')).toContainText('Carol');
+      await page.getByTestId('tab-accounts').click();
+      await expect(page.getByTestId('trigger-pays')).toContainText('svc-dev’s budget');
+      await page.getByTestId('tab-firings').click();
       // The admin sees it wait for Carol and cannot resume it in her place; Carol accepts its table, its payer
       // and, where needed, its open events from her page, and it runs again.
       await expect(page.getByTestId('paused-notice')).toBeVisible();
@@ -1231,7 +1310,8 @@ test.describe('W5: triggers', { tag: '@app' }, () => {
       }
       await carolPage.getByTestId('accept-trigger').click();
       await expect(carolPage.getByTestId('paused-notice')).toHaveCount(0);
-      await expect(carolPage.getByTestId('pause-trigger')).toBeVisible();
+      await expect(carolPage.getByTestId('accept-trigger')).toHaveCount(0);
+      await expect(carolPage.getByTestId('run-now')).toBeVisible();
     } finally {
       await deleteTriggers(admin, apiPath, [name]);
       await admin.delete(apiPath(`/members/${erinId}`)).catch(() => undefined);

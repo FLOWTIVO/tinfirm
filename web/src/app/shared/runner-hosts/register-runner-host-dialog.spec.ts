@@ -15,7 +15,9 @@ describe('serverOrigin', () => {
 
 describe('setupSteps', () => {
   it('adds the owner’s subscriptions on a personal host', () => {
-    expect(setupSteps('PERSONAL', 'https://t.example.com', 'tfr_x').map((s) => s.command)).toEqual([
+    expect(
+      setupSteps('PERSONAL', 'https://t.example.com', 'tfr_x').flatMap((s) => s.commands),
+    ).toEqual([
       'tinfirm-runner-host login --server https://t.example.com --token tfr_x',
       'tinfirm-runner-host credential add claude --label claude-max',
       'tinfirm-runner-host credential add codex --label chatgpt',
@@ -26,7 +28,9 @@ describe('setupSteps', () => {
   });
 
   it('adds no credential on a company host', () => {
-    expect(setupSteps('COMPANY', 'https://t.example.com', 'tfr_x').map((s) => s.command)).toEqual([
+    expect(
+      setupSteps('COMPANY', 'https://t.example.com', 'tfr_x').flatMap((s) => s.commands),
+    ).toEqual([
       'tinfirm-runner-host login --server https://t.example.com --token tfr_x',
       'tinfirm-runner-host images build',
       'tinfirm-runner-host doctor',

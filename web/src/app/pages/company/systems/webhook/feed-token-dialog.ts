@@ -10,8 +10,6 @@ import {
   signal,
 } from '@angular/core';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
@@ -24,12 +22,14 @@ import type {
 } from '../../../../api/generated/models';
 import { problemMessage } from '../../../../api/problem';
 import { ErrorAlert } from '../../../../shared/error-alert';
+import { FIELDS } from '../../../../shared/place/fields';
+import { PANEL } from '../../../../shared/place/panel';
 
-/** How a feed's token may be sent (ADR-0129), as the dialog's choice names it. */
+/** How a feed's token may be sent (ADR-0129), as the choice names it. */
 export const FEED_TOKEN_SCHEMES: Record<FeedTokenScheme, string> = {
-  BEARER: 'As a bearer token',
-  BASIC: 'As a username and password',
-  HEADER: 'In a header of its own',
+  BEARER: 'Authorization: Bearer',
+  BASIC: 'A username and password',
+  HEADER: 'A header of its own',
 };
 
 /** A header's name a feed's token may go in: `Authorization` is what the other two ways send. */
@@ -37,121 +37,138 @@ const HEADER = /^[A-Za-z0-9-]{1,64}$/;
 
 /**
  * Stores the token or password of a feed that is not public (ADR-0129): how it is sent, and the
- * token, which Tinfirm keeps in its vault and never shows. It replaces the one the feed has. The
- * page tests the feed once it is stored.
+ * token, which Tinfirm keeps in its vault and never shows. It replaces the one the feed has, or
+ * asks to remove it. The page reads the feed once it is stored.
  */
 @Component({
   selector: 'app-feed-token-dialog',
   imports: [
+    ErrorAlert,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
     HlmNativeSelectImports,
     HlmSpinner,
-    ErrorAlert,
+    ...FIELDS,
+    ...PANEL,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-        data-testid="feed-token-dialog"
+    <app-panel
+      testId="feed-token-dialog"
+      width="narrow"
+      heading="Token of the feed"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form
+        id="feed-token-form"
+        class="flex flex-col gap-4"
+        novalidate
+        (submit)="$event.preventDefault(); save()"
       >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>{{ system().feedToken ? 'Replace' : 'Add' }} the feed’s token</h2>
-          <p hlmDialogDescription>
-            For a feed that is not public. Tinfirm keeps it in its vault, sends it to {{ origin() }}
-            only, and never shows it.
-          </p>
-        </hlm-dialog-header>
-        <form
-          id="feed-token-form"
-          class="flex flex-col gap-4"
-          novalidate
-          (submit)="$event.preventDefault(); save()"
-        >
-          <div hlmField>
-            <label hlmFieldLabel for="feed-token-scheme">How the feed takes it</label>
-            <hlm-native-select
-              selectId="feed-token-scheme"
-              [value]="scheme()"
-              (valueChange)="scheme.set($any($event))"
-            >
-              @for (choice of schemes; track choice.value) {
-                <option hlmNativeSelectOption [value]="choice.value">{{ choice.label }}</option>
-              }
-            </hlm-native-select>
-          </div>
-          @if (scheme() === 'BASIC') {
-            <div hlmField>
-              <label hlmFieldLabel for="feed-token-username">Username</label>
-              <input
-                hlmInput
-                id="feed-token-username"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="200"
-                [value]="username()"
-                (input)="username.set($any($event.target).value)"
-              />
-            </div>
-          }
-          @if (scheme() === 'HEADER') {
-            <div hlmField>
-              <label hlmFieldLabel for="feed-token-header">Header</label>
-              <input
-                hlmInput
-                id="feed-token-header"
-                class="font-mono"
-                autocomplete="off"
-                spellcheck="false"
-                maxlength="64"
-                placeholder="PRIVATE-TOKEN"
-                [value]="header()"
-                (input)="header.set($any($event.target).value)"
-              />
-            </div>
-          }
-          <div hlmField>
-            <label hlmFieldLabel for="feed-token-value">{{
-              scheme() === 'BASIC' ? 'Password' : 'Token'
-            }}</label>
+        <p class="text-sm text-pretty">
+          For a feed that is not public. Tinfirm sends it to {{ origin() }} only, and removes it if
+          the feed moves to another host.
+        </p>
+        <app-field name="It goes as" for="feed-token-scheme">
+          <hlm-native-select
+            selectId="feed-token-scheme"
+            [value]="scheme()"
+            (valueChange)="scheme.set($any($event))"
+          >
+            @for (choice of schemes; track choice.value) {
+              <option [value]="choice.value">{{ choice.label }}</option>
+            }
+          </hlm-native-select>
+        </app-field>
+        @if (scheme() === 'BASIC') {
+          <app-field name="Username" for="feed-token-username">
             <input
               hlmInput
-              id="feed-token-value"
-              type="password"
+              id="feed-token-username"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="200"
+              [value]="username()"
+              (input)="username.set($any($event.target).value)"
+            />
+          </app-field>
+        }
+        @if (scheme() === 'HEADER') {
+          <app-field name="Header" for="feed-token-header">
+            <input
+              hlmInput
+              id="feed-token-header"
               class="font-mono"
               autocomplete="off"
               spellcheck="false"
-              [value]="token()"
-              (input)="token.set($any($event.target).value)"
+              maxlength="64"
+              placeholder="PRIVATE-TOKEN"
+              [value]="header()"
+              (input)="header.set($any($event.target).value)"
             />
-            <p hlmFieldDescription>
-              Give it read access to the feed and nothing more. If the feed moves to another host,
-              Tinfirm removes it.
-            </p>
-          </div>
-          <app-error-alert [message]="error()" testId="feed-token-error" />
-        </form>
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
+          </app-field>
+        }
+        <app-field
+          for="feed-token-value"
+          hint="Give it read access to the feed and nothing more. Tinfirm keeps it in its vault and never shows it again."
+          [name]="scheme() === 'BASIC' ? 'Password' : 'Token'"
+        >
+          <input
+            hlmInput
+            id="feed-token-value"
+            type="password"
+            class="font-mono"
+            autocomplete="off"
+            spellcheck="false"
+            [placeholder]="
+              system().feedToken ? 'Stored. Paste a new one to replace it' : 'Paste it here'
+            "
+            [value]="token()"
+            (input)="token.set($any($event.target).value)"
+          />
+        </app-field>
+        <app-error-alert testId="feed-token-error" [message]="error()" />
+        @if (system().feedToken) {
           <button
             hlmBtn
-            type="submit"
-            form="feed-token-form"
-            data-testid="feed-token-save"
-            [disabled]="saving() || !fits()"
+            variant="ghost"
+            size="sm"
+            type="button"
+            class="text-destructive -ms-2.5 self-start max-md:h-11"
+            data-testid="remove-feed-token"
+            [disabled]="saving()"
+            (click)="remove.emit()"
           >
-            @if (saving()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Store and test
+            Remove the token
           </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        }
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="open.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="feed-token-form"
+        class="max-md:flex-1"
+        data-testid="feed-token-save"
+        [disabled]="saving() || !fits()"
+      >
+        @if (saving()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Save and read it
+      </button>
+    </app-panel>
   `,
 })
 export class FeedTokenDialog {
@@ -162,6 +179,8 @@ export class FeedTokenDialog {
   readonly open = model(false);
   /** Stored: the page reads the system again and tests the feed. */
   readonly stored = output<void>();
+  /** The stored one is to be removed: the host asks first. */
+  readonly remove = output<void>();
 
   protected readonly schemes = Object.entries(FEED_TOKEN_SCHEMES).map(([value, label]) => ({
     value: value as FeedTokenScheme,

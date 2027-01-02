@@ -11,17 +11,18 @@ import {
   untracked,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideHash, lucideLock, lucideSearch, lucideZap } from '@ng-icons/lucide';
+import { provideIcons } from '@ng-icons/core';
+import { lucideHash, lucideLock } from '@ng-icons/lucide';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../../api/generated/api';
 import { listChatChannels } from '../../../../api/generated/functions';
 import type { ChatChannel, ExternalSystem } from '../../../../api/generated/models';
 import { ErrorState } from '../../../../shared/error-state';
+import { ListSkeleton } from '../../../../shared/list-skeleton';
+import { ROWS } from '../../../../shared/place/rows';
 import { chatPlatform } from './chat-words';
 
-/** How a channel reads in the list: its kind, and why no channel trigger may go there. */
+/** What a channel is, where it is not a public one of the platform, and why no trigger may go there. */
 export function channelState(channel: ChatChannel): { kind: string; note: string | null } {
   const kind =
     channel.kind === 'PRIVATE' ? 'Private' : channel.kind === 'SHARED' ? 'Shared' : 'Public';
@@ -29,146 +30,128 @@ export function channelState(channel: ChatChannel): { kind: string; note: string
   if (channel.kind === 'SHARED') {
     return { kind, note: 'Shared with another organisation: no trigger answers here' };
   }
-  if (!channel.available) return { kind, note: 'Unavailable: no trigger answers here' };
-  if (!channel.triggers.length) return { kind, note: 'No trigger yet: a mention gets a hint' };
+  if (!channel.available) return { kind, note: 'The bot may not write here' };
   return { kind, note: null };
+}
+
+interface Group {
+  readonly heading: string;
+  readonly id: 'answered' | 'silent' | 'closed';
+  readonly channels: readonly ChatChannel[];
 }
 
 /**
  * The channels a chat system's bot is in (package 5b, §5.7; `GET /systems/{id}/chat/channels`):
- * public ones, and private ones the reader is in; each with its kind, whether a channel trigger may
- * go there, and the channel triggers the reader sees, the default marked. Triggers are made in the
- * trigger editor; this page only shows where they answer.
+ * public ones, and private ones the reader is in; first those where a trigger answers, with the
+ * triggers the reader sees, the default marked; then those with none yet, and those where none may.
+ * Triggers are made in the trigger editor; this only shows where they answer.
  */
 @Component({
   selector: 'app-chat-channels',
-  imports: [RouterLink, NgIcon, HlmInput, HlmSkeleton, ErrorState],
-  providers: [provideIcons({ lucideHash, lucideLock, lucideSearch, lucideZap })],
+  imports: [ErrorState, HlmInput, ListSkeleton, RouterLink, ...ROWS],
+  providers: [provideIcons({ lucideHash, lucideLock })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: { class: '@container block', 'data-testid': 'chat-channels' },
   template: `
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="chat-channels-title"
-      data-testid="chat-channels"
-    >
-      <div
-        class="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5 sm:pt-5"
-      >
-        <div class="flex min-w-0 flex-col gap-0.5">
-          <h2 id="chat-channels-title" class="text-base font-bold">Channels</h2>
-          <p class="text-muted-foreground text-sm text-pretty">
-            Where the bot is in {{ platform() }}. A channel trigger answers mentions of the bot in
-            its channels, with the accounts and budget its author chose. Invite the bot to a channel
-            in {{ platform() }} to add it here.
-          </p>
-        </div>
-        <label class="relative sm:w-56 sm:shrink-0">
-          <span class="sr-only">Find a channel</span>
-          <ng-icon
-            name="lucideSearch"
-            class="text-muted-foreground pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            hlmInput
-            type="search"
-            class="w-full ps-8"
-            placeholder="Find a channel"
-            data-testid="channel-query"
-            [value]="query()"
-            (input)="onQuery($event)"
-          />
-        </label>
+    @if (items().length > 7 || query()) {
+      <div class="px-4 pt-3 pb-2 @2xl:px-4.5">
+        <input
+          hlmInput
+          type="search"
+          class="w-full"
+          autocomplete="off"
+          aria-label="Find a channel"
+          placeholder="Find a channel"
+          data-testid="channel-query"
+          [value]="query()"
+          (input)="onQuery($any($event.target).value)"
+        />
       </div>
-
-      @if (channels.isLoading() && !channels.hasValue()) {
-        <div class="flex flex-col gap-2 px-4 pb-4 sm:px-5" aria-busy="true">
-          <span class="sr-only" role="status">Loading the channels…</span>
-          <hlm-skeleton class="h-10 w-full" />
-          <hlm-skeleton class="h-10 w-full" />
-        </div>
-      } @else if (channels.error() && !channels.hasValue()) {
-        <div class="px-4 pb-4 sm:px-5">
-          <app-error-state
-            [error]="channels.error()"
-            heading="Couldn't read the channels"
-            (retry)="channels.reload()"
-          />
-        </div>
-      } @else if (!items().length) {
-        <p
-          class="text-muted-foreground mx-4 mb-4 rounded-lg border border-dashed px-3 py-4 text-center text-sm text-pretty sm:mx-5 sm:mb-5"
-          data-testid="channels-empty"
-        >
-          @if (query()) {
-            No channel of the bot's matches "{{ query() }}".
-          } @else if (!system().chat?.botSet) {
-            The bot is in no channel: set the bot first.
-          } @else {
-            The bot is in no channel yet. Invite it to one in {{ platform() }}; until then it
-            answers direct messages only.
-          }
-        </p>
-      } @else {
-        <ul aria-labelledby="chat-channels-title">
-          @for (channel of items(); track channel.channelId) {
+    }
+    @if (channels.isLoading() && !channels.hasValue()) {
+      <app-list-skeleton class="block p-4" [rows]="4" />
+    } @else if (channels.error() && !channels.hasValue()) {
+      <app-error-state
+        class="block p-4"
+        heading="Couldn't read the channels"
+        [error]="channels.error()"
+        (retry)="channels.reload()"
+      />
+    } @else if (items().length === 0) {
+      <p class="text-muted-foreground px-4 py-6 text-sm text-pretty" data-testid="channels-empty">
+        @if (query()) {
+          No channel of the bot's matches "{{ query() }}".
+        } @else if (!system().chat?.botSet) {
+          The bot is in no channel: set the bot first.
+        } @else {
+          The bot is in no channel yet. Invite it to one in {{ platform() }}; until then it answers
+          direct messages only.
+        }
+      </p>
+    } @else {
+      @for (group of groups(); track group.id) {
+        <app-row-group [heading]="group.heading" [attr.data-testid]="'channels-' + group.id">
+          @for (channel of group.channels; track channel.channelId) {
+            @let name = channel.name ?? channel.channelId;
             @let state = stateOf(channel);
             <li
-              class="flex flex-col gap-1.5 border-t px-4 py-3 sm:flex-row sm:items-start sm:gap-3 sm:px-5"
               data-testid="channel"
               [attr.data-channel]="channel.channelId"
               [attr.data-available]="channel.available && !channel.archived"
             >
-              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-                  <ng-icon
-                    [name]="channel.kind === 'PRIVATE' ? 'lucideLock' : 'lucideHash'"
-                    class="text-muted-foreground shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span class="font-semibold break-all">{{
-                    channel.name ?? channel.channelId
-                  }}</span>
-                  <span class="text-muted-foreground text-xs">{{ state.kind }}</span>
-                </span>
-                @if (state.note) {
-                  <span class="text-muted-foreground text-xs" data-testid="channel-note">{{
-                    state.note
-                  }}</span>
-                }
-              </div>
-              @if (channel.triggers.length) {
-                <ul
-                  class="flex flex-wrap gap-1.5"
-                  [attr.aria-label]="'Triggers in ' + (channel.name ?? channel.channelId)"
+              @if (channel.triggers.length === 1 && !state.note) {
+                @let only = channel.triggers[0];
+                <a
+                  app-row
+                  stacked
+                  data-testid="channel-trigger"
+                  [heading]="name"
+                  [routerLink]="['/c', companyId(), 'triggers', only.triggerId]"
                 >
-                  @for (trigger of channel.triggers; track trigger.triggerId) {
-                    <li>
+                  <app-tile
+                    rowLead
+                    [icon]="channel.kind === 'PRIVATE' ? 'lucideLock' : 'lucideHash'"
+                  />
+                  <span rowNote>{{ only.name }}{{ only.default ? ', default' : '' }}</span>
+                </a>
+              } @else {
+                <div app-row stacked [heading]="name" [off]="group.id === 'closed'">
+                  <app-tile
+                    rowLead
+                    [icon]="channel.kind === 'PRIVATE' ? 'lucideLock' : 'lucideHash'"
+                    [off]="group.id === 'closed'"
+                  />
+                  <span rowNote class="whitespace-normal!">
+                    @if (state.note && channel.triggers.length) {
+                      <span data-testid="channel-note">{{ state.note }}</span>, though set on
+                    }
+                    @for (trigger of channel.triggers; track trigger.triggerId) {
                       <a
-                        class="bg-card hover:bg-accent focus-visible:ring-ring/50 inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs font-semibold outline-none focus-visible:ring-3 max-sm:h-9"
+                        class="text-primary focus-visible:ring-ring/50 rounded-sm font-semibold underline-offset-2 outline-none hover:underline focus-visible:ring-3"
                         data-testid="channel-trigger"
                         [routerLink]="['/c', companyId(), 'triggers', trigger.triggerId]"
-                      >
-                        <ng-icon name="lucideZap" aria-hidden="true" />
-                        {{ trigger.name }}
-                        @if (trigger.default) {
-                          <span class="text-muted-foreground font-normal">· default</span>
-                        }
-                      </a>
-                    </li>
-                  }
-                </ul>
-              } @else if (channel.hasDefault) {
-                <span class="text-muted-foreground text-xs"
-                  >Has a default trigger you don't see</span
-                >
+                        >{{ trigger.name }}</a>{{ trigger.default ? ' (default)' : ''
+                      }}{{ $last ? '' : ', ' }}
+                    } @empty {
+                      <span data-testid="channel-note">{{
+                        state.note ??
+                          (channel.hasDefault
+                            ? 'Has a default trigger you do not see'
+                            : 'No trigger: a mention gets a hint')
+                      }}</span>
+                    }
+                  </span>
+                </div>
               }
             </li>
           }
-        </ul>
+        </app-row-group>
       }
-    </section>
+      <p class="text-muted-foreground border-t px-4 py-3 text-xs text-pretty @2xl:px-4.5">
+        A trigger answers mentions of the bot in its channels. Invite the bot to a channel in
+        {{ platform() }} to add it here.
+      </p>
+    }
   `,
 })
 export class ChatChannels {
@@ -207,6 +190,22 @@ export class ChatChannels {
     this.channels.hasValue() ? this.channels.value().items : [],
   );
 
+  protected readonly groups = computed<readonly Group[]>(() => {
+    const closed = (c: ChatChannel) => !!channelState(c).note;
+    const answered = (c: ChatChannel) => !closed(c) && (c.triggers.length > 0 || c.hasDefault);
+    const items = this.items();
+    const groups: Group[] = [
+      { id: 'answered', heading: 'A trigger answers here', channels: items.filter(answered) },
+      {
+        id: 'silent',
+        heading: 'The bot is here, no trigger',
+        channels: items.filter((c) => !answered(c) && !closed(c)),
+      },
+      { id: 'closed', heading: 'No trigger may answer here', channels: items.filter(closed) },
+    ];
+    return groups.filter((group) => group.channels.length > 0);
+  });
+
   constructor() {
     effect(() => {
       if (!this.channels.hasValue() || this.query().trim()) return;
@@ -220,8 +219,7 @@ export class ChatChannels {
   }
 
   /** The platform is asked on every read, so the query waits for the typing to pause. */
-  protected onQuery(event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
+  protected onQuery(value: string): void {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.query.set(value), 300);
   }

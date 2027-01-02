@@ -6,10 +6,13 @@ import java.util.UUID;
 
 import org.jspecify.annotations.Nullable;
 import org.mapstruct.Mapper;
+import org.mapstruct.Mapping;
 
+import com.flowtivo.tinfirm.principal.BorrowedSystems;
 import com.flowtivo.tinfirm.principal.PrincipalStatus;
 import com.flowtivo.tinfirm.shared.api.model.GroupRef;
 import com.flowtivo.tinfirm.shared.api.model.ServiceIdentity;
+import com.flowtivo.tinfirm.shared.api.model.ServiceIdentitySystem;
 import com.flowtivo.tinfirm.shared.mapping.ApiMapperConfig;
 
 /** The DTOs of the ServiceIdentities API (the package 1 contract, §6). */
@@ -33,7 +36,11 @@ interface ServiceIdentityMapper {
     record GroupDetails(UUID id, String name) {
     }
 
+    /** The systems it acts in are set by the caller after the mapping, for a caller who manages service identities. */
+    @Mapping(target = "actsIn", ignore = true)
     ServiceIdentity toDto(ServiceIdentityDetails details);
+
+    ServiceIdentitySystem toDto(BorrowedSystems.Borrowed borrowed);
 
     GroupRef toDto(GroupDetails group);
 }

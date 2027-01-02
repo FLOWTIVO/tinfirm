@@ -106,21 +106,28 @@ test.describe('W12: a review and its fixes', { tag: ['@app', '@phone'] }, () => 
 
       // Alice ticks "Fix" in the editor of "Review", and is asked after one round.
       await page.goto(appPath(`/triggers/${review.id}/edit`));
-      const tab = page.getByRole('tab').filter({ has: page.getByText('When', { exact: true }) });
-      if (phone) await tab.click();
-      const field = page.getByTestId('trigger-hears');
+      const when = page.getByTestId('section-index').locator('[data-section="when"]');
+      await expect(when).toBeVisible();
+      if (phone) await when.click();
+      await page.locator('#trigger-hears-open').click();
+      const field = page.getByTestId('hears-panel');
       await expect(field.locator(`[data-hears="${review.id}"]`)).toHaveCount(0);
       await field.locator(`[data-hears="${fix.id}"] input`).check();
       await field.getByLabel('Ask a person after').selectOption({ label: '1 round' });
-      // At the page's end the bar with Save covers no button; the picture shows the field.
-      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-      await checked(page, testInfo, 'editor-end');
-      await field.scrollIntoViewIfNeeded();
-      await capture(page, testInfo, 'editor');
+      await checked(page, testInfo, 'editor-hears');
+      await field.getByTestId('hears-done').click();
+      await expect(page.locator('#trigger-hears-open')).toContainText(
+        'Asks a person after 1 round',
+      );
+      await checked(page, testInfo, 'editor');
       await page.getByTestId('save-trigger').click();
       await expect(page).toHaveURL(new RegExp(`/triggers/${review.id}$`));
-      await expect(page.getByTestId('trigger-hears')).toContainText(`The agent of ${fix.name}`);
-      await expect(page.getByTestId('trigger-hears')).toContainText('Asks a person after 1 round');
+      await page.getByTestId('tab-rule').click();
+      await page.getByTestId('rule-goes-on').getByRole('button').click();
+      const hears = page.getByTestId('trigger-hears');
+      await expect(hears).toContainText(fix.name);
+      await expect(hears).toContainText('After 1 round on one issue it waits');
+      await page.keyboard.press('Escape');
 
       // The result of "Fix", a comment, starts the review; the review's result continues "Fix".
       const started: Body = await alice.post(apiPath(`/triggers/${fix.id}/run`), {
@@ -157,7 +164,7 @@ test.describe('W12: a review and its fixes', { tag: ['@app', '@phone'] }, () => 
       await checked(page, testInfo, 'firings');
 
       // She lets it go on: the review gets what came last, and nothing waits any more.
-      await waits.getByTestId('go-on').click();
+      await page.getByTestId('go-on').click();
       await expect(page.getByTestId('go-on')).toHaveCount(0);
       await expect(waits).toContainText('Waited for a person');
       run = await working(reviewed);

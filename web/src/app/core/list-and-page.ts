@@ -25,8 +25,11 @@ export interface ListAndPage {
  * For the page that is the parent of `:{param}` and stays while one is open: beside it from 90rem,
  * else under it, so that the way back leads to the same place in the same list. Must be called in
  * an injection context of that route.
+ *
+ * `lists`: whether the reader may see the list at all; who may only open one of its pages (a member
+ * their own MCP server) gets the page alone.
  */
-export function listAndPage(param: string): ListAndPage {
+export function listAndPage(param: string, lists: () => boolean = () => true): ListAndPage {
   const router = inject(Router);
   const route = inject(ActivatedRoute);
   const openOf = () => {
@@ -44,8 +47,9 @@ export function listAndPage(param: string): ListAndPage {
     ),
     { initialValue: openOf() },
   );
-  const beside = mediaQuery(THREE_COLUMNS);
-  const shown = computed(() => beside() || !openId());
+  const wide = mediaQuery(THREE_COLUMNS);
+  const beside = computed(() => wide() && lists());
+  const shown = computed(() => lists() && (beside() || !openId()));
   const seen = linkedSignal<boolean, boolean>({
     source: shown,
     computation: (now, before) => now || !!before?.value,

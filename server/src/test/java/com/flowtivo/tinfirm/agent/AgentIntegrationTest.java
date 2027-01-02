@@ -317,6 +317,23 @@ class AgentIntegrationTest extends IntegrationTest {
             .filteredOn(event -> event.agentId().equals(agentId))
             .extracting(AgentEvents.AgentWidened::version)
             .containsExactly(2, 3, 4);
+
+        // A system says how many agents use it, to whoever manages it; a deleted agent no longer counts.
+        UUID other = createAgent(alice, company, "Reader");
+        assertThat(alice.put(company.path("/agents/" + other) + "/systems", Map.of("systems",
+                List.of(Map.of("systemId", jira.toString())))).status()).isEqualTo(200);
+        assertThat(admin.get(company.path("/systems/" + jira)).json().get("agents").asInt()).isEqualTo(2);
+        assertThat(alice.get(company.path("/systems/" + jira)).json().has("agents")).isFalse();
+        assertThat(alice.get(company.path("/systems/" + personal)).json().has("agents")).isFalse();
+        assertThat(alice.delete(company.path("/agents/" + other)).status()).isEqualTo(204);
+        Map<String, Integer> agents = new HashMap<>();
+        admin.get(company.path("/systems")).json().get("items").forEach(system -> {
+            if (!system.get("personal").asBoolean()) {
+                agents.put(system.get("id").asString(), system.get("agents").asInt());
+            }
+        });
+        assertThat(agents).isEqualTo(Map.of(github.toString(), 0, mcp.toString(), 1, jira.toString(), 1,
+                git.toString(), 0));
     }
 
     @Test

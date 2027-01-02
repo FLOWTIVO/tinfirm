@@ -16,6 +16,7 @@ import {
   submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import { appRequest, SystemApp } from './system-app';
 
 describe('appRequest', () => {
@@ -56,10 +57,22 @@ describe('SystemApp', () => {
     fixture.detectChanges();
   }
 
-  const el = () => fixture.nativeElement as HTMLElement;
-  const by = (testId: string) => el().querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  const line = () => fixture.nativeElement.querySelector('[data-testid=system-app]') as HTMLElement;
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
-  const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
+  const by = (testId: string) => overlay().querySelector<HTMLElement>(`[data-testid=${testId}]`);
+  const field = (id: string) => overlay().querySelector<HTMLInputElement>(`#${id}`);
+  const around = (id: string) => words(field(id)?.closest('app-field'));
+
+  /** Opens the app from its line. */
+  async function open(): Promise<void> {
+    line().querySelector('button')!.click();
+    await settle();
+  }
+
+  async function save(): Promise<void> {
+    submitForm(overlay().querySelector('#app-form'));
+    await settle();
+  }
 
   afterEach(() => {
     http.verify();
@@ -67,27 +80,27 @@ describe('SystemApp', () => {
   });
 
   it.each`
-    case                    | system                                                                    | state                                                       | callback
-    ${'with its app'}       | ${aSystem()}                                                              | ${'Accounts on GitHub connect by signing in with this app'} | ${'https://tinfirm.acme.test/api/oauth/callback'}
-    ${'without an app yet'} | ${aJiraSystem({ oauthCallbackUrl: 'https://t.test/api/oauth/callback' })} | ${'No app yet: accounts on Jira connect by token only.'}    | ${'https://t.test/api/oauth/callback'}
+    case                    | system                                                                    | state                                          | callback
+    ${'with its app'}       | ${aSystem()}                                                              | ${'Set up: people sign in with GitHub'}        | ${'https://tinfirm.acme.test/api/oauth/callback'}
+    ${'without an app yet'} | ${aJiraSystem({ oauthCallbackUrl: 'https://t.test/api/oauth/callback' })} | ${'Not set up: accounts connect with a token'} | ${'https://t.test/api/oauth/callback'}
   `(
     'says how accounts connect $case, with the callback URL to copy',
     async ({ system, state, callback }) => {
       await create(system);
-      expect(text(by('app-state'))).toContain(state);
-      expect(text(by('app-callback'))).toBe(callback);
-      expect(!!by('app-client-id')).toBe(!!system.app);
-      expect(!!by('set-app')).toBe(!system.app);
+      expect(words(line())).toContain(state);
+      await open();
+      expect(words(by('app-callback'))).toBe(callback);
+      expect(!!by('remove-app')).toBe(!!system.app);
     },
   );
 
   it('offers no callback URL the server does not give', async () => {
     await create(aJiraSystem({ oauthCallbackUrl: null }));
+    await open();
     expect(by('app-callback')).toBeNull();
-    expect(by('set-app')).not.toBeNull();
   });
 
-  it('shows the app’s client, never its secret', async () => {
+  it('shows the app’s client and where people sign in, never its secret', async () => {
     await create(
       aSystem({
         app: {
@@ -95,34 +108,34 @@ describe('SystemApp', () => {
           clientSecretSet: true,
           callbackUrl: 'https://t/cb',
           scopes: 'repo',
+          authorizationEndpoint: 'https://github.test/login/oauth/authorize',
         },
       }),
     );
-    expect(text(by('app-client-id'))).toContain('Iv1.acme');
-    expect(text(by('app-client-secret'))).toContain('Stored');
-    expect(text(by('app-scopes'))).toContain('repo');
+    await open();
+    expect(field('app-client-id')!.value).toBe('Iv1.acme');
+    expect(field('app-client-secret')!.value).toBe('');
+    expect(field('app-client-secret')!.placeholder).toContain('Stored');
+    expect(field('app-scopes')!.value).toBe('repo');
+    expect(words(by('app-endpoint'))).toContain('https://github.test/login/oauth/authorize');
   });
 
   it('shows someone who cannot manage it only whether there is an app', async () => {
     await create(aSystem({ app: null, oauthAvailable: true }), false);
-    expect(text(by('app-state'))).toContain('connect by signing in');
-    expect(by('app-callback')).toBeNull();
-    expect(by('set-app')).toBeNull();
+    expect(words(line())).toContain('Set up: people sign in with GitHub');
+    expect(line().querySelector('button')).toBeNull();
   });
 
   it('sets a tracker’s app, which needs a client ID', async () => {
     await create(aJiraSystem());
-    by('set-app')!.click();
-    await settle();
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
-    expect(text(overlay())).toContain('Enter the client ID the system gave the app.');
+    await open();
+    await save();
+    expect(around('app-client-id')).toContain('Enter the client ID the system gave the app.');
     http.expectNone('/api/companies/c1/systems/sys-jira/app');
 
-    typeInto(overlay().querySelector('#app-client-id'), 'jira-client');
-    typeInto(overlay().querySelector('#app-client-secret'), 'jira-secret');
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    typeInto(field('app-client-id'), 'jira-client');
+    typeInto(field('app-client-secret'), 'jira-secret');
+    await save();
     const req = http.expectOne('/api/companies/c1/systems/sys-jira/app');
     expect(req.request.method).toBe('PUT');
     expect(req.request.body).toEqual({ clientId: 'jira-client', clientSecret: 'jira-secret' });
@@ -137,16 +150,16 @@ describe('SystemApp', () => {
 
   it('says an MCP server without an app was not set up, and how to look again', async () => {
     await create(aPersonalMcpServer({ personal: false }));
-    expect(text(by('app-how'))).toContain('None is set up yet');
-    expect(text(by('app-how'))).toContain('set up the app with the client ID empty to look again');
+    await open();
+    expect(words(by('app-how'))).toContain(
+      'None is set up yet: save with the client ID empty to look again',
+    );
   });
 
   it('sets an MCP server’s app without a client ID, and says why the server offers none', async () => {
     await create(aPersonalMcpServer({ personal: false }));
-    by('set-app')!.click();
-    await settle();
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    await open();
+    await save();
     const req = http.expectOne('/api/companies/c1/systems/sys-crm/app');
     expect(req.request.body).toEqual({});
     req.flush(
@@ -158,7 +171,7 @@ describe('SystemApp', () => {
       { status: 409, statusText: 'Conflict' },
     );
     await settle();
-    expect(text(overlay().querySelector('[data-testid=app-form-error]'))).toBe(
+    expect(words(by('app-form-error'))).toBe(
       'The server answers without a token, so it offers no OAuth',
     );
     expect(changed).toEqual([]);
@@ -166,10 +179,8 @@ describe('SystemApp', () => {
 
   it('saves an MCP server’s new endpoints only once the person confirms what they remove', async () => {
     await create(aPersonalMcpServer({ personal: false }));
-    by('set-app')!.click();
-    await settle();
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    await open();
+    await save();
     const first = http.expectOne('/api/companies/c1/systems/sys-crm/app');
     expect(first.request.body).toEqual({});
     const detail =
@@ -179,12 +190,11 @@ describe('SystemApp', () => {
       statusText: 'Conflict',
     });
     await settle();
-    expect(text(overlay().querySelector('[data-testid=app-form-error]'))).toBe(detail);
-    expect(text(overlay().querySelector('[data-testid=app-save]'))).toBe('Remove them and save');
+    expect(words(by('app-form-error'))).toBe(detail);
+    expect(words(by('app-save'))).toBe('Remove them and save');
     expect(changed).toEqual([]);
 
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    await save();
     const confirmed = http.expectOne('/api/companies/c1/systems/sys-crm/app');
     expect(confirmed.request.body).toEqual({ confirmEndpointsChange: true });
     const saved = aPersonalMcpServer({ personal: false, oauthAvailable: true });
@@ -195,22 +205,17 @@ describe('SystemApp', () => {
 
   it('sets Slack’s app with its secret, its scopes fixed by the manifest', async () => {
     await create(aSlackSystem({ oauthCallbackUrl: 'https://t.test/api/oauth/callback' }));
-    expect(text(by('app-state'))).toContain(
-      'No app yet: nobody signs in to Acme Slack, so agents cannot read its channels.',
-    );
-    expect(text(el())).toContain('already has this callback URL');
-    by('set-app')!.click();
-    await settle();
-    expect(overlay().querySelector('#app-scopes')).toBeNull();
-    typeInto(overlay().querySelector('#app-client-id'), '1234567890.0987654321');
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
-    expect(text(overlay())).toContain('Enter the client secret from the Slack app’s');
+    expect(words(line())).toContain('Not set up: agents cannot read channels as a person');
+    await open();
+    expect(words(by('app-how'))).toContain('has the callback URL already');
+    expect(field('app-scopes')).toBeNull();
+    typeInto(field('app-client-id'), '1234567890.0987654321');
+    await save();
+    expect(around('app-client-secret')).toContain('Enter the client secret from the Slack app’s');
     http.expectNone(`/api/companies/c1/systems/${IDS.slack}/app`);
 
-    typeInto(overlay().querySelector('#app-client-secret'), 'slack-secret');
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    typeInto(field('app-client-secret'), 'slack-secret');
+    await save();
     const req = http.expectOne(`/api/companies/c1/systems/${IDS.slack}/app`);
     expect(req.request.body).toEqual({
       clientId: '1234567890.0987654321',
@@ -240,16 +245,10 @@ describe('SystemApp', () => {
         },
       }),
     );
-    expect(text(by('app-state'))).toContain(
-      'People, and the company’s credentials, sign in to Acme Slack',
-    );
-    expect(text(by('app-scopes'))).toContain('channels:history groups:history');
-    Array.from(el().querySelectorAll('button'))
-      .find((b) => text(b) === 'Change')!
-      .click();
-    await settle();
-    submitForm(overlay().querySelector('#app-form'));
-    await settle();
+    expect(words(line())).toContain('Set up: people sign in with Acme Slack');
+    await open();
+    expect(words(by('app-scopes'))).toContain('channels:history groups:history');
+    await save();
     const req = http.expectOne(`/api/companies/c1/systems/${IDS.slack}/app`);
     expect(req.request.body).toEqual({ clientId: '1234567890.0987654321' });
     req.flush(aSlackSystem({ oauthAvailable: true }));
@@ -258,12 +257,11 @@ describe('SystemApp', () => {
 
   it('removes the app after a confirmation', async () => {
     await create(aSystem());
+    await open();
     by('remove-app')!.click();
     await settle();
-    expect(text(overlay())).toContain('Nobody signs in with it any more');
-    Array.from(overlay().querySelectorAll('button'))
-      .find((b) => text(b) === 'Remove the app')!
-      .click();
+    expect(words(overlay())).toContain('Nobody signs in with it any more');
+    by('confirm-remove-app')!.click();
     await settle();
     http
       .expectOne(

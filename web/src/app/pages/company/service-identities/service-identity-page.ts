@@ -8,521 +8,322 @@ import {
   resource,
   signal,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideBot,
-  lucideChevronLeft,
-  lucideInfo,
+  lucideIdCard,
   lucidePause,
   lucidePencil,
   lucidePlay,
   lucideTrash2,
   lucideUsers,
-  lucideWallet,
+  lucideZap,
 } from '@ng-icons/lucide';
-import { HlmAlertDialogImports } from '@spartan-ng/helm/alert-dialog';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   deleteServiceIdentity,
   getPrincipalModelAccess,
   getServiceIdentity,
-  listGroups,
-  replaceServiceIdentityUsers,
   resumeServiceIdentity,
   suspendServiceIdentity,
 } from '../../../api/generated/functions';
-import type { ServiceIdentity, SystemRef } from '../../../api/generated/models';
+import type { BorrowedCredential, ServiceIdentity } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
+import { KillSwitchState } from '../../../core/kill-switch-state';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN, THREE_COLUMNS } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { sameParams } from '../../../core/paged-resource';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
-import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { ActionsMenu, type MenuAction } from '../../../shared/place/actions-menu';
+import { BudgetLine } from '../../../shared/place/budget-line';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
+import { THING } from '../../../shared/place/thing-page';
+import { ReasonDialog } from '../../../shared/reason-dialog';
 import { Time } from '../../../shared/time';
+import { joinWords, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
-import { type BorrowedSummary, IdentityCredentials } from './identity-credentials';
-import { IdentityDialog } from './identity-dialog';
-import { budgetView, identityUsers, loadAll } from './identity-labels';
-import { IdentityStatusChip } from './identity-status-chip';
-import { IdentitySummary } from './identity-summary';
-import { SYSTEM_KIND_ICONS, systemKindIcon } from '../systems/system-kinds';
 import { IdentityTriggers } from '../triggers/identity-triggers';
-
-const FORBIDDEN = { 'status:403': 'Only owners and admins can manage service accounts.' };
-
-/** What a service account is, while its own description says nothing. */
-const DEFAULT_DESCRIPTION =
-  'A service account never signs in. It acts only with the credentials systems lend it, in the ' +
-  'triggers of whoever may use it, and pays with its own budget.';
+import { IdentityCredentials } from './identity-credentials';
+import { IdentityDialog } from './identity-dialog';
+import { budgetView, IDENTITY_MESSAGES, identityState, identityUsers } from './identity-labels';
+import { IdentityUsersDialog } from './identity-users-dialog';
 
 /**
- * One service account, as the web app calls a service identity (the web plan §5; ADR-0072): at a
- * glance, then the credentials it borrows, one per system, read-only and each linked to its
- * system's page where it is lent, beside a column of how it is used (the groups that may use it,
- * the triggers that do, a chat bot it borrows, its budget), and the kill switch: Suspend stops
- * everything that acts through it or on its budget until it is resumed. OWNER and ADMIN only; the
- * server answers 404 for anything else.
+ * One service account, as the web app calls a service identity (the web plan §5; ADR-0072,
+ * ADR-0146), on one screen: what it acts with on each system, its budget, and who and what uses it;
+ * each opens in a panel or on its own page. Suspending it is its kill switch: everything that acts
+ * as it or on its budget stops until it is resumed, which is then the page's main action. OWNER and
+ * ADMIN only; the server answers 404 for anything else.
  */
 @Component({
   selector: 'app-service-identity-page',
   imports: [
+    ActionsMenu,
+    BudgetLine,
     ConfirmDialog,
-    ErrorAlert,
-    IdentityTriggers,
-    RouterLink,
-    NgIcon,
-    HlmAlertDialogImports,
-    HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
-    HlmInput,
-    HlmSkeleton,
-    HlmSpinner,
     ErrorState,
+    HlmButton,
+    HlmSpinner,
     IdentityCredentials,
     IdentityDialog,
-    IdentityStatusChip,
-    IdentitySummary,
+    IdentityTriggers,
+    IdentityUsersDialog,
+    ListSkeleton,
+    NgIcon,
+    NgTemplateOutlet,
     NotFound,
+    Notice,
+    ReasonDialog,
+    RouterLink,
     Time,
+    ...PANEL,
+    ...ROWS,
+    ...THING,
   ],
   providers: [
     provideIcons({
-      ...SYSTEM_KIND_ICONS,
-      lucideBot,
-      lucideChevronLeft,
-      lucideInfo,
+      lucideIdCard,
       lucidePause,
       lucidePencil,
       lucidePlay,
       lucideTrash2,
       lucideUsers,
-      lucideWallet,
+      lucideZap,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
+    @let companyId = current.id() ?? '';
+    @let si = identity();
     @if (notFound()) {
       <app-not-found />
-    } @else if (identityRes.error() && !identity()) {
-      <app-error-state
-        [error]="identityRes.error()"
-        heading="Couldn't open this service account"
-        [messages]="forbidden"
-        (retry)="identityRes.reload()"
-      />
-    } @else if (identity(); as si) {
-      <div class="flex flex-col gap-5">
-        <header class="flex flex-col gap-3">
-          <a
-            class="text-muted-foreground hover:text-foreground inline-flex w-fit items-center gap-1 text-sm font-medium"
-            [routerLink]="['/c', companyId(), 'service-identities']"
-          >
-            <ng-icon name="lucideChevronLeft" aria-hidden="true" />
-            Service accounts
-          </a>
-          <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div class="flex min-w-0 items-center gap-4">
-              <span
-                class="bg-secondary text-primary flex size-13 shrink-0 items-center justify-center rounded-[14px] border"
-                aria-hidden="true"
-              >
-                <ng-icon name="lucideBot" size="24" />
-              </span>
-              <div class="flex min-w-0 flex-col gap-1">
-                <div class="flex flex-wrap items-center gap-2.5">
-                  <h1 class="text-2xl font-bold tracking-tight text-balance">{{ si.name }}</h1>
-                  <app-identity-status-chip [status]="si.status" />
-                </div>
-                <p class="text-muted-foreground max-w-prose text-sm text-pretty">
-                  {{ si.description || defaultDescription }}
-                </p>
-              </div>
-            </div>
-            <div class="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                type="button"
-                data-testid="edit-identity"
-                (click)="editOpen.set(true)"
-              >
-                <ng-icon name="lucidePencil" aria-hidden="true" />
-                Edit details
-              </button>
-              @if (si.status === 'SUSPENDED') {
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  data-testid="resume-identity"
-                  [disabled]="statusBusy()"
-                  (click)="resume()"
-                >
-                  @if (statusBusy()) {
-                    <hlm-spinner aria-hidden="true" />
-                  } @else {
-                    <ng-icon name="lucidePlay" aria-hidden="true" />
-                  }
-                  Resume
-                </button>
-              } @else {
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  data-testid="suspend-identity"
-                  (click)="openSuspend()"
-                >
-                  <ng-icon name="lucidePause" aria-hidden="true" />
-                  Suspend
-                </button>
-              }
-              <button
-                hlmBtn
-                variant="destructive"
-                size="sm"
-                type="button"
-                data-testid="delete-identity"
-                (click)="deleting.ask(si)"
-              >
-                <ng-icon name="lucideTrash2" aria-hidden="true" />
-                Delete
-              </button>
-            </div>
-          </div>
-        </header>
+    } @else {
+      <ng-template #resumeButton>
+        <button
+          hlmBtn
+          type="button"
+          class="max-md:flex-1"
+          data-testid="resume-identity"
+          [disabled]="busy()"
+          (click)="resume()"
+        >
+          @if (busy()) {
+            <hlm-spinner aria-hidden="true" />
+          } @else {
+            <ng-icon name="lucidePlay" aria-hidden="true" />
+          }
+          Resume
+        </button>
+      </ng-template>
 
-        @if (si.status === 'SUSPENDED') {
-          <div
-            class="bg-card text-muted-foreground flex items-start gap-2 rounded-xl border px-3.5 py-2.5 text-sm"
-            data-testid="identity-suspended"
-          >
-            <ng-icon name="lucidePause" class="mt-0.5 shrink-0" aria-hidden="true" />
-            <div class="flex min-w-0 flex-col gap-1">
-              <p class="text-foreground font-semibold" data-testid="identity-suspended-at">
-                Suspended
-                @if (si.suspendedAt; as at) {
-                  <app-time [value]="at" />
-                }
-              </p>
-              <p>
-                The credentials it borrows act for nothing through it and its budget pays for
-                nothing, so whatever uses it waits, until you resume it. Groups that borrow the same
-                credentials go on.
-              </p>
-              @if (si.suspensionReason; as reason) {
-                <p class="text-foreground break-words" data-testid="identity-suspension-reason">
-                  <span class="text-muted-foreground">Reason:</span> {{ reason }}
-                </p>
-              }
-            </div>
-          </div>
+      <app-thing-page
+        backLabel="service accounts"
+        [back]="['/c', companyId, 'service-identities']"
+        [beside]="beside()"
+        [heading]="si?.name ?? 'Service account'"
+      >
+        @if (si) {
+          <app-tile thingLead icon="lucideIdCard" [off]="suspended()" />
+        }
+        @if (si && state(); as st) {
+          <ng-container thingState>
+            <app-state data-testid="identity-status" [tone]="st.tone" [title]="st.text">{{
+              st.word
+            }}</app-state>
+            @if (si.description) {
+              <span class="truncate" data-testid="identity-description" [title]="si.description"
+                >· {{ si.description }}</span
+              >
+            }
+          </ng-container>
+        }
+        @if (si) {
+          <ng-container thingActions>
+            @if (suspended() && !phone()) {
+              <ng-container [ngTemplateOutlet]="resumeButton" />
+            }
+            <app-actions-menu
+              testId="identity-menu"
+              [actions]="menu()"
+              [heading]="si.name"
+              (picked)="pick($event)"
+            />
+          </ng-container>
         }
 
-        <app-identity-summary
-          [borrowed]="borrowedSummary()"
-          [triggers]="triggerCount()"
-          [budget]="budgetParts()"
-          [budgetError]="budget.error() ? budgetError() : ''"
-        />
+        @if (identityRes.error() && !si) {
+          <app-error-state
+            class="block p-4"
+            heading="Couldn't open this service account"
+            [error]="identityRes.error()"
+            [messages]="messages"
+            (retry)="identityRes.reload()"
+          />
+        } @else if (!si) {
+          <app-list-skeleton class="block p-4" label="Loading the service account" [rows]="5" />
+        } @else {
+          @if (suspended()) {
+            <div class="border-b p-4">
+              <app-notice data-testid="identity-suspended">
+                <p class="font-semibold">
+                  Suspended{{ suspendedBy() ? ' by ' + suspendedBy() : '' }}
+                  @if (si.suspendedAt; as at) {
+                    on <app-time mode="day" [value]="at" />
+                  }
+                </p>
+                <p>
+                  @if (si.suspensionReason; as reason) {
+                    <span data-testid="identity-suspension-reason">“{{ reason }}”</span>
+                  }
+                  It acts for nothing and pays nothing. What uses it waits until you resume it.
+                </p>
+              </app-notice>
+            </div>
+          }
 
-        <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <app-identity-credentials
-            [companyId]="companyId()!"
+            [companyId]="companyId"
             [identity]="si"
-            (summary)="borrowedSummary.set($event)"
+            (read)="borrowed.set($event)"
           />
 
-          <aside class="flex min-w-0 flex-col gap-5" aria-label="How it is used">
-            <section
-              class="bg-card flex flex-col gap-3 rounded-xl border p-4 sm:p-5"
-              aria-labelledby="users-title"
-              data-testid="identity-users"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <h2 id="users-title" class="text-base font-bold">Who may use it</h2>
-                <button
-                  hlmBtn
-                  variant="ghost"
-                  size="sm"
-                  type="button"
-                  class="-me-2"
-                  data-testid="edit-users"
-                  (click)="openUsers()"
-                >
-                  <ng-icon name="lucideUsers" aria-hidden="true" />
-                  Change
-                </button>
-              </div>
-              <p class="text-muted-foreground text-[0.8125rem] text-pretty">
-                Members of these groups may pick it, the credentials it borrows and its budget for
-                what they set up, such as triggers. The Owner always may.
-              </p>
-              @if (si.userGroups?.length) {
-                <ul class="flex flex-wrap gap-2" data-testid="identity-users-list">
-                  @for (group of si.userGroups; track group.id) {
-                    <li
-                      class="bg-muted inline-flex h-7 max-w-full items-center gap-1.5 rounded-full border px-3 text-[0.8125rem] font-semibold"
-                    >
-                      <ng-icon
-                        name="lucideUsers"
-                        size="14"
-                        class="text-muted-foreground shrink-0"
-                        aria-hidden="true"
-                      /><span class="truncate" [title]="group.name">{{ group.name }}</span>
-                    </li>
-                  }
-                </ul>
-              } @else {
-                <p class="text-sm font-medium" data-testid="identity-users-list">{{ users() }}</p>
-              }
-              <p
-                class="text-muted-foreground flex items-start gap-2 border-t pt-3 text-xs text-pretty"
-              >
-                <ng-icon name="lucideInfo" size="15" class="mt-px shrink-0" aria-hidden="true" />
-                <span
-                  >This is not lending: to let members act with a credential in their own
-                  conversations, lend it to their group on its system’s page.</span
-                >
-              </p>
-            </section>
-
-            <app-identity-triggers
-              [companyId]="companyId()!"
-              [principalId]="si.id"
-              [name]="si.name"
-              (count)="triggerCount.set($event)"
-            />
-
-            @for (bot of borrowedSummary()?.bots ?? []; track bot.id) {
-              <section
-                class="flex items-start gap-3 rounded-xl border border-dashed px-4 py-3.5"
-                [attr.aria-labelledby]="'identity-bot-' + bot.id"
-                data-testid="identity-bot"
-              >
-                <span
-                  class="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg"
-                  aria-hidden="true"
-                >
-                  <ng-icon [name]="kindIcon(bot)" size="16" />
-                </span>
-                <div class="flex min-w-0 flex-col gap-1">
-                  <h2 [id]="'identity-bot-' + bot.id" class="text-sm font-semibold">
-                    Borrows {{ bot.name }}’s bot
-                  </h2>
-                  <p class="text-muted-foreground text-xs text-pretty">
-                    The bot is set up on {{ bot.name }}’s page and acts for no group or trigger.
-                    {{ si.name }} can’t be deleted while it borrows it.
-                  </p>
-                  <a
-                    class="text-primary w-fit text-[0.8125rem] font-semibold underline-offset-2 hover:underline"
-                    [routerLink]="['/c', companyId(), 'systems', bot.id]"
-                    [queryParams]="{ tab: 'bot' }"
-                    >Open {{ bot.name }}</a
-                  >
-                </div>
-              </section>
-            }
-
-            <section
-              class="bg-card flex flex-col gap-2.5 rounded-xl border p-4 sm:p-5"
-              aria-labelledby="budget-title"
-              data-testid="identity-budget"
-            >
-              <h2 id="budget-title" class="flex items-center gap-2 text-base font-bold">
-                <ng-icon name="lucideWallet" class="text-muted-foreground" aria-hidden="true" />
-                Budget
-              </h2>
+          <app-row-group class="border-t" heading="Budget" data-testid="identity-budget">
+            <li>
               @if (budgetParts(); as b) {
-                @if (!b.configured) {
-                  <p class="text-sm" data-testid="identity-budget-line">
-                    The company’s model gateway is not set up yet, so no budget pays for anything.
-                  </p>
+                @if (b.configured) {
+                  <a
+                    app-budget-line
+                    opens
+                    data-testid="identity-budget-line"
+                    [amount]="b.amount"
+                    [of]="b.of"
+                    [note]="b.resets"
+                    [spent]="b.spent"
+                    [routerLink]="['/c', companyId, 'budgets']"
+                    [queryParams]="{ open: si.id }"
+                  ></a>
                 } @else {
                   <p
-                    class="flex flex-wrap items-baseline gap-x-1.5 tabular-nums"
+                    class="text-muted-foreground px-4 py-3.5 text-sm text-pretty @2xl:px-4.5"
                     data-testid="identity-budget-line"
                   >
-                    @if (b.spent) {
-                      <span class="font-mono text-2xl font-medium">{{ b.spent }}</span>
-                      {{ ' ' }}<span class="text-muted-foreground text-[0.8125rem]">spent of</span>
-                      {{ ' ' }}
-                    }
-                    <span class="text-[0.8125rem]"
-                      ><span class="font-mono">{{ b.budget }}</span> per {{ b.period }}</span
-                    >
-                    @if (b.isDefault) {
-                      {{ ' '
-                      }}<span class="text-muted-foreground text-xs">(the company’s default)</span>
-                    }
+                    The company’s model gateway is not set up yet, so no budget pays for anything.
                   </p>
-                  @if (b.ratio !== null) {
-                    <div
-                      class="bg-accent h-2 overflow-hidden rounded-full"
-                      role="meter"
-                      aria-label="Share of the budget spent"
-                      aria-valuemin="0"
-                      aria-valuemax="100"
-                      [attr.aria-valuenow]="budgetPercent()"
-                    >
-                      <div
-                        class="bg-primary h-full min-w-2 rounded-full"
-                        [style.width.%]="budgetPercent()"
-                      ></div>
-                    </div>
-                  }
-                  @if (b.resets) {
-                    <p class="text-muted-foreground text-xs">Resets {{ b.resets }}</p>
-                  }
                 }
-              } @else if (budget.error()) {
-                <p class="text-muted-foreground text-sm">{{ budgetError() }}</p>
               } @else {
-                <p class="text-muted-foreground text-sm" role="status">Loading the budget…</p>
+                <p class="text-muted-foreground px-4 py-3.5 text-sm @2xl:px-4.5" role="status">
+                  {{ budget.error() ? budgetError() : 'Loading the budget…' }}
+                </p>
               }
-              <p class="text-muted-foreground text-xs">
-                It pays for the work done as {{ si.name }}. Budgets are set under
-                <a
-                  class="text-primary underline underline-offset-2"
-                  [routerLink]="['/c', companyId(), 'budgets']"
-                  [queryParams]="{ open: si.id }"
-                  >Budgets</a
-                >.
-              </p>
-            </section>
-          </aside>
-        </div>
-      </div>
+            </li>
+          </app-row-group>
 
-      <app-identity-dialog [(open)]="editOpen" [identity]="si" (saved)="onSaved($event)" />
+          <app-row-group class="border-t" heading="Used by">
+            <li>
+              <button
+                app-setting
+                wrap
+                type="button"
+                icon="lucideUsers"
+                name="Groups that may use it"
+                data-testid="edit-users"
+                [value]="users()"
+                (click)="usersOpen.set(true)"
+              ></button>
+            </li>
+            <li>
+              <button
+                app-setting
+                type="button"
+                icon="lucideZap"
+                name="Triggers"
+                data-testid="identity-triggers-open"
+                [value]="triggersLine()"
+                (click)="triggersOpen.set(true)"
+              ></button>
+            </li>
+          </app-row-group>
+        }
 
-      <hlm-dialog [state]="usersOpen() ? 'open' : 'closed'" (closed)="usersOpen.set(false)">
-        <hlm-dialog-content
-          *hlmDialogPortal="let ctx"
-          class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-        >
-          <hlm-dialog-header>
-            <h2 hlmDialogTitle>Who may use {{ si.name }}</h2>
-            <p hlmDialogDescription>
-              The members of the groups you tick; the Owner always may, and nobody else, admins
-              included, without a group.
-            </p>
-          </hlm-dialog-header>
-          <app-error-alert [message]="usersError()" />
-          <fieldset class="flex flex-col gap-2" data-testid="users-picker">
-            <legend class="sr-only">Groups</legend>
-            @if (groups.isLoading()) {
-              <p class="text-muted-foreground text-sm" role="status">Loading the groups…</p>
-            }
-            @for (group of groupList(); track group.id) {
-              <label class="flex items-center gap-2.5 text-sm">
-                <input
-                  type="checkbox"
-                  class="accent-primary size-4"
-                  [checked]="picked().has(group.id)"
-                  (change)="togglePicked(group.id)"
-                />
-                {{ group.name }}
-              </label>
-            } @empty {
-              @if (!groups.isLoading()) {
-                <p class="text-muted-foreground text-sm">The company has no groups yet.</p>
-              }
-            }
-          </fieldset>
-          <hlm-dialog-footer>
-            <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-            <button
-              hlmBtn
-              type="button"
-              data-testid="users-save"
-              [disabled]="usersBusy()"
-              (click)="saveUsers()"
-            >
-              @if (usersBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Save
-            </button>
-          </hlm-dialog-footer>
-        </hlm-dialog-content>
-      </hlm-dialog>
-
-      <hlm-alert-dialog
-        [state]="suspendOpen() ? 'open' : 'closed'"
-        (closed)="suspendOpen.set(false)"
-      >
-        <hlm-alert-dialog-content *hlmAlertDialogPortal="let ctx" data-testid="suspend-dialog">
-          <hlm-alert-dialog-header>
-            <h2 hlmAlertDialogTitle>Suspend {{ si.name }}?</h2>
-            <p hlmAlertDialogDescription>
-              Everything that acts through it or on its budget stops: the credentials it borrows act
-              for nothing through it, and the turns running as it or on its budget are cancelled,
-              until you resume it. Groups that borrow the same credentials go on.
-            </p>
-          </hlm-alert-dialog-header>
-          <div hlmField>
-            <label hlmFieldLabel for="suspend-reason">Reason</label>
-            <input
-              #reasonInput
-              hlmInput
-              id="suspend-reason"
-              autocomplete="off"
-              maxlength="500"
-              placeholder="Optional, kept with it"
-            />
+        @if (suspended() && phone()) {
+          <div thingFoot class="flex min-w-0 flex-1">
+            <ng-container [ngTemplateOutlet]="resumeButton" />
           </div>
-          <app-error-alert [message]="suspendError()" />
-          <hlm-alert-dialog-footer>
-            <button hlmAlertDialogCancel [disabled]="statusBusy()">Cancel</button>
-            <button
-              hlmAlertDialogAction
-              variant="destructive"
-              data-testid="confirm-suspend"
-              [disabled]="statusBusy()"
-              (click)="suspend(reasonInput.value)"
-            >
-              @if (statusBusy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Suspend
-            </button>
-          </hlm-alert-dialog-footer>
-        </hlm-alert-dialog-content>
-      </hlm-alert-dialog>
+        }
+      </app-thing-page>
 
-      <app-confirm-dialog
-        [open]="deleting.open()"
-        heading="Delete {{ si.name }}?"
-        confirmLabel="Delete {{ si.name }}"
-        [busy]="deleting.busy()"
-        [error]="deleting.error()"
-        confirmTestId="confirm-delete-identity"
-        (confirm)="confirmDelete()"
-        (closed)="deleting.close()"
-      >
-        The credentials it borrows are withdrawn from it and stay with their systems, lent to
-        whoever else they are lent to. This cannot be undone.
-      </app-confirm-dialog>
-    } @else {
-      <div class="flex flex-col gap-4" aria-busy="true">
-        <span class="sr-only" role="status">Loading…</span>
-        <hlm-skeleton class="h-4 w-32" />
-        <hlm-skeleton class="h-8 w-56 max-w-full" />
-        <hlm-skeleton class="h-48 w-full rounded-xl" />
-      </div>
+      @if (si) {
+        <app-identity-dialog [(open)]="editOpen" [identity]="si" (saved)="onSaved($event)" />
+        <app-identity-users-dialog
+          [(open)]="usersOpen"
+          [companyId]="companyId"
+          [identity]="si"
+          (saved)="onUsers($event)"
+        />
+        <app-panel
+          bare
+          testId="identity-triggers-dialog"
+          heading="Triggers that use it"
+          [open]="triggersOpen()"
+          (closed)="triggersOpen.set(false)"
+        >
+          <app-identity-triggers
+            [companyId]="companyId"
+            [principalId]="si.id"
+            [name]="si.name"
+            (count)="triggerCount.set($event)"
+          />
+        </app-panel>
+        <app-reason-dialog
+          testId="suspend-dialog"
+          label="Why"
+          note="Kept with it, for the other admins."
+          confirmLabel="Suspend"
+          description="It acts for nothing and pays nothing until you resume it. Turns running as it or on its budget stop now. Others who are lent the same accounts go on."
+          [heading]="'Suspend ' + si.name + '?'"
+          [required]="false"
+          [destructive]="false"
+          [open]="suspending()"
+          [busy]="busy()"
+          [error]="suspendError()"
+          (confirm)="suspend($event)"
+          (closed)="suspending.set(false)"
+        />
+        <app-confirm-dialog
+          confirmTestId="confirm-delete-identity"
+          testId="delete-identity-dialog"
+          [blocked]="bots().length > 0"
+          [busy]="deleting.busy()"
+          [confirmLabel]="'Delete ' + si.name"
+          [error]="deleting.error()"
+          [heading]="'Delete ' + si.name + '?'"
+          [open]="deleting.open()"
+          (confirm)="confirmDelete()"
+          (closed)="deleting.close()"
+        >
+          @if (bots().length > 0) {
+            It is the bot of {{ joinWords(bots()) }}. Give the chat another bot first, in its Setup.
+          } @else {
+            Its budget goes.
+            @if (triggerCount(); as n) {
+              {{ plural(n, 'trigger uses', 'triggers use') }} it: it cannot be deleted while one of
+              them is on.
+            }
+            What it borrowed stays on each system, lent to whoever else uses it. This cannot be
+            undone.
+          }
+        </app-confirm-dialog>
+      }
     }
   `,
 })
@@ -530,27 +331,19 @@ export class ServiceIdentityPage {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
   private readonly notify = inject(Notify);
-  private readonly current = inject(CurrentCompany);
+  private readonly lists = inject(ListChanges);
+  private readonly killSwitches = inject(KillSwitchState);
+  protected readonly current = inject(CurrentCompany);
 
   /** The route's `:principalId`: a service account is a principal. */
   readonly principalId = input.required<string>();
 
-  protected readonly companyId = this.current.id;
-  protected readonly forbidden = FORBIDDEN;
-  protected readonly defaultDescription = DEFAULT_DESCRIPTION;
-  /**
-   * What it borrows: the page's summary and its note on a chat bot. Both reset when the route
-   * names another service account, so nothing of the one before shows while it reads.
-   */
-  protected readonly borrowedSummary = linkedSignal<string, BorrowedSummary | null>({
-    source: this.principalId,
-    computation: () => null,
-  });
-  /** How many triggers use it, once they are read. */
-  protected readonly triggerCount = linkedSignal<string, number | null>({
-    source: this.principalId,
-    computation: () => null,
-  });
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
+  protected readonly messages = IDENTITY_MESSAGES;
+  protected readonly joinWords = joinWords;
+  protected readonly plural = plural;
+
   private readonly key = computed(
     () => {
       const companyId = this.current.id();
@@ -562,14 +355,54 @@ export class ServiceIdentityPage {
     params: () => this.key(),
     loader: ({ params }) => this.api.invoke(getServiceIdentity, params),
   });
+  /** The service account as last read or changed here. */
   protected readonly identity = linkedSignal<ServiceIdentity | undefined>(() => {
     const value = this.identityRes.hasValue() ? this.identityRes.value() : undefined;
     return value?.id === this.principalId() ? value : undefined;
   });
   protected readonly notFound = computed(() => toProblem(this.identityRes.error()).status === 404);
+  protected readonly suspended = computed(() => this.identity()?.status === 'SUSPENDED');
+  protected readonly state = computed(() => {
+    const identity = this.identity();
+    return identity ? identityState(identity) : null;
+  });
   protected readonly users = computed(() => {
     const identity = this.identity();
     return identity ? identityUsers(identity) : '';
+  });
+  /** Who suspended it, which the company's kill switches say. */
+  protected readonly suspendedBy = computed(() => {
+    const switches = this.killSwitches.switches;
+    if (!this.suspended() || !switches.hasValue()) return '';
+    return (
+      switches
+        .value()
+        ?.switches.find(
+          (k) => k.kind === 'SERVICE_IDENTITY_SUSPENDED' && k.targetId === this.principalId(),
+        )?.byName ?? ''
+    );
+  });
+
+  /** What it borrows, once read; empty again for another service account. */
+  protected readonly borrowed = linkedSignal<string, readonly BorrowedCredential[]>({
+    source: this.principalId,
+    computation: () => [],
+  });
+  /** The chats whose bot it is, which keep it from being deleted. */
+  protected readonly bots = computed(() =>
+    this.borrowed()
+      .filter((item) => item.bot)
+      .map((item) => item.system.name),
+  );
+  /** How many triggers use it, once they are read. */
+  protected readonly triggerCount = linkedSignal<string, number | null>({
+    source: this.principalId,
+    computation: () => null,
+  });
+  protected readonly triggersLine = computed(() => {
+    const n = this.triggerCount();
+    if (n === null) return '';
+    return n ? `${plural(n, 'acts', 'act')} as it or ${n === 1 ? 'pays' : 'pay'} with it` : 'None';
   });
 
   protected readonly budget = resource({
@@ -582,134 +415,119 @@ export class ServiceIdentityPage {
   protected readonly budgetParts = computed(() =>
     this.budget.hasValue() ? budgetView(this.budget.value()) : null,
   );
-  protected readonly budgetPercent = computed(() =>
-    Math.round((this.budgetParts()?.ratio ?? 0) * 100),
-  );
   protected readonly budgetError = computed(() =>
     problemMessage(this.budget.error(), {
       GATEWAY_NOT_CONFIGURED: 'The company’s model gateway is not set up yet.',
     }),
   );
 
-  protected kindIcon(system: SystemRef): string {
-    return systemKindIcon(system.kind);
-  }
+  // --- What can be done -----------------------------------------------------------------------
 
-  // --- Change -------------------------------------------------------------------------------
+  protected readonly menu = computed<MenuAction[]>(() => [
+    { id: 'edit-identity', label: 'Change its name or description', icon: 'lucidePencil' },
+    ...(this.suspended()
+      ? []
+      : [
+          {
+            id: 'suspend-identity',
+            label: 'Suspend',
+            icon: 'lucidePause',
+            note: 'It acts for nothing until you resume it',
+          },
+        ]),
+    { id: 'delete-identity', label: 'Delete', icon: 'lucideTrash2', danger: true },
+  ]);
 
-  protected readonly editOpen = signal(false);
-
-  protected onSaved(identity: ServiceIdentity): void {
-    this.identity.set(identity);
-    this.notify.success(`${identity.name} is saved`);
-  }
-
-  // --- Who may use it -----------------------------------------------------------------------
-
-  protected readonly usersOpen = signal(false);
-  protected readonly usersBusy = signal(false);
-  protected readonly usersError = signal<string | null>(null);
-  protected readonly picked = signal<ReadonlySet<string>>(new Set());
-  private readonly groupsKey = signal<{ companyId: string; at: number } | undefined>(undefined);
-  protected readonly groups = resource({
-    params: () => this.groupsKey(),
-    loader: ({ params }) =>
-      loadAll((cursor) =>
-        this.api.invoke(listGroups, { companyId: params.companyId, limit: 200, cursor }),
-      ),
-  });
-  protected readonly groupList = computed(() =>
-    this.groups.hasValue() ? this.groups.value() : [],
-  );
-
-  protected openUsers(): void {
-    const companyId = this.current.id();
-    if (!companyId) return;
-    this.picked.set(new Set((this.identity()?.userGroups ?? []).map((group) => group.id)));
-    this.usersError.set(null);
-    this.groupsKey.set({ companyId, at: Date.now() });
-    this.usersOpen.set(true);
-  }
-
-  protected togglePicked(groupId: string): void {
-    this.picked.update((set) => {
-      const next = new Set(set);
-      if (next.has(groupId)) next.delete(groupId);
-      else next.add(groupId);
-      return next;
-    });
-  }
-
-  protected async saveUsers(): Promise<void> {
-    const key = this.key();
-    if (!key || this.usersBusy()) return;
-    this.usersBusy.set(true);
-    this.usersError.set(null);
-    try {
-      const updated = await this.api.invoke(replaceServiceIdentityUsers, {
-        ...key,
-        body: { groupIds: [...this.picked()] },
-      });
-      this.identity.set(updated);
-      this.usersOpen.set(false);
-      this.notify.success(`${updated.name} may be used by ${identityUsers(updated)}`);
-    } catch (error) {
-      this.usersError.set(problemMessage(error, FORBIDDEN));
-    } finally {
-      this.usersBusy.set(false);
+  protected pick(action: string): void {
+    const identity = this.identity();
+    if (!identity) return;
+    switch (action) {
+      case 'edit-identity':
+        this.editOpen.set(true);
+        return;
+      case 'suspend-identity':
+        this.suspendError.set(null);
+        this.suspending.set(true);
+        return;
+      case 'delete-identity':
+        this.deleting.ask(identity);
+        return;
+      default:
     }
   }
 
-  // --- Suspend and resume -------------------------------------------------------------------
+  protected readonly editOpen = signal(false);
+  protected readonly usersOpen = signal(false);
+  protected readonly triggersOpen = signal(false);
 
-  protected readonly suspendOpen = signal(false);
-  protected readonly suspendError = signal<string | null>(null);
-  protected readonly statusBusy = signal(false);
-
-  protected openSuspend(): void {
-    this.suspendError.set(null);
-    this.suspendOpen.set(true);
+  private changed(identity: ServiceIdentity): void {
+    this.identity.set(identity);
+    this.lists.changed('service-accounts');
   }
+
+  protected onSaved(identity: ServiceIdentity): void {
+    this.changed(identity);
+    this.notify.success(`${identity.name} is saved`);
+  }
+
+  protected onUsers(identity: ServiceIdentity): void {
+    this.changed(identity);
+    this.notify.success(`${identity.name} may be used by ${this.whoMay(identity)}`);
+  }
+
+  private whoMay(identity: ServiceIdentity): string {
+    return identity.userGroups?.length ? identityUsers(identity) : 'the Owner only';
+  }
+
+  // --- Suspend, resume, delete ----------------------------------------------------------------
+
+  protected readonly suspending = signal(false);
+  protected readonly suspendError = signal<string | null>(null);
+  protected readonly busy = signal(false);
 
   protected async suspend(reason: string): Promise<void> {
     const key = this.key();
-    if (!key || this.statusBusy()) return;
-    this.statusBusy.set(true);
+    if (!key || this.busy()) return;
+    this.busy.set(true);
     this.suspendError.set(null);
     try {
       const updated = await this.api.invoke(suspendServiceIdentity, {
         ...key,
-        body: reason.trim() ? { reason: reason.trim() } : {},
+        body: reason ? { reason } : {},
       });
-      this.identity.set(updated);
-      this.suspendOpen.set(false);
+      this.suspending.set(false);
+      this.changed(updated);
+      this.killSwitches.reload();
       this.notify.success(
         `${updated.name} is suspended`,
-        'Nothing acts through it or on its budget now.',
+        'Nothing acts as it or on its budget now.',
       );
     } catch (error) {
-      this.suspendError.set(problemMessage(error, FORBIDDEN));
+      this.suspendError.set(problemMessage(error, IDENTITY_MESSAGES));
     } finally {
-      this.statusBusy.set(false);
+      this.busy.set(false);
     }
   }
 
   protected async resume(): Promise<void> {
     const key = this.key();
-    if (!key || this.statusBusy()) return;
-    this.statusBusy.set(true);
+    if (!key || this.busy()) return;
+    this.busy.set(true);
     try {
       const updated = await this.api.invoke(resumeServiceIdentity, key);
-      this.identity.set(updated);
+      this.changed(updated);
+      this.killSwitches.reload();
       this.notify.success(`${updated.name} is active again`);
     } catch (error) {
-      this.notify.error(`Couldn't resume ${this.identity()?.name ?? 'it'}`, error, FORBIDDEN);
+      this.notify.error(
+        `Couldn't resume ${this.identity()?.name ?? 'it'}`,
+        error,
+        IDENTITY_MESSAGES,
+      );
     } finally {
-      this.statusBusy.set(false);
+      this.busy.set(false);
     }
   }
-
-  // --- Delete -------------------------------------------------------------------------------
 
   protected readonly deleting = new Confirmation<ServiceIdentity>();
 
@@ -718,10 +536,11 @@ export class ServiceIdentityPage {
     if (!key) return;
     const identity = await this.deleting.run(
       () => this.api.invoke(deleteServiceIdentity, key),
-      FORBIDDEN,
+      IDENTITY_MESSAGES,
     );
     if (!identity) return;
     this.notify.success(`${identity.name} is deleted`);
+    this.lists.changed('service-accounts');
     await this.router.navigate(['/c', key.companyId, 'service-identities']);
   }
 }

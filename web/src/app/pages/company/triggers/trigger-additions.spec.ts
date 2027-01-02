@@ -131,15 +131,15 @@ describe('the trigger additions to other pages', () => {
       const el = fixture.nativeElement as HTMLElement;
       const rows = [...el.querySelectorAll('[data-trigger]')];
       expect(rows.map((r) => r.getAttribute('data-trigger'))).toEqual([
-        't-paid',
         't-prepare',
         't-rows',
+        't-paid',
       ]);
-      expect(words(rows[1])).toContain(
-        'Acts with what it borrows, paid by its budget · by Alice Novak',
-      );
-      expect(words(rows[0])).toContain('Paid by its budget');
-      expect(words(rows[2])).toContain('Acts with what it borrows · by Alice Novak');
+      expect([...el.querySelectorAll('app-row-group h2')].map((h) => words(h))).toEqual([
+        'Act and pay with it 1',
+        'Act with what it borrows 1',
+        'Paid by its budget 1',
+      ]);
     });
 
     it('says when none uses it', async () => {
@@ -189,16 +189,16 @@ describe('the trigger additions to other pages', () => {
       expect(served[0].request.params.get('systemId')).toBe(IDS.jira);
       const el = fixture.nativeElement as HTMLElement;
       expect(words(el.querySelector('[data-trigger]'))).toContain(
-        'Paused: An admin paused its system',
+        'Paused An admin paused its system',
       );
       // A credential's poll, for every service account that borrows it, says the credential.
       const poll = words(el.querySelector('[data-poll=poll1]'));
-      expect(poll).toContain('With the credential reader-bot · Waiting · 1 trigger');
+      expect(poll).toContain('With the credential reader-bot Waiting · 1 trigger');
       expect(poll).toContain('4980 of 5000 requests left');
       expect(poll).toContain('The system is paused by an admin');
       // A member's own account's poll says whose it is.
       expect(words(el.querySelector('[data-poll=poll2]'))).toContain(
-        'With Alice Novak’s own account · Read · 1 trigger',
+        'With Alice Novak’s own account Read · 1 trigger',
       );
     });
 

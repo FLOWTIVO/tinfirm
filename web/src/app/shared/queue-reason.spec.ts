@@ -47,11 +47,11 @@ describe('queueReasonView (the package 3 contract, §5.7)', () => {
     ${'HOST_OFFLINE'}            | ${MEMBER} | ${'Your runner hosts'}   | ${['accounts']}                        | ${{ tab: 'hosts' }}  | ${undefined}
     ${'NO_RUNNER_HOST'}          | ${MEMBER} | ${'Your runner hosts'}   | ${['accounts']}                        | ${{ tab: 'hosts' }}  | ${undefined}
     ${'NO_HOST_FOR_SKILLS'}      | ${MEMBER} | ${'Your runner hosts'}   | ${['accounts']}                        | ${{ tab: 'hosts' }}  | ${undefined}
-    ${'NO_HOST_FOR_SKILLS'}      | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts']}                    | ${undefined}         | ${'host-h-office'}
-    ${'NO_HOST_FOR_CREDENTIALS'} | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts']}                    | ${undefined}         | ${'host-h-office'}
+    ${'NO_HOST_FOR_SKILLS'}      | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts', 'h-office']}        | ${undefined}         | ${undefined}
+    ${'NO_HOST_FOR_CREDENTIALS'} | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts', 'h-office']}        | ${undefined}         | ${undefined}
     ${'NO_HOST_OF_LEVEL'}        | ${MEMBER} | ${'Open the agent'}      | ${['agents', IDS.agent]}               | ${undefined}         | ${undefined}
-    ${'NO_HOST_OF_LEVEL'}        | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts']}                    | ${undefined}         | ${'host-h-office'}
-    ${'RUNNER_HOST_OFFLINE'}     | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts']}                    | ${undefined}         | ${'host-h-office'}
+    ${'NO_HOST_OF_LEVEL'}        | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts', 'h-office']}        | ${undefined}         | ${undefined}
+    ${'RUNNER_HOST_OFFLINE'}     | ${ADMIN}  | ${'Runner hosts'}        | ${['runner-hosts', 'h-office']}        | ${undefined}         | ${undefined}
   `(
     'links $code to its fix for the reader',
     ({ code, reader, label, commands, query, fragment }) => {

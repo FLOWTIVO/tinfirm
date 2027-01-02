@@ -1,4 +1,3 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -9,11 +8,9 @@ import {
   signal,
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleCheck, lucideKeyRound, lucidePencil, lucideTrash2 } from '@ng-icons/lucide';
+import { provideIcons } from '@ng-icons/core';
+import { lucideLogIn } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -22,10 +19,12 @@ import type { ExternalSystem, SystemAppRequest } from '../../../api/generated/mo
 import { mapSubmissionError, toProblem } from '../../../api/problem';
 import { Notify } from '../../../core/notify';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
-import { CopyButton } from '../../../shared/copy-button';
 import { ErrorAlert } from '../../../shared/error-alert';
-import { firstError } from '../../../shared/forms';
-import { SettingRow } from '../settings/setting-row';
+import { shownError } from '../../../shared/forms';
+import { CopyLine } from '../../../shared/place/copy-line';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
+import { SetupRow } from './setup-row';
 import { callbackUrlFor, SLACK_HISTORY_SCOPES, systemKind } from './system-kinds';
 
 const FORBIDDEN = { 'status:403': 'Only owners and admins can change the company’s systems.' };
@@ -52,290 +51,200 @@ export function appRequest(m: AppModel, confirmEndpointsChange = false): SystemA
 }
 
 /**
- * A system's app, its one OAuth client (the web plan §5, Systems): with it, people and service
- * identities connect their accounts by signing in at the system; without it, by token only. The
- * callback URL to register at the system, as the server says it, is there to copy before the app
- * exists. A tracker's endpoints are fixed per kind, so it takes a client ID and secret; an MCP
- * server's are discovered, and without a client ID Tinfirm uses its client metadata document or
+ * A system's sign-in app, its one OAuth client (the web plan §5, Systems), a line of its Setup: with
+ * it, people and service identities connect their accounts by signing in at the system; without it, by
+ * token only. Its panel has the callback URL to register at the system, as the server says it, before
+ * the app exists. A tracker's endpoints are fixed per kind, so it takes a client ID and secret; an
+ * MCP server's are discovered, and without a client ID Tinfirm uses its client metadata document or
  * registers itself, as the server is added: one without an app offered neither then, or was added
  * before. The secret is write-only. Git hosts have no app. Slack's app is the one its manifest
- * installed: its client ID and secret, for the sign-ins of `history` only, its user scopes fixed
- * and its callback URL already in the manifest (the package 5 contract, open point 13). One row a
- * setting, as on the settings pages; the page's health strip opens the dialog too (`openEdit`).
+ * installed: its client ID and secret, for the sign-ins of `history` only, its user scopes fixed and
+ * its callback URL already in the manifest (the package 5 contract, open point 13).
  */
 @Component({
   selector: 'app-system-app',
   imports: [
     ConfirmDialog,
+    CopyLine,
+    ErrorAlert,
     FormField,
-    NgTemplateOutlet,
-    NgIcon,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
     HlmSpinner,
-    CopyButton,
-    ErrorAlert,
-    SettingRow,
+    SetupRow,
+    ...FIELDS,
+    ...PANEL,
   ],
-  providers: [
-    provideIcons({
-      lucideCircleCheck,
-      lucideKeyRound,
-      lucidePencil,
-      lucideTrash2,
-    }),
-  ],
+  providers: [provideIcons({ lucideLogIn })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
     @let s = system();
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="app-title"
+    <app-setup-row
+      icon="lucideLogIn"
+      name="Sign-in app"
       data-testid="system-app"
       [attr.data-has-app]="hasApp()"
+      [value]="
+        hasApp()
+          ? 'Set up: people sign in with ' + s.name
+          : slack()
+            ? 'Not set up: agents cannot read channels as a person'
+            : 'Not set up: accounts connect with a token'
+      "
+      [opens]="canManage()"
+      (picked)="openEdit()"
+    />
+
+    <app-panel
+      testId="app-dialog"
+      heading="Sign-in app"
+      [open]="editOpen()"
+      (closed)="editOpen.set(false)"
     >
-      <div class="flex flex-wrap items-start gap-3 px-4 py-4 sm:px-5 sm:pt-5">
-        <div class="flex min-w-0 flex-1 basis-64 flex-col gap-0.5">
-          <h2 id="app-title" class="text-base font-bold">Sign-in app</h2>
-          <p class="text-muted-foreground text-sm text-pretty" data-testid="app-state">
-            @if (slack()) {
-              @if (hasApp()) {
-                People, and the company’s credentials, sign in to {{ s.name }} with this app, so
-                that agents read its channels as them.
-              } @else {
-                No app yet: nobody signs in to {{ s.name }}, so agents cannot read its channels.
-              }
-            } @else if (hasApp()) {
-              Accounts on {{ s.name }} connect by signing in with this app, or with a token.
-            } @else {
-              No app yet: accounts on {{ s.name }} connect by token only.
+      <form id="app-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+        <p class="text-sm text-pretty" data-testid="app-how">
+          @if (s.kind === 'MCP') {
+            With an app, people sign in with {{ s.name }} instead of pasting a token. Tinfirm sets
+            it up itself where the server takes its client metadata document or lets it register.
+            @if (!s.app) {
+              None is set up yet: save with the client ID empty to look again, and it says what is
+              missing.
             }
-          </p>
-        </div>
-        @if (canManage()) {
-          @if (s.app) {
-            <span class="-me-2 flex flex-wrap gap-1">
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                class="max-sm:h-11"
-                type="button"
-                (click)="openEdit()"
-              >
-                <ng-icon name="lucidePencil" aria-hidden="true" />
-                Change
-              </button>
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                class="max-sm:h-11"
-                type="button"
-                data-testid="remove-app"
-                (click)="removing.ask(s)"
-              >
-                <ng-icon name="lucideTrash2" aria-hidden="true" />
-                Remove the app
-              </button>
-            </span>
+          } @else if (slack()) {
+            With its client ID and secret, people sign in to Slack for agents'
+            <code class="font-mono">history</code> tool. Copy them from {{ appWhere() }}; the app
+            made from Tinfirm's manifest has the callback URL already.
           } @else {
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              class="max-sm:h-11"
-              type="button"
-              data-testid="set-app"
-              (click)="openEdit()"
-            >
-              <ng-icon name="lucideKeyRound" aria-hidden="true" />
-              Set up the app
-            </button>
+            With an app, people sign in with {{ s.name }} instead of pasting a token. Register it at
+            {{ appWhere() }}. {{ appNote() }}
           }
-        }
-      </div>
-
-      @if (canManage()) {
+        </p>
+        <app-error-alert testId="app-form-error" [message]="formError()" />
         @if (callbackUrl(); as callback) {
-          <app-setting-row rowId="app-callback" label="Callback URL">
-            <span help>
-              @if (s.app) {
-                Registered at {{ appWhere() }} with the app.
-              } @else {
-                <span data-testid="app-how"><ng-container *ngTemplateOutlet="how" /></span>
-              }
-            </span>
-            <div class="flex w-full min-w-0 items-center gap-1.5">
-              <code
-                class="bg-muted/50 flex h-8 min-w-0 flex-1 items-center truncate rounded-lg border px-2.5 font-mono text-xs leading-8"
-                aria-labelledby="app-callback-label"
-                data-testid="app-callback"
-                [title]="callback"
-                >{{ callback }}</code
-              >
-              <app-copy-button [value]="callback" ariaLabel="Copy the callback URL" />
-            </div>
-          </app-setting-row>
-        } @else if (!s.app) {
-          <p class="border-t px-4 py-4 text-sm text-pretty sm:px-5" data-testid="app-how">
-            <ng-container *ngTemplateOutlet="how" />
-          </p>
-        }
-
-        @if (s.app; as app) {
-          <app-setting-row rowId="app-client-id" label="Client ID" data-testid="app-client-id">
-            <code class="font-mono text-[0.8125rem] break-all">{{ app.clientId }}</code>
-          </app-setting-row>
-          <app-setting-row
-            rowId="app-client-secret"
-            label="Client secret"
-            data-testid="app-client-secret"
+          <app-field
+            labelId="app-callback-label"
+            [name]="'Register this address at ' + (slack() ? 'Slack' : s.name)"
           >
-            <span class="text-sm">
-              @if (app.clientSecretSet) {
-                Stored <span class="text-muted-foreground">· never shown again</span>
-              } @else {
-                None (a public client)
-              }
-            </span>
-          </app-setting-row>
-          <app-setting-row rowId="app-scopes" label="Scopes" data-testid="app-scopes">
-            <span class="text-sm">
-              @if (slack()) {
-                <code class="font-mono break-all">{{ slackScopes }}</code>, as the manifest asks
-              } @else if (app.scopes) {
-                <code class="font-mono break-all">{{ app.scopes }}</code>
-              } @else {
-                The kind's defaults
-              }
-            </span>
-          </app-setting-row>
-          @if (app.authorizationEndpoint) {
-            <app-setting-row rowId="app-endpoint" label="Sign-in at" data-testid="app-endpoint">
-              <code class="font-mono text-[0.8125rem] break-all">{{
-                app.authorizationEndpoint
-              }}</code>
-            </app-setting-row>
-          }
+            <app-copy-line
+              label="the callback URL"
+              labelledBy="app-callback-label"
+              testId="app-callback"
+              [value]="callback"
+            />
+          </app-field>
         }
-      }
-    </section>
-
-    <ng-template #how>
-      @if (s.kind === 'MCP') {
-        Tinfirm sets up the server's sign-in itself when it is added, where the server takes
-        Tinfirm's client metadata document or lets it register. None is set up yet: set up the app
-        with the client ID empty to look again, and it says what is missing. A server that needs a
-        client of its own takes one registered at {{ appWhere() }} with this callback URL.
-      } @else if (slack()) {
-        The app installed from Tinfirm's manifest already has this callback URL. Copy its client ID
-        and secret from {{ appWhere() }}, so that people can sign in to Slack for agents'
-        <code class="font-mono">history</code> tool.
-      } @else {
-        Register an OAuth app at {{ appWhere() }} with this callback URL, then set its client ID and
-        secret here. {{ appNote() }}
-      }
-    </ng-template>
-
-    <hlm-dialog [state]="editOpen() ? 'open' : 'closed'" (closed)="editOpen.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-md"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>{{ s.app ? 'Change the app' : 'Set up the app' }}</h2>
-          <p hlmDialogDescription>
-            @if (callbackUrl(); as callback) {
-              The callback URL to register at {{ appWhere() }} is
-              <code class="font-mono break-all">{{ callback }}</code>.
-            } @else {
-              The client Tinfirm has at {{ appWhere() }}.
-            }
+        <app-field
+          name="Client ID"
+          for="app-client-id"
+          [hint]="
+            s.kind === 'MCP' ? 'Empty: Tinfirm’s client metadata document, or it registers.' : ''
+          "
+          [error]="shownError(appForm.clientId)"
+        >
+          <input
+            hlmInput
+            id="app-client-id"
+            class="font-mono"
+            autocomplete="off"
+            spellcheck="false"
+            [formField]="appForm.clientId"
+          />
+        </app-field>
+        <app-field
+          name="Client secret"
+          for="app-client-secret"
+          [hint]="
+            s.app?.clientSecretSet
+              ? 'Empty keeps the stored one while the client ID stays. It is never shown again.'
+              : slack()
+                ? 'Slack’s sign-in needs it. It is never shown again.'
+                : 'Empty for a public client. It is never shown again.'
+          "
+          [error]="shownError(appForm.clientSecret)"
+        >
+          <input
+            hlmInput
+            id="app-client-secret"
+            type="password"
+            autocomplete="new-password"
+            [placeholder]="s.app?.clientSecretSet ? 'Stored. Type to replace it' : ''"
+            [formField]="appForm.clientSecret"
+          />
+        </app-field>
+        @if (slack()) {
+          <p class="text-muted-foreground text-[0.8125rem] text-pretty" data-testid="app-scopes">
+            Its scopes are those the manifest asks for:
+            <code class="font-mono break-all">{{ slackScopes }}</code>.
           </p>
-        </hlm-dialog-header>
-        <form id="app-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          <app-error-alert [message]="formError()" testId="app-form-error" />
-          <div hlmField>
-            <label hlmFieldLabel for="app-client-id">Client ID</label>
+        } @else {
+          <app-field
+            name="Scopes"
+            for="app-scopes"
+            hint="With a space between them. Empty: what Tinfirm needs there."
+            [error]="shownError(appForm.scopes)"
+          >
             <input
               hlmInput
-              id="app-client-id"
+              id="app-scopes"
               class="font-mono"
               autocomplete="off"
               spellcheck="false"
-              [formField]="appForm.clientId"
+              [placeholder]="'As ' + s.name + ' needs'"
+              [formField]="appForm.scopes"
             />
-            @if (s.kind === 'MCP') {
-              <p hlmFieldDescription>Empty: Tinfirm's client metadata document, or it registers.</p>
-            }
-            <hlm-field-error>{{ firstError(appForm.clientId) }}</hlm-field-error>
-          </div>
-          <div hlmField>
-            <label hlmFieldLabel for="app-client-secret">Client secret</label>
-            <input
-              hlmInput
-              id="app-client-secret"
-              type="password"
-              autocomplete="new-password"
-              [formField]="appForm.clientSecret"
-            />
-            <p hlmFieldDescription>
-              @if (s.app?.clientSecretSet) {
-                Empty keeps the stored secret while the client ID stays. It is never shown again.
-              } @else if (slack()) {
-                Slack's sign-in needs it. It is never shown again.
-              } @else {
-                Empty for a public client. It is never shown again.
-              }
-            </p>
-            <hlm-field-error>{{ firstError(appForm.clientSecret) }}</hlm-field-error>
-          </div>
-          @if (!slack()) {
-            <div hlmField>
-              <label hlmFieldLabel for="app-scopes">Scopes</label>
-              <input
-                hlmInput
-                id="app-scopes"
-                class="font-mono"
-                autocomplete="off"
-                spellcheck="false"
-                [formField]="appForm.scopes"
-              />
-              <p hlmFieldDescription>Space-separated. Empty: the kind's defaults.</p>
-              <hlm-field-error>{{ firstError(appForm.scopes) }}</hlm-field-error>
-            </div>
-          }
-        </form>
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="app-form"
-            data-testid="app-save"
-            [disabled]="appForm().submitting()"
-          >
-            @if (appForm().submitting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            @if (endpointsChanged()) {
-              Remove them and save
-            } @else {
-              Save the app
-            }
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+          </app-field>
+        }
+        @if (s.app?.authorizationEndpoint; as endpoint) {
+          <p class="text-muted-foreground text-[0.8125rem] text-pretty" data-testid="app-endpoint">
+            People sign in at <code class="font-mono break-all">{{ endpoint }}</code>.
+          </p>
+        }
+      </form>
+      @if (s.app) {
+        <button
+          panelFoot
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="text-destructive max-md:flex-1 md:me-auto"
+          data-testid="remove-app"
+          (click)="editOpen.set(false); removing.ask(s)"
+        >
+          Remove
+        </button>
+      }
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        [class]="s.app ? 'max-md:hidden' : 'max-md:flex-1'"
+        (click)="editOpen.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="app-form"
+        class="max-md:flex-1"
+        data-testid="app-save"
+        [disabled]="appForm().submitting()"
+      >
+        @if (appForm().submitting()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        {{ endpointsChanged() ? 'Remove them and save' : 'Save' }}
+      </button>
+    </app-panel>
 
     <app-confirm-dialog
-      [open]="removing.open()"
-      heading="Remove the app of {{ s.name }}?"
       confirmLabel="Remove the app"
+      confirmTestId="confirm-remove-app"
+      [open]="removing.open()"
+      [heading]="'Remove the app of ' + s.name + '?'"
       [busy]="removing.busy()"
       [error]="removing.error()"
       (confirm)="confirmRemove()"
@@ -361,7 +270,7 @@ export class SystemApp {
   /** The system after a change of its app. */
   readonly changed = output<ExternalSystem>();
 
-  protected readonly firstError = firstError;
+  protected readonly shownError = shownError;
   /** Whoever manages it sees the app; anyone else sees whether there is one. */
   protected readonly hasApp = computed(() => !!this.system().app || this.system().oauthAvailable);
   protected readonly appWhere = computed(() => systemKind(this.system().kind).appWhere);
@@ -402,7 +311,7 @@ export class SystemApp {
     maxLength(path.scopes, 2000, { message: 'At most 2000 characters.' });
   });
 
-  /** Opens the app's dialog: to set it up, or to change it. */
+  /** Opens the app: to set it up, or to change it. */
   openEdit(): void {
     const app = this.system().app;
     this.model.set({ clientId: app?.clientId ?? '', clientSecret: '', scopes: app?.scopes ?? '' });

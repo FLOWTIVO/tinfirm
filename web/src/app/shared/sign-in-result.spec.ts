@@ -23,7 +23,7 @@ describe('signInResult', () => {
     ${'refused'}          | ${'refused'}
     ${'site_not_granted'} | ${'Jira site'}
     ${'identity_in_use'}  | ${'someone else'}
-    ${'identity_shared'}  | ${'shared account'}
+    ${'identity_shared'}  | ${'one of the company’s own'}
     ${'already_linked'}   | ${'another Slack user'}
     ${'system_moved'}     | ${'moved to another endpoint'}
     ${'forbidden'}        | ${'no longer connect'}

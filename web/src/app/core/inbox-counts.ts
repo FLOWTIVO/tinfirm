@@ -1,7 +1,7 @@
 import { computed, inject, Injectable, resource } from '@angular/core';
 import { Api } from '../api/generated/api';
 import { getInbox } from '../api/generated/functions';
-import type { InboxCounts as Counts } from '../api/generated/models';
+import type { InboxCounts as Counts, InboxItem } from '../api/generated/models';
 import { CurrentCompany } from './current-company';
 
 /**
@@ -27,15 +27,18 @@ export class InboxCounts {
     this.inbox.hasValue() ? this.inbox.value()?.counts : undefined,
   );
 
+  /** What is in the caller's inbox, for a list that marks what asks for them; empty while unknown. */
+  readonly items = computed<readonly InboxItem[]>(() =>
+    this.inbox.hasValue() ? (this.inbox.value()?.items ?? []) : [],
+  );
+
   /** Open decisions, cards, rows of drafts and of findings: what the badge shows; 0 while unknown. */
   readonly needsYou = computed(() => {
     const counts = this.counts();
     if (!counts) return 0;
-    const rows =
-      this.inbox
-        .value()
-        ?.items.filter((item) => item.kind === 'DRAFTS' || item.kind === 'SECURITY_FINDINGS')
-        .length ?? 0;
+    const rows = this.items().filter(
+      (item) => item.kind === 'DRAFTS' || item.kind === 'SECURITY_FINDINGS',
+    ).length;
     return counts.decisions + counts.bindings + counts.accounts + rows;
   });
 

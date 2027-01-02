@@ -1,6 +1,6 @@
 # Systems: register and run them
 
-The public guides are [Register systems and lend their credentials](../../docs-site/content/admin-guide/systems.md) (https://docs.tinfirm.com/admin-guide/systems/) and [Receive webhooks](../../docs-site/content/admin-guide/webhooks.md) (https://docs.tinfirm.com/admin-guide/webhooks/), for a company's Owners and Admins; the variables an operator sets are in [Server configuration](../../docs-site/content/reference/configuration.md) (https://docs.tinfirm.com/reference/configuration/). This page keeps what the people who build Tinfirm need beyond them: the design and its sources, how Tinfirm calls each kind (API versions, token headers, the requests that check a token and test a system, the Sign-in app's endpoints), problem codes, audit events, the API, how polls, the webhook endpoint, the kill switch and the outbound guard work inside, and the troubleshooting that needs them.
+The public guides are [Add systems and lend their accounts](../../docs-site/content/admin-guide/systems.md) (https://docs.tinfirm.com/admin-guide/systems/) and [Receive webhooks](../../docs-site/content/admin-guide/webhooks.md) (https://docs.tinfirm.com/admin-guide/webhooks/), for a company's Owners and Admins; the variables an operator sets are in [Server configuration](../../docs-site/content/reference/configuration.md) (https://docs.tinfirm.com/reference/configuration/). This page keeps what the people who build Tinfirm need beyond them: the design and its sources, how Tinfirm calls each kind (API versions, token headers, the requests that check a token and test a system, the Sign-in app's endpoints), problem codes, audit events, the API, how polls, the webhook endpoint, the kill switch and the outbound guard work inside, and the troubleshooting that needs them.
 
 Managing a company system, its Sign-in app, its credentials and their lending is the permission `MANAGE_SYSTEMS` (OWNER and ADMIN). Every member reads a company system; a personal MCP server is its owner's alone ([mcp-servers.md, section 4](mcp-servers.md#4-personal-mcp-servers)).
 
@@ -34,7 +34,7 @@ The address and token each kind takes, and the permissions or scopes a token nee
 
 - A Jira Cloud base URL with a path is `400 INVALID_BASE_URL`, and so is a Linear one that is not `https://linear.app/{workspace}`.
 - A repository URL the system lists already is `409 DUPLICATE_REPOSITORY`. Adding and removing one is audited as `repository.added` and `repository.removed`.
-- Slack's and Microsoft Teams' base URLs are fixed. Their accounts are the bot, a credential lent to a service account on the **Bot** tab, and the links of members to their chat users ([chats.md](chats.md)).
+- Slack's and Microsoft Teams' base URLs are fixed. Their accounts are the bot, a credential lent to a service account on the **Setup** tab, and the links of members to their chat users ([chats.md](chats.md)).
 
 ## 3. The Sign-in app
 
@@ -83,8 +83,8 @@ by the runner host through the server. Setting it up, step by step, is in the ad
    `.github/workflows/`. Generate a private key and note the App's id.
 3. **Install the App** on the organisation or the account, with all repositories or the ones
    agents work in.
-4. **On the system's page**, under **GitHub App**, enter the App's id and paste the private key.
-5. **Add credential › GitHub App installation**, pick the installation, and lend the credential to
+4. **On the system's page**, in the row **GitHub App** of its **Setup** tab, enter the App's id and paste the private key.
+5. **Add an account › GitHub App**, pick the installation, and lend the credential to
    groups or service accounts as any other.
 
 Inside:
@@ -154,7 +154,7 @@ installation's credential), `409 GITHUB_APP_REQUIRED`, `409 DUPLICATE_INSTALLATI
 
 ## 4. Credentials
 
-Adding a credential, its states and its menu, and lending it to groups and service accounts are in [Add a credential](../../docs-site/content/admin-guide/systems.md#add-a-credential), [Keep a credential working](../../docs-site/content/admin-guide/systems.md#keep-a-credential-working) and [Lend a credential](../../docs-site/content/admin-guide/systems.md#lend-a-credential). The account model and how a conversation picks an account are in [accounts.md](accounts.md). Inside:
+The app calls a credential one of the company's **accounts** on the system. Adding one, its states and what one does with it, and lending it to groups and service accounts are in [Add an account](../../docs-site/content/admin-guide/systems.md#add-an-account), [Keep an account working](../../docs-site/content/admin-guide/systems.md#keep-an-account-working) and [Lend an account](../../docs-site/content/admin-guide/systems.md#lend-an-account). The account model and how a conversation picks an account are in [accounts.md](accounts.md). Inside:
 
 - **Who holds them**: a company Jira, Linear, GitHub, GitLab, Bitbucket, Git or MCP server. A personal MCP server holds none (`400 PERSONAL_SYSTEM`: only its owner's own account acts there), nor does a webhook. A chat system's bot is a credential, marked **Chat bot** and managed only under **Bot** ([chats.md](chats.md)).
 - **Problems**: `409 DUPLICATE_CREDENTIAL_NAME` (a name the system has, ignoring case), `400 ACCOUNT_REFUSED` with the system's reason (a token the "who am I" of section 2 refuses), `409 IDENTITY_IN_USE` (the user is a member's own account: [accounts.md, section 7](accounts.md#7-one-identity-per-system)), `409 SYSTEM_PAUSED`, `409 DUPLICATE_GRANT` (a credential lent to a group twice).
@@ -188,13 +188,13 @@ What **Test** uses, what it says and the status labels are in [Test a system](..
 
 ### 5.1 Status
 
-| `status` | Systems list | System page | Set by |
-|---|---|---|---|
-| `NEW` | **Not tested yet** | **Not tested yet** | Registration; an MCP server's new endpoint |
-| `OK` | **Reachable** | **Ready** | A test that passed; an MCP server's **Refresh tools**, or a read of Tinfirm's own, that read the catalogue, or that found the server asking for a credential when none was given |
-| `ERROR` | **Unreachable**, the error as its tooltip | **Error** | A test that failed; an MCP server's refresh, or a read of Tinfirm's own, that could not read the catalogue |
+| `status` | The app says | Set by |
+|---|---|---|
+| `NEW` | **Not tested yet** | Registration; an MCP server's new endpoint |
+| `OK` | **Reachable** | A test that passed; an MCP server's **Refresh** of its tools, or a read of Tinfirm's own, that read the catalogue, or that found the server asking for a credential when none was given |
+| `ERROR` | **Unreachable** (a feed: **Last read failed**), with the error | A test that failed; an MCP server's refresh, or a read of Tinfirm's own, that could not read the catalogue |
 
-`ERROR` clears at the next test that passes, or an MCP server's next refresh that reads. A paused system shows **Paused** instead. Polls do not change the status: their errors show on the poll (section 6).
+`ERROR` clears at the next test that passes, or an MCP server's next refresh that reads. A paused system shows **Paused** instead. While the status is not `ERROR`, what waits for the reader comes before it: an account that stopped working, events that no longer arrive, tools to confirm, a chat without its bot. A webhook system says **Secret set** and a Git server **Set up**, as neither is tested; a feed's own page says when it was last read. Polls do not change the status: their errors show on the poll (section 6).
 
 ## 6. Polls
 

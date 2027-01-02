@@ -76,6 +76,7 @@ import com.flowtivo.tinfirm.system.ChatSystemInfo;
 import com.flowtivo.tinfirm.system.ChatSystemTests;
 import com.flowtivo.tinfirm.system.Feeds;
 import com.flowtivo.tinfirm.system.SystemAccounts;
+import com.flowtivo.tinfirm.system.SystemAgents;
 import com.flowtivo.tinfirm.system.SystemCalls;
 import com.flowtivo.tinfirm.system.SystemEvents;
 import com.flowtivo.tinfirm.system.SystemKind;
@@ -206,6 +207,8 @@ class SystemService {
 
     private final FeedsImpl feeds;
 
+    private final SystemAgents agents;
+
     SystemService(SystemStore store, SystemAccess access, SystemClients clients, CompanyAccessGuard guard,
             Principals principals, SecretWriter secrets, SystemAccounts accounts, AuditLog auditLog,
             ApplicationEventPublisher events, SystemMapper mapper, PlatformTransactionManager transactionManager,
@@ -213,7 +216,9 @@ class SystemService {
             ObjectProvider<ChatSystemTests> chatTests, WebhookSystemsImpl webhookSystems,
             ObjectProvider<WebhookLimits> webhookLimits, OutboundProperties outbound,
             ObjectProvider<GitHubAppService> gitHubApps, Networks networks, CatalogueWriter catalogues,
-            CatalogueReadStore catalogueReads, CatalogueStore catalogue, FeedTokens feedTokens, FeedsImpl feeds) {
+            CatalogueReadStore catalogueReads, CatalogueStore catalogue, FeedTokens feedTokens, FeedsImpl feeds,
+            SystemAgents agents) {
+        this.agents = agents;
         this.feedTokens = feedTokens;
         this.feeds = feeds;
         this.catalogue = catalogue;
@@ -1805,16 +1810,21 @@ class SystemService {
      * @param testers   the names of who ran their last tests, by principal: read when shown, never stored, so a deleted
      *                  user reads as one ({@link Principals#displayNames})
      * @param toConfirm how many tools of each MCP server have no confirmed effect; absent for none
+     * @param agents    how many agents use each of the company's systems; absent for none
      */
-    private record Managing(Map<UUID, String> testers, Map<UUID, Integer> toConfirm) {
+    private record Managing(Map<UUID, String> testers, Map<UUID, Integer> toConfirm, Map<UUID, Integer> agents) {
     }
 
     private Managing managing(SystemAccess.Caller caller, List<SystemStore.SystemRow> systems) {
         Set<UUID> testers = new java.util.HashSet<>();
         Set<UUID> catalogued = new java.util.HashSet<>();
+        Set<UUID> used = new java.util.HashSet<>();
         for (SystemStore.SystemRow system : systems) {
             if (!manages(caller, system)) {
                 continue;
+            }
+            if (!system.personal()) {
+                used.add(system.id());
             }
             if (system.lastTest() != null && system.lastTest().byPrincipalId() != null) {
                 testers.add(system.lastTest().byPrincipalId());
@@ -1824,7 +1834,8 @@ class SystemService {
             }
         }
         return new Managing(testers.isEmpty() ? Map.of() : principals.displayNames(caller.companyId(), testers),
-                catalogued.isEmpty() ? Map.of() : catalogue.toConfirm(caller.companyId(), catalogued));
+                catalogued.isEmpty() ? Map.of() : catalogue.toConfirm(caller.companyId(), catalogued),
+                used.isEmpty() ? Map.of() : agents.count(caller.companyId(), used));
     }
 
     /**
@@ -1880,6 +1891,7 @@ class SystemService {
             .feedToken(manages && system.kind() == SystemKind.FEED ? feedToken(system) : null)
             .toolsToConfirm(manages && system.kind().hasCatalogue()
                     ? managing.toConfirm().getOrDefault(system.id(), 0) : null)
+            .agents(manages && !system.personal() ? managing.agents().getOrDefault(system.id(), 0) : null)
             .lastTest(lastTest(system, manages, managing.testers()));
     }
 

@@ -5,7 +5,7 @@ import { capacityValues } from './capacity-select';
 import {
   coldStart,
   poolCeilingNote,
-  poolDayTicks,
+  poolDay,
   poolDraft,
   poolDraftProblems,
   poolNow,
@@ -27,17 +27,17 @@ function pool(overrides: Partial<RunnerHostPool> = {}): RunnerHostPool {
 
 describe('pool view', () => {
   it('reads the count now and its next change in the pool’s zone, with the reader’s own time', () => {
-    expect(poolNow(pool(), PRAGUE, MONDAY_MORNING)).toBe('Now none ready until 08:00, then 2.');
+    expect(poolNow(pool(), PRAGUE, MONDAY_MORNING)).toBe('None until 08:00, then 2.');
     // From Saturday the change is on another day.
     expect(poolNow(pool(), PRAGUE, new Date('2026-10-17T10:00:00Z'))).toBe(
-      'Now none ready until Mon 08:00, then 2.',
+      'None until Mon 08:00, then 2.',
     );
     expect(poolNow(pool(), 'America/New_York', MONDAY_MORNING)).toBe(
-      'Now none ready until 08:00 Prague, 02:00 your time, then 2.',
+      'None until 08:00 Prague, 02:00 your time, then 2.',
     );
     // London is an hour behind Prague, the same day.
     expect(poolNow(pool(), 'Europe/London', MONDAY_MORNING)).toBe(
-      'Now none ready until 08:00 Prague, 07:00 your time, then 2.',
+      'None until 08:00 Prague, 07:00 your time, then 2.',
     );
     expect(zoneCity('America/New_York')).toBe('New York');
     expect(zoneCity('UTC')).toBe('UTC');
@@ -50,15 +50,11 @@ describe('pool view', () => {
     });
     expect(poolZone(ownZones, PRAGUE)).toBe('Asia/Tokyo');
     expect(poolZone(pool({ settings: null }), PRAGUE)).toBe(PRAGUE);
-    expect(poolNow(pool({ readyTarget: 1, next: null }), PRAGUE, MONDAY_MORNING)).toBe(
-      'Always 1 ready.',
-    );
-    expect(poolNow(pool({ readyTarget: 0, next: null }), PRAGUE)).toBe(
-      'No sandbox waits ready at any time.',
-    );
+    expect(poolNow(pool({ readyTarget: 1, next: null }), PRAGUE, MONDAY_MORNING)).toBe('Always 1.');
+    expect(poolNow(pool({ readyTarget: 0, next: null }), PRAGUE)).toBe('None at any time.');
     // A new pool host keeps none until an admin opts in (ADR-0099).
     expect(poolNow(pool({ settings: null, next: null }), PRAGUE)).toBe(
-      'No sandbox waits ready: each run starts its own.',
+      'Not set up: each run starts its own.',
     );
   });
 
@@ -85,11 +81,11 @@ describe('pool view', () => {
     expect(coldStart({ ...status, coldStartP90Seconds: 45 })).toBe('45 s');
     expect(coldStart({ ...status, coldStartP90Seconds: 120 })).toBe('2 min');
     expect(coldStart({ ...status, coldStartP90Seconds: null })).toBeNull();
-    expect(poolServed(status)).toBe('Last 24 hours: 7 runs took a ready sandbox, 2 started cold.');
+    expect(poolServed(status)).toBe('Last 24 hours: 7 runs took a ready one, 2 started cold.');
     expect(poolServed({ ...status, servedReady: 1 })).toContain('1 run took');
   });
 
-  it('draws the week the server computed, with the days of the reader’s zone', () => {
+  it('reads the week the server computed', () => {
     const segments = poolSegments(pool().week, PRAGUE, MONDAY_MORNING);
     expect(segments.map((s) => s.label)).toEqual([
       'Now to 08:00: none ready',
@@ -99,12 +95,29 @@ describe('pool view', () => {
     expect(segments.map((s) => s.count)).toEqual([0, 2, 0]);
     expect(segments.reduce((sum, s) => sum + s.share, 0)).toBeCloseTo(1);
     expect(segments[1].share).toBeCloseTo(10 / 168);
+  });
 
-    // Midnights in Prague, the last one after the change back on Sunday 25 October.
-    const ticks = poolDayTicks(pool().week, PRAGUE);
-    expect(ticks.map((t) => t.label)).toEqual(['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon']);
-    expect(ticks[0].share).toBeCloseTo(17 / 168);
-    expect(ticks[6].share).toBeCloseTo(162 / 168);
+  it('draws today in the zone hour by hour, the hours that have passed as next week has them', () => {
+    // Monday at 12:30 in Prague: the server's week starts then.
+    const noon = new Date('2026-10-19T10:30:00Z');
+    const week = [
+      { at: noon.toISOString(), readyTarget: 2 },
+      { at: '2026-10-19T16:30:00Z', readyTarget: 0 },
+      // The next Monday, an hour later after the change back from summer time.
+      { at: '2026-10-26T07:00:00Z', readyTarget: 2 },
+    ];
+    const hours = poolDay(week, PRAGUE, noon);
+    expect(hours).toHaveLength(24);
+    expect(hours.filter((h) => h.now).map((h) => h.label)).toEqual(['12:00 to 13:00: 2 ready']);
+    expect(hours[18].label).toBe('18:00 to 19:00: 2 ready');
+    expect(hours[19].label).toBe('19:00 to 20:00: none ready');
+    expect(hours[3].count).toBe(0);
+    expect(hours[11].count).toBe(2);
+    expect(hours[23].label).toBe('23:00 to 00:00: none ready');
+    // The day the clock goes back has 25 hours.
+    const back = new Date('2026-10-25T09:00:00Z');
+    expect(poolDay([{ at: back.toISOString(), readyTarget: 1 }], PRAGUE, back)).toHaveLength(25);
+    expect(poolDay([], PRAGUE, noon)).toEqual([]);
   });
 
   it('starts a new schedule from working days 08:00 to 18:00, in the reader’s zone', () => {
@@ -158,11 +171,11 @@ describe('pool view', () => {
     );
     expect(Object.fromEntries(problems)).toEqual({
       zone: 'Choose a time zone, e.g. Europe/Prague.',
-      readyDefault: 'Choose a number from 0 to 8, the host’s slots.',
+      readyDefault: 'Choose a number from 0 to 8, the runs it takes at a time.',
       'windows.0.days': 'Choose at least one day.',
-      'windows.0.time': 'A window ends at another time than it starts.',
-      'windows.0.ready': 'Choose a number from 0 to 8, the host’s slots.',
-      'windows.0.zone': 'Choose a time zone, or the pool’s.',
+      'windows.0.time': 'It ends at another time than it starts.',
+      'windows.0.ready': 'Choose a number from 0 to 8, the runs it takes at a time.',
+      'windows.0.zone': 'Choose a time zone, or none.',
       'windows.1.time': 'Give a start and an end, 00:00 to 23:59.',
     });
   });

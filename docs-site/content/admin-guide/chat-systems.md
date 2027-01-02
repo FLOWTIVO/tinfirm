@@ -1,6 +1,6 @@
 # Set up Slack and Microsoft Teams
 
-Connect a Slack workspace or a Microsoft Teams tenant to your company, so that members can write to Tinfirm's bot and mention it in channels. This page is for the Owners and Admins who register the chat systems. What members then do is in [Talk to agents in Slack and Microsoft Teams](../user-guide/chats.md).
+Connect a Slack workspace or a Microsoft Teams tenant to your company, so that members can write to Tinfirm's bot and mention it in channels. This page is for the Owners and Admins who add the chat systems. What members then do is in [Talk to agents in Slack and Microsoft Teams](../user-guide/chats.md).
 
 ## How it works
 
@@ -17,11 +17,11 @@ Agents act as the person who writes, or with the trigger's accounts, never as th
 
 ## Before you start
 
-- **A service account for the bot.** Create one on **Service accounts** that borrows nothing else, such as `svc-slack-bot`: [Service accounts](service-accounts.md).
+- **A service account for the bot.** Create one under **Systems**, **Service accounts**, that borrows nothing else, such as `svc-slack-bot`: [Service accounts](service-accounts.md).
 - **Tinfirm reachable from the internet**, for Teams and for Slack's Events API. Slack's Socket Mode needs only outbound connections. Your operator routes `/api/chat/…` to the server and lets it reach Slack or Microsoft: [What your operator must allow](#what-your-operator-must-allow).
 - **The rights to create an app** in your Slack workspace, or an Azure Bot in your Microsoft Entra tenant.
 
-## Register a Slack workspace
+## Add a Slack workspace
 
 ### Choose how events arrive
 
@@ -34,51 +34,51 @@ Agents act as the person who writes, or with the trigger's accounts, never as th
 
 Choose Socket Mode for a Tinfirm behind a firewall.
 
-### Register the Slack app
+### Set up the Slack app
 
-1. On **Systems**, choose **Register a system**. Under **Chats**, choose **Slack**, then **Next**. Give it a **Name**, then **Next**. Under **How events arrive**, choose **Events API** or **Socket Mode**, then **Register**.
-2. On the system's **Overview**, under **Slack app**, choose **Download the manifest**. At api.slack.com, create an app from this manifest and install it in your workspace. The manifest asks for the bot's scopes, the events of direct messages, mentions and channels, the buttons, and the user scopes of the [`history` tool](#slacks-history-tool). Its URLs are made from Tinfirm's public address: if that changes, download the manifest again.
-3. Under **Secrets**, choose **Store** for what your choice needs:
+1. Open **Systems**, choose **Add a system**, and under **Chats** choose **Slack**. Give it a **Name**, choose under **How events arrive** **Events API** or **Socket Mode**, and choose **Add**.
+2. On the system's **Setup** tab, open **The app in Slack** and choose **Download the manifest**. At api.slack.com, create an app from this manifest and install it in your workspace. The manifest asks for the bot's scopes, the events of direct messages, mentions and channels, the buttons, and the user scopes of the [`history` tool](#slacks-history-tool). Its URLs are made from Tinfirm's public address: if that changes, download the manifest again.
+3. On **Setup**, open what your choice needs and store it:
     - **Signing secret**, from the app's Basic Information › App Credentials › Signing Secret;
     - **App-level token**, from Basic Information › App-Level Tokens: an `xapp-` token with `connections:write`. With Socket Mode, also turn Socket Mode on in the app's settings.
 
-    Tinfirm keeps it in its vault and never shows it again. Each row says **Stored** or **Not stored**.
-4. With the Events API, the Overview shows the **Events request URL** and the **Interactivity request URL**, which the manifest already sets. Slack checks the events URL with a signed request, which passes only once the signing secret is stored: if Slack checked it before, verify it again on the app's Event Subscriptions page.
-5. On the **Bot** tab, [set the bot](#set-the-bot) with the app's Bot User OAuth Token.
-6. Choose **Test**. It checks the bot, the stored secret and, with Socket Mode, that a connection opens.
+    Tinfirm keeps it in its vault and never shows it again. The line of each says whether it is stored.
+4. With the Events API, **The app in Slack** shows the **Events request URL** and the **Interactivity request URL**, which the manifest already sets. Slack checks the events URL with a signed request, which passes only once the signing secret is stored: if Slack checked it before, verify it again on the app's Event Subscriptions page.
+5. On **Setup**, open **Bot** and [set the bot](#set-the-bot) with the app's Bot User OAuth Token.
+6. Choose **Test**, behind the three dots. It checks the bot, the stored secret and, with Socket Mode, that a connection opens.
 7. Invite the bot to the channels where channel triggers should answer.
 8. Optionally, set up the [sign-in app](#slacks-history-tool), so that agents can read channels.
 
-To change how events arrive later, choose **Change** beside **Events arrive by** on the Overview, then store the secret the new way needs.
+To change how events arrive later, open **Events arrive by** on **Setup**, then store the secret the new way needs.
 
-## Register a Microsoft Teams tenant
+## Add a Microsoft Teams tenant
 
 Teams always posts to Tinfirm, so Tinfirm must be reachable from the internet.
 
 1. In Azure, create a single-tenant Azure Bot with the Teams channel on. Note its Microsoft App ID and your tenant ID, and create a client secret of its app (Certificates & secrets): it is the bot's app password.
-2. On **Systems**, choose **Register a system**, then **Microsoft Teams** under **Chats**, and **Next**. Give it a **Name**, then **Next**. Enter the **Tenant ID** and the **Microsoft App ID**, then **Register**. Neither can change later. A second system of the same tenant is refused.
-3. The **Overview** shows the **Messaging endpoint**. Set it in the Azure Bot's Configuration › Messaging endpoint.
-4. On the **Bot** tab, [set the bot](#set-the-bot) with the **App password**.
-5. On the Overview, choose **Download the app package** and upload it to Teams. Add the app to the teams whose channels should have channel triggers. The package installs the bot in personal chats and in teams, without files.
-6. Choose **Test**. It asks Microsoft for a token with the app password.
+2. Open **Systems**, choose **Add a system**, and under **Chats** choose **Teams**. Give it a **Name**, enter the **Tenant ID** and the **Microsoft App ID**, and choose **Add**. Neither ID can change later. A second system of the same tenant is refused.
+3. On the system's **Setup** tab, open **The app in Teams**. It shows the **Messaging endpoint**: set it in the Azure Bot's Configuration › Messaging endpoint.
+4. On **Setup**, open **Bot** and [set the bot](#set-the-bot) with the **App password**.
+5. In **The app in Teams**, choose **Download the app package** and upload it to Teams. Add the app to the teams whose channels should have channel triggers. The package installs the bot in personal chats and in teams, without files.
+6. Choose **Test**, behind the three dots. It asks Microsoft for a token with the app password.
 
 Tinfirm learns a team's channels from what Teams sends it: the bot added, a channel created, renamed or deleted, and mentions of the bot. A Teams system has no sign-in app, no tools and no files.
 
 ## Set the bot
 
-The bot is a credential of the chat system, named **Bot**, that a service account borrows. It is used only to receive and post in the chat.
+The bot is an account on the chat system that a service account borrows. It is used only to receive and post in the chat.
 
-1. On the system's **Bot** tab, choose **Set the bot**.
-2. Choose the **Service account**.
+1. Choose **Set the bot**, on the system's page while it has none, or open **Bot** on the **Setup** tab.
+2. Choose the service account that borrows it.
 3. Paste the **Bot token** (Slack, `xoxb-…`, from OAuth & Permissions after installing the app) or the **App password** (Teams).
-4. Choose **Check and set**. Tinfirm checks the token with Slack or Microsoft before it keeps it. On Slack, the token's workspace becomes the system's, and stays fixed.
+4. Choose **Set the bot**. Tinfirm checks the token with Slack or Microsoft before it keeps it. On Slack, the token's workspace becomes the system's, and stays fixed.
 
-The **Bot** tab then shows who it is **Borrowed by**, the **Credential**, and the bot's **Bot user** and **Workspace** (Slack) or **Microsoft App ID** (Teams). Among the system's credentials on the Overview, it is marked **Chat bot**.
+**Bot** then shows who borrows it, its account, and the bot's user and workspace (Slack) or its Microsoft App ID (Teams).
 
-- **Replace the bot token** (or **Replace the app password**) keeps the same service account. To move the bot to another service account, remove it first.
-- **Remove** deletes the credential and its token. Until a bot is set again, what people write to Tinfirm in the chat is checked and dropped, and never answered later. Open conversations stay, readable in the app.
+- **A new token** (or app password), pasted in the same panel, keeps the same service account. To move the bot to another service account, remove it first.
+- **Remove the bot** deletes the account and its token. Until a bot is set again, what people write to Tinfirm in the chat is checked and dropped, and never answered later. Open conversations stay, readable in the app.
 
-The bot carries messages and nothing else. It is never lent to a group, named in a trigger's accounts, used by a conversation or by a tool, and it changes only on the **Bot** tab. Its service account cannot borrow another credential of the same system, and cannot be deleted until the bot is removed.
+The bot carries messages and nothing else. It is never lent to a group, named in a trigger's accounts, used by a conversation or by a tool, and it changes only under **Setup**, **Bot**. Its service account cannot borrow another account on the same system, and cannot be deleted until the bot is removed.
 
 | The bot is refused when | What to do |
 |---|---|
@@ -94,20 +94,19 @@ The bot carries messages and nothing else. It is never lent to a group, named in
 
 | Tab | What it holds |
 |---|---|
-| **Overview** | The health strip (the last test, an error or the pause; **Bot: set** or **Bot: not set**); the Slack app or the Teams app, with its download, its URLs and Slack's secrets; the system's credentials; on Slack, the **Sign-in app** |
-| **Bot** | The bot: the service account that borrows it, its credential, and its identity in Slack or Teams |
-| **Channels** | The channels the bot is in: public ones, and the private ones you are in yourself. Each with its kind, the channel triggers on it, and why no trigger may answer there (archived, shared with another organisation, unavailable) |
+| **Channels** | The channels the bot is in: public ones, and the private ones you are in yourself. Those where a trigger answers, then those without one, then those where none may answer and why (archived, shared with another organisation, unavailable) |
+| **Accounts** | Slack only: the company's accounts on Slack, for the `history` tool |
 | **Tools** | Slack only: `history` |
-| **Triggers** | The system's channel triggers |
+| **Setup** | The bot, the app in Slack or Teams with its download and its addresses, how events arrive, Slack's secrets, the **Sign-in app** on Slack, and the system's channel **Triggers** |
 
 ## Slack's history tool
 
 A Slack system offers agents one tool, `history`: a read of a channel's latest messages, or of a thread's replies, at most 100 a call. It never reads with the bot's token, only with the conversation's own Slack account:
 
-- in a member's personal conversation, the member's own Slack account, which they connect with **Sign in to Slack** under **Accounts**;
-- in a channel trigger's conversation, the Slack account its accounts name: the author's own, or a credential a service account borrows, added on the system's page by signing in. There, `history` reads only the thread the agent was asked in, since anyone in the channel may ask.
+- in a member's personal conversation, the member's own Slack account, which they connect by signing in on their page **You**;
+- in a channel trigger's conversation, the Slack account its accounts name: the author's own, or one a service account borrows, added on the system's page by signing in. There, `history` reads only the thread the agent was asked in, since anyone in the channel may ask.
 
-For anyone to sign in, set up the **Sign-in app** on the Overview: **Set up the app** with the Slack app's client ID and client secret (Basic Information). The manifest already holds the callback URL, and the scopes are fixed: `channels:history groups:history`. Without it, the Overview says **Sign-in app: not set up — nobody signs in, so agents cannot read its channels**.
+For anyone to sign in, open **Sign-in app** on **Setup** and enter the Slack app's client ID and client secret (Basic Information). The manifest already holds the callback URL, and the scopes are fixed: `channels:history groups:history`. Without it, **Sign-in app** says that agents cannot read channels as a person.
 
 An agent uses `history` once its editor adds the Slack system to it and allows the tool. A Teams system offers no tool.
 
@@ -150,7 +149,7 @@ When the bot is removed, its token is refused, or its service account is suspend
 
 A trigger whose channels are all unavailable waits too: **Waits: the bot is in none of its channels**.
 
-When Slack or Microsoft refuses the bot's token twice, the system turns **Unreachable**, with **The platform refused the bot: …**, and the Owners' and Admins' inbox shows **The bot of … no longer works**. Replace the token on the **Bot** tab.
+When Slack or Microsoft refuses the bot's token twice, the system turns **Unreachable**, with **The platform refused the bot: …**, and the Owners' and Admins' inbox shows **The bot of … no longer works**. Store a new token under **Setup**, **Bot**.
 
 ## Kill switches
 
@@ -181,8 +180,8 @@ The bot serves the members of the workspace or tenant only:
 
 | The page says | Cause | Fix |
 |---|---|---|
-| **The platform refused the bot: …** | The token was revoked or rotated in Slack, or the Azure app's client secret expired | **Replace the bot token** or **Replace the app password** on the **Bot** tab |
-| **Slack: app_uninstalled** or **Slack: tokens_revoked** | The Slack app was uninstalled, or its tokens revoked | Install the app again, then replace the bot token |
+| **The platform refused the bot: …** | The token was revoked or rotated in Slack, or the Azure app's client secret expired | Paste a new token or app password under **Setup**, **Bot** |
+| **Slack: app_uninstalled** or **Slack: tokens_revoked** | The Slack app was uninstalled, or its tokens revoked | Install the app again, then paste its new bot token |
 | **Slack stopped sending events** | Events API only: Tinfirm could not take Slack's events for a while, and has received none for 30 minutes since. Slack disables an app's event subscriptions when deliveries keep failing | Re-enable them on the app's Event Subscriptions page. The next event Tinfirm stores clears it |
 | A failed test naming a missing bot, signing secret or app-level token | What it names | Set it, then **Test again** |
 | A failed test: **Slack did not open a Socket Mode connection: …** | Socket Mode is off in the app, or the server does not reach Slack | Turn Socket Mode on; ask your operator about the egress |
@@ -191,7 +190,7 @@ When the bot answers nothing:
 
 | Look at | Fix |
 |---|---|
-| **Bot: not set** on the system's page, or its service account suspended | Set or replace the bot; resume the service account |
+| **No bot yet** on the system's page, or its service account suspended | Set the bot; resume the service account |
 | The system is paused | **Resume** it |
 | Every agent of the company is stopped, on **Kill switches** | Lift the stop |
 | A channel without a trigger: the bot answers **No agent answers in this channel.** | Add a channel trigger, or make one the channel's default |

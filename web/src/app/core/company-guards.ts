@@ -47,6 +47,13 @@ export const companySpendGuard: CanActivateFn = companyAccessGuard(
 );
 
 /**
+ * The list of systems is for who manages the company; a page under it opens for every member, who
+ * reaches their own MCP server's from Accounts (the server answers 404 for the others).
+ */
+export const companySystemsGuard: CanActivateFn = (route, state) =>
+  route.firstChild ? true : companyAdminGuard(route, state);
+
+/**
  * Pages about one's own principal (accounts, budget, personal runner hosts; starting a
  * conversation): every member, never an instance admin who is not one.
  */

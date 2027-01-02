@@ -80,6 +80,15 @@ export function aServiceIdentity(overrides: Partial<ServiceIdentity> = {}): Serv
     status: 'ACTIVE',
     usableByMe: false,
     userGroups: [aGroupRef()],
+    actsIn: [
+      {
+        systemId: IDS.github,
+        systemName: 'GitHub',
+        bot: false,
+        status: 'OK',
+        enabled: true,
+      },
+    ],
     createdAt: AT.earlier,
     updatedAt: AT.earlier,
     ...overrides,

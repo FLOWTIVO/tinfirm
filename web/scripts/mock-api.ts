@@ -4,28 +4,23 @@ import {
   aBorrowedCredential,
   aCompany,
   aConversation,
-  aGrantChoice,
   aGroup,
   aGroupRef,
   aHold,
   aJiraSystem,
   aModelAccess,
-  aMyAccount,
   anAgent,
   anAgentSummary,
   anErasurePreview,
   anInbox,
-  aPersonalRunnerHost,
   aRetention,
   aRetentionPreview,
   aRun,
-  aRunnerHost,
   aServiceIdentity,
   aSubscription,
   aSystem,
   aSystemCredential,
   aSystemCredentialList,
-  aSystemRef,
   aSystemRepository,
   aSystemTool,
   aWebhookDelivery,
@@ -38,7 +33,12 @@ import {
   runEvents,
   toolCall,
 } from '../src/app/testing/fixtures';
+import { MY_ACCOUNTS } from './mock-accounts';
+import { HOSTS } from './mock-hosts';
+import { serviceAccountAnswers } from './mock-service-accounts';
 import { type Answer, answersPath, setupAnswers } from './mock-setup';
+import { systemAnswers } from './mock-systems';
+import { triggerAnswers } from './mock-triggers';
 
 /**
  * The API the screenshots run against: the fixtures of the component specs, answered by
@@ -55,6 +55,9 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
   const company = `/api/companies/${IDS.company}`;
   const unknown: string[] = [];
   const answers: Answer[] = [
+    ...serviceAccountAnswers(company),
+    ...systemAnswers(company),
+    ...triggerAnswers(company),
     ...setupAnswers(company),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],
@@ -87,19 +90,16 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     ],
     [new RegExp(`^${company}/conversations/${IDS.conversation}$`), () => aConversation()],
     // Accounts (W1): the reader's accounts, budget and personal runner hosts.
+    [new RegExp(`^${company}/me/accounts$`), () => ({ items: MY_ACCOUNTS })],
+    [new RegExp(`^${company}/me/chat$`), () => ({ defaultAgentId: IDS.agent })],
     [
-      new RegExp(`^${company}/me/accounts$`),
+      new RegExp(`^${company}/assistant$`),
       () => ({
-        items: [
-          aMyAccount(),
-          aMyAccount({
-            system: aSystemRef({ id: IDS.jira, name: 'Jira', handle: 'jira', kind: 'JIRA_DC' }),
-            account: null,
-            binding: 'GRANTED',
-            grants: [aGrantChoice()],
-            oauthAvailable: false,
-          }),
-        ],
+        enabled: true,
+        state: 'READY',
+        agentId: 'agent-assistant',
+        dailyCapUsd: 2,
+        spentTodayUsd: 0,
       }),
     ],
     [new RegExp(`^${company}/system-settings$`), () => ({ personalMcpServers: true })],
@@ -124,12 +124,9 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     ],
     [
       new RegExp(`^${company}/me/model-access$`),
-      () => aModelAccess({ subscriptions: [aSubscription()] }),
+      () => aModelAccess({ subscriptions: [aSubscription()], canEnterOwnKey: true }),
     ],
-    [
-      new RegExp(`^${company}/runner-hosts$`),
-      () => ({ items: [aRunnerHost(), aPersonalRunnerHost()] }),
-    ],
+    [new RegExp(`^${company}/runner-hosts$`), () => ({ items: HOSTS })],
     // The company's own key (ADR-0065), with its own budget, and the model that tidies memories.
     [
       new RegExp(`^${company}/model-access/company-key$`),
@@ -189,7 +186,6 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
         ],
       }),
     ],
-    [new RegExp(`^${company}/service-identities$`), () => ({ items: [aServiceIdentity()] })],
     [new RegExp(`^${company}/service-identities/${IDS.svcReader}$`), () => aServiceIdentity()],
     [
       new RegExp(`^${company}/service-identities/[^/]+/credentials$`),
