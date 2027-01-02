@@ -544,37 +544,44 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     const admin = await api('admin');
     try {
       await openPage(page, appPath('/settings'), 'Settings');
-      const setting = page.getByTestId('personal-mcp');
-      const toggle = setting.getByRole('switch', { name: 'Members’ own MCP servers' });
+      const sections = page.getByRole('navigation', { name: 'Sections of the settings' });
+      const members = sections.getByRole('link', { name: /What members may use/ });
+      await expect(members).toContainText('Their own MCP servers');
+      await check(page, testInfo, 'settings');
+      await members.click();
+      await expect(
+        page.getByRole('heading', { level: 1, name: 'What members may use' }),
+      ).toBeVisible();
+      const toggle = page.getByRole('switch', { name: 'Members’ own MCP servers' });
       await expect(toggle).toHaveAttribute('aria-checked', 'true');
       // Turning it off asks first, and the question says what off does.
       await toggle.click();
       const question = page.getByRole('alertdialog');
-      await expect(question).toContainText('The servers members registered stay');
+      await expect(question).toContainText('The servers members added stay');
       await question.getByRole('button', { name: 'Turn off' }).click();
       await expect(toggle).toHaveAttribute('aria-checked', 'false');
-      await expect(setting.getByTestId('personal-mcp-state')).toHaveText('Off');
       // The switch shows the choice at once; the server has it when the save returns.
       await expect
         .poll(async () => (await admin.get(apiPath('/system-settings'))).personalMcpServers)
         .toBe(false);
-      await check(page, testInfo, 'settings');
+      await check(page, testInfo, 'settings-members');
+      await expect(toggle).toBeEnabled();
       await toggle.click();
       await expect(toggle).toHaveAttribute('aria-checked', 'true');
 
-      // How people sign in is the deployment's configuration (ADR-0075): the Sign-in section shows the company's
-      // providers read-only (ADR-0086), then SCIM provisioning (ADR-0087), which this deployment does not allow for
-      // the company.
-      const sections = page.getByRole('navigation', { name: 'Sections of the settings' });
+      // A phone opens a section over the list, and leads back to it; a wide screen has both.
+      const back = async () => {
+        if (!(await sections.isVisible())) await page.getByTestId('page-back').click();
+      };
+      // How people sign in is the deployment's configuration (ADR-0075): Sign-in shows the company's providers
+      // read-only (ADR-0086), and leads to SCIM (ADR-0087), which this deployment does not allow for the company.
+      await back();
       await sections.getByRole('link', { name: /Sign-in/ }).click();
-      await expect(
-        page.getByRole('heading', { level: 2, name: 'Identity providers' }),
-      ).toBeVisible();
-      await expect(
-        page.getByRole('heading', { level: 2, name: /SCIM provisioning/ }),
-      ).toBeVisible();
+      await expect(page.getByTestId('sign-in-no-providers')).toBeVisible();
+      await check(page, testInfo, 'settings-sign-in');
+      await page.getByTestId('scim').click();
       await expect(page.getByTestId('scim-not-enabled')).toContainText('companies[].scim.enabled');
-      await check(page, testInfo);
+      await check(page, testInfo, 'settings-scim');
     } finally {
       await admin.put(apiPath('/system-settings'), { personalMcpServers: true });
     }
@@ -590,14 +597,17 @@ test.describe('W2b: company setup', { tag: ['@app', '@phone'] }, () => {
     const policy = async () => admin.get(apiPath('/ai-apps/policy'));
     const app = 'https://claude.example/oauth/client.json';
     try {
-      await openPage(page, appPath('/settings/ai-apps'), 'Settings');
+      await page.goto(appPath('/settings/ai-apps'));
       const setting = page.getByTestId('ai-apps');
       await expect(setting.getByRole('radio', { name: 'No app' })).toBeChecked();
       await setting.getByRole('radio', { name: 'Only apps you choose' }).check();
       const save = page.getByTestId('ai-apps-save');
       await expect(save).toBeDisabled();
-      await setting.getByLabel('Add an app nobody connected yet').fill(app);
-      await setting.getByTestId('ai-app-add').click();
+      await setting.getByTestId('ai-app-new').click();
+      const panel = page.getByTestId('ai-app-panel');
+      await panel.getByLabel('Its address').fill(app);
+      await panel.getByTestId('ai-app-add').click();
+      await expect(panel).toBeHidden();
       await setting.getByRole('checkbox', { name: /Personal access tokens/ }).check();
       await expect(setting.getByRole('checkbox', { name: /claude\.example/ })).toBeChecked();
       await check(page, testInfo, 'settings-ai-apps');

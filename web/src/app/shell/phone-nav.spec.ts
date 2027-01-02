@@ -115,6 +115,11 @@ describe('PhoneNav', () => {
     );
   });
 
+  it('opens the instance at the list of its pages, which has no tabs on a phone', async () => {
+    const sheet = await more(await render(aCurrentUser({ instanceAdmin: true })));
+    expect(sheet.querySelector('[data-nav=instance]')?.getAttribute('href')).toBe('/admin');
+  });
+
   it('goes to the same place of another company, or to the inbox where the reader has none', async () => {
     const member = aMembership('MEMBER', { companyId: 'c2', companyName: 'Northwind' });
     const el = await render(aCurrentUser({ memberships: [aMembership('ADMIN'), member] }));

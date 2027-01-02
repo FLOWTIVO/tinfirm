@@ -326,9 +326,12 @@ export class PhoneNav {
   );
   /** What "More" lists, by group: the places without one in the bar. */
   protected readonly more = computed(() =>
-    this.menu
-      .groups()
-      .map((group) => ({ ...group, items: group.items.filter((item) => !this.inBar(item)) })),
+    this.menu.groups().map((group) => ({
+      ...group,
+      items: group.items
+        .filter((item) => !this.inBar(item))
+        .map((item) => ({ ...item, link: item.place.phone ? [item.place.phone] : item.link })),
+    })),
   );
   protected readonly youLink = this.menu.youLink;
   /** What is under the reader's name: a Viewer has no accounts. */

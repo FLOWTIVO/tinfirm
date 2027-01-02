@@ -18,13 +18,13 @@ Every message is in its people's inbox, whatever channels are on. You can let ag
 
 ## Switch the channels on
 
-Open **Settings**, **Notifications**. Each channel says how many members it reaches, and why its last message failed, if one did in the last 7 days.
+Open **Settings**, **Notifications**. Each channel says how many members have it on, and why its last message failed, if one did in the last 7 days. **Who carries each message**, below them, says which company each channel goes through.
 
 ### Email
 
 Email needs a mail server, which whoever runs your Tinfirm sets once for all companies: [Connect a mail server](../operator-guide/mail-server.md). Until then the switch is off and says so.
 
-Switch **Email** on. From then on every member gets their agents' messages at the address of their account, until they switch it off. The emails come from the address the page names, as plain text.
+Switch **Email** on. From then on every member gets their agents' messages at the address of their account, until they switch it off. The emails come from the address that **Who carries each message** names, as plain text.
 
 ### Browser and phone push
 
@@ -50,12 +50,12 @@ Telegram needs a bot of your company's own:
 
 1. In Telegram, open a chat with [@BotFather](https://t.me/BotFather), send `/newbot`, and give the bot a name and a username, such as *Acme Tinfirm* and `acme_tinfirm_bot`.
 2. Copy the token BotFather answers with, such as `123456789:AA…`.
-3. In Tinfirm, under **Settings**, **Notifications**, paste it beside **Telegram** and choose **Connect**. Tinfirm checks it with Telegram and keeps it in the vault, where nobody reads it back.
+3. In Tinfirm, under **Settings**, **Notifications**, choose **Connect** beside **Telegram**, paste it and choose **Connect**. Tinfirm checks it with Telegram and keeps it in the vault, where nobody reads it back.
 4. Tell your members: each connects their own Telegram account from their **Notifications** page.
 
 Make the bot for Tinfirm alone. A bot that already sends its messages to another program (a webhook) is refused, because Tinfirm could not read who connects to it. Telegram can read what its bots send: if your company does not want that, leave it off.
 
-**Replace token** takes a new token of the same bot, after you revoked the old one at BotFather, and keeps every member connected. A token of another bot disconnects them, and each has to start the new one. **Disconnect** deletes the token and every member's connection.
+Once it is connected, the gear beside **Telegram** opens the bot: **Replace the token** takes a new token of the same bot, after you revoked the old one at BotFather, and keeps every member connected. A token of another bot disconnects them, and each has to start the new one. **Disconnect** deletes the token and every member's connection.
 
 ## What leaves Tinfirm
 

@@ -288,7 +288,7 @@ const PARTS = ['triggers', 'connectedCredentials', 'emptyGroups', 'agents'] as c
               name="Conversations"
               data-testid="departure-conversations"
               [value]="conversations(d.endedConversations)"
-              [routerLink]="['/c', current.id(), 'retention']"
+              [routerLink]="['/c', current.id(), 'settings', 'retention']"
               [queryParams]="{ erase: d.principalId, name: d.name }"
             ></a>
           </app-sheet>

@@ -1,159 +1,137 @@
-import { HttpTestingController } from '@angular/common/http/testing';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import type { AssistantSettings, ModelAccessView } from '../../../api/generated/models';
+import type { AssistantSettings } from '../../../api/generated/models';
 import { aModelAccess } from '../../../testing/fixtures';
-import {
-  fakeCurrentCompany,
-  fakeNotify,
-  problem,
-  provideTestHttp,
-  settle,
-  submitForm,
-  typeInto,
-} from '../../../testing/test-helpers';
+import { closePage, type OpenPage } from '../../../testing/open-page';
+import { Refuse } from '../../../testing/serve';
+import { openSection } from '../../../testing/settings-section';
+import { submitForm, typeInto } from '../../../testing/test-helpers';
 import { words } from '../../../testing/words';
-import { AssistantSettingsSection, assistantDetail, parseCap } from './assistant-settings';
-import { SettingsData } from './settings-data';
+import { AssistantSettingsSection, parseCap } from './assistant-settings';
 
 const BASE = '/api/companies/c1';
+const PUT = `PUT ${BASE}/assistant`;
 
-const companyKey = (): ModelAccessView => ({
-  ...aModelAccess({ models: ['claude-haiku-4-5'], modelsOverridden: true }),
-  principalId: undefined,
+const settings = (overrides: Partial<AssistantSettings> = {}): AssistantSettings => ({
+  enabled: true,
+  dailyCapUsd: 2,
+  spentTodayUsd: 0,
+  state: 'READY',
+  agentId: 'setup1',
+  ...overrides,
 });
 
-function settings(overrides: Partial<AssistantSettings> = {}): AssistantSettings {
-  return {
-    enabled: true,
-    dailyCapUsd: 2,
-    spentTodayUsd: 0,
-    state: 'READY',
-    agentId: 'setup1',
-    ...overrides,
-  };
-}
-
 describe('AssistantSettingsSection', () => {
-  let fixture: ComponentFixture<AssistantSettingsSection>;
-  let http: HttpTestingController;
-  let el: HTMLElement;
-  let notify: ReturnType<typeof fakeNotify>['notify'];
+  let page: OpenPage<AssistantSettingsSection>;
 
-  async function open(assistant: AssistantSettings) {
-    const notifier = fakeNotify();
-    notify = notifier.notify;
-    TestBed.configureTestingModule({
-      providers: [
-        provideRouter([]),
-        ...provideTestHttp(),
-        fakeCurrentCompany('ADMIN').provider,
-        notifier.provider,
-        SettingsData,
-      ],
+  const open = async (assistant: AssistantSettings) => {
+    page = await openSection(AssistantSettingsSection, 'assistant', {
+      [`GET ${BASE}/assistant`]: assistant,
+      [`GET ${BASE}/model-access/company-key`]: {
+        ...aModelAccess({ models: ['claude-haiku-4-5'], modelsOverridden: true }),
+        principalId: undefined,
+      },
+      [`GET ${BASE}/model-settings/models`]: {
+        models: ['claude-haiku-4-5', 'gpt-5.4'],
+        hosting: [],
+        withoutPrice: [],
+        withoutPriceAllowed: [],
+        decisionModels: [],
+      },
     });
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(AssistantSettingsSection);
-    el = fixture.nativeElement;
-    await settle();
-    for (const req of http.match((r) => r.url === `${BASE}/secrets`)) req.flush({ items: [] });
-    for (const req of http.match((r) => r.url === `${BASE}/memory-settings`)) {
-      req.flush({ compactionModelAllowed: false });
-    }
-    // The other sections' states, which the settings' index reads.
-    for (const req of http.match(`${BASE}/notifications/settings`)) req.flush(null);
-    for (const req of http.match(`${BASE}/ai-apps/policy`)) req.flush(null);
-    http.expectOne(`${BASE}/assistant`).flush(assistant);
-    http.expectOne(`${BASE}/model-access/company-key`).flush(companyKey());
-    http.expectOne(`${BASE}/model-settings/models`).flush({
-      models: ['claude-haiku-4-5', 'gpt-5.4'],
-      hosting: [],
-      withoutPrice: [],
-      withoutPriceAllowed: [],
-      decisionModels: [],
-    });
-    await settle();
-    await fixture.whenStable();
-  }
-
-  const save = () => el.querySelector('[data-testid=assistant-save]');
-
-  afterEach(() => http.verify());
-
-  it('shows the defaults, and saves a cap and a model', async () => {
-    await open(settings());
-    expect(words(el)).toContain('Each member pays for their own turns with it');
-    expect(el.querySelector<HTMLInputElement>('#assistant-cap')!.value).toBe('2.00');
-    expect(save()).toBeNull();
-
-    typeInto(el.querySelector('#assistant-cap'), '5');
-    const select = el.querySelector<HTMLSelectElement>('#assistant-model')!;
-    select.value = 'claude-haiku-4-5';
+  };
+  const cap = () => page.el.querySelector<HTMLInputElement>('#assistant-cap')!;
+  const offered = () => page.el.querySelector<HTMLButtonElement>('#assistant-enabled')!;
+  const type = async (value: string) => {
+    typeInto(cap(), value);
+    await page.answer();
+  };
+  const choose = async (model: string) => {
+    const select = page.el.querySelector<HTMLSelectElement>('#assistant-model')!;
+    select.value = model;
     select.dispatchEvent(new Event('change'));
-    await settle();
-    await fixture.whenStable();
-    expect(save()).not.toBeNull();
+    await page.answer();
+  };
+  const submit = async (routes: Parameters<typeof page.answer>[0]) => {
+    submitForm(page.el.querySelector('#assistant-settings-form'));
+    return page.answer(routes);
+  };
 
-    submitForm(el.querySelector('#assistant-settings-form'));
-    await settle();
-    const put = http.expectOne({ method: 'PUT', url: `${BASE}/assistant` });
+  afterEach(() => closePage(page));
+
+  it('shows what is saved, and saves a cap and a model from its foot', async () => {
+    await open(settings());
+    expect(cap().value).toBe('2');
+    expect(page.find('assistant-save')).toBeNull();
+    expect(page.find('assistant-agent')?.getAttribute('href')).toBe('/c/c1/agents/setup1');
+
+    await type('5');
+    await choose('claude-haiku-4-5');
+    expect(words(page.find('unsaved-changes'))).toBe('Not saved yet: the daily cap, the model');
+    expect(page.el.textContent).toContain('Was $2');
+
+    const [put] = await submit({ [PUT]: settings({ dailyCapUsd: 5, model: 'claude-haiku-4-5' }) });
     expect(put.request.body).toEqual({ enabled: true, model: 'claude-haiku-4-5', dailyCapUsd: 5 });
-    put.flush(settings({ dailyCapUsd: 5, model: 'claude-haiku-4-5' }));
-    await settle();
-    await fixture.whenStable();
-    expect(notify.success).toHaveBeenCalledWith('Saved', 'On · 5.00 USD a day per member');
-    expect(save()).toBeNull();
+    expect(page.notify.success).toHaveBeenCalledWith('Saved', 'Offered, $5 a day each');
+    expect(page.find('assistant-save')).toBeNull();
   });
 
   it('refuses a cap it cannot read, and shows the server’s refusal', async () => {
     await open(settings());
-    typeInto(el.querySelector('#assistant-cap'), '12.345');
-    await settle();
-    await fixture.whenStable();
-    expect(el.querySelector('[data-testid=assistant-cap-invalid]')).not.toBeNull();
-    submitForm(el.querySelector('#assistant-settings-form'));
-    await settle();
-    http.expectNone({ method: 'PUT', url: `${BASE}/assistant` });
+    await type('12.345');
+    expect(page.el.textContent).toContain('A number from 0 to 1000, with at most two decimals.');
+    expect(page.find<HTMLButtonElement>('assistant-save')!.disabled).toBe(true);
+    expect(await submit({})).toEqual([]);
 
-    typeInto(el.querySelector('#assistant-cap'), '3');
-    await settle();
-    submitForm(el.querySelector('#assistant-settings-form'));
-    await settle();
-    http
-      .expectOne({ method: 'PUT', url: `${BASE}/assistant` })
-      .flush(problem(400, 'MODEL_NOT_ALLOWED'), { status: 400, statusText: 'Bad Request' });
-    await settle();
-    await fixture.whenStable();
-    expect(words(el.querySelector('[data-testid=assistant-error]')!)).toBe(
+    await type('3');
+    await submit({ [PUT]: new Refuse(400, 'MODEL_NOT_ALLOWED') });
+    expect(words(page.find('assistant-error'))).toBe(
       'The company key does not allow this model. Widen its models first.',
     );
   });
 
-  it('switches it off at once, with the saved cap and model', async () => {
+  it('switches it off at once, with the saved cap and model, and keeps what is typed', async () => {
     await open(settings({ model: 'claude-haiku-4-5' }));
-    el.querySelector<HTMLElement>('#assistant-enabled')!.click();
-    await settle();
-    const put = http.expectOne({ method: 'PUT', url: `${BASE}/assistant` });
+    await type('7');
+    const [put] = await page.click(offered(), {
+      [PUT]: settings({ enabled: false, state: 'OFF', model: 'claude-haiku-4-5' }),
+    });
     expect(put.request.body).toEqual({
       enabled: false,
       model: 'claude-haiku-4-5',
       dailyCapUsd: 2,
     });
-    put.flush(settings({ enabled: false, state: 'OFF', model: 'claude-haiku-4-5' }));
-    await settle();
-    await fixture.whenStable();
-    expect(notify.success).toHaveBeenCalledWith('Setup assistant off', 'Off');
-    expect(words(el.querySelector('[data-testid=assistant-enabled-state]')!)).toBe('Off');
-    expect(save()).toBeNull();
+    expect(page.notify.success).toHaveBeenCalledWith('Setup assistant off', 'Off');
+    expect(offered().ariaChecked).toBe('false');
+    expect(cap().value).toBe('7');
+
+    await page.click(page.find('discard-changes'));
+    expect(cap().value).toBe('2');
+    expect(page.find('assistant-save')).toBeNull();
   });
 
-  it('says what each state means', () => {
-    expect(assistantDetail(settings({ enabled: false }))).toBe('Off');
-    expect(assistantDetail(settings({ dailyCapUsd: 0 }))).toBe('Cap of 0: offered to nobody');
-    expect(assistantDetail(settings())).toBe('On · 2.00 USD a day per member');
-    expect(parseCap('2,5')).toBe(2.5);
-    expect(parseCap('1001')).toBeNull();
-    expect(parseCap('-1')).toBeNull();
-    expect(parseCap('0')).toBe(0);
+  it('puts the switch back when the change is refused', async () => {
+    await open(settings());
+    await page.click(offered(), { [PUT]: new Refuse(500, 'INTERNAL') });
+    expect(offered().ariaChecked).toBe('true');
+    expect(page.find('assistant-error')).not.toBeNull();
+  });
+
+  it('says while the assistant is still being made', async () => {
+    await open(settings({ state: 'NO_AGENT', agentId: null as unknown as undefined }));
+    expect(page.el.textContent).toContain('still making the assistant');
+    expect(page.find('assistant-agent')).toBeNull();
+  });
+});
+
+describe('parseCap', () => {
+  it.each([
+    ['2,5', 2.5],
+    ['0', 0],
+    ['1000', 1000],
+    ['1001', null],
+    ['-1', null],
+    ['', null],
+    ['2.505', null],
+  ])('reads %s as %s', (text, value) => {
+    expect(parseCap(text)).toBe(value);
   });
 });

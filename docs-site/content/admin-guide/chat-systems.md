@@ -123,7 +123,7 @@ Any member of the workspace who can write in the channel drives the agent, linke
 
 ## Limits
 
-Set the company's chat rates on **Settings**, **Chats and webhooks**, under **Slack and Teams**: [Company settings](settings.md). Until you change them, the instance's values apply.
+Set the company's chat rates under **Settings**, **Chats and webhooks**: [Company settings](settings.md#chats-and-webhooks). Until you change them, the instance's values apply.
 
 | Setting | Range | Default |
 |---|---|---|

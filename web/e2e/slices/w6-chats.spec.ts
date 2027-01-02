@@ -534,7 +534,7 @@ test.describe('W6: chats', { tag: ['@app', '@phone'] }, () => {
       // The company's limits on chats and webhooks, a section of Settings.
       await page.goto(appPath('/settings/limits'));
       const limits = page.getByTestId('chat-rates');
-      await expect(limits.getByLabel('Deliveries a minute, at most')).not.toHaveValue('');
+      await expect(limits.getByLabel('Deliveries a minute')).not.toHaveValue('');
       await limits.scrollIntoViewIfNeeded();
       await check(page, testInfo, 'settings-limits');
     } finally {

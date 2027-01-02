@@ -8,7 +8,7 @@ Google calls `{TINFIRM_PUBLIC_URL}/api/gmail/{companyId}/home`, `/open` and `/ac
 
 ## 2. Deploy it
 
-`GET /api/companies/{companyId}/gmail/deployment` serves the deployment file to any member: JSON with the file in `deployment`, its name in `fileName`, and whether the operator configured the project in `configured`. **Download deployment file** on **Settings**, **General** saves it.
+`GET /api/companies/{companyId}/gmail/deployment` serves the deployment file to any member: JSON with the file in `deployment`, its name in `fileName`, and whether the operator configured the project in `configured`. **File** beside **Gmail** on **Settings**, **Mail add-ins** saves it.
 
 ## 3. Use it
 

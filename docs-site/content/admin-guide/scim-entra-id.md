@@ -3,7 +3,7 @@
 This guide connects Microsoft Entra ID's provisioning service to your company in Tinfirm, so that Entra ID adds, changes and removes your company's members. Read [Provision people with SCIM](scim.md) first for what SCIM does in Tinfirm.
 
 !!! info "Before you start"
-    - Your instance has an Enterprise licence, and whoever runs it allowed SCIM for your company: **Settings**, **Sign-in** shows the **Base URL** without a warning.
+    - Your instance has an Enterprise licence, and whoever runs it allowed SCIM for your company: **Settings**, **Sign-in**, **SCIM** shows the **Base URL** without a warning.
     - Your people sign in to Tinfirm through Entra ID (OIDC, set up by whoever runs your instance).
     - Microsoft's provisioning service reaches your instance from the internet. An instance only on your network needs Entra ID's on-premises provisioning agent.
 
@@ -11,7 +11,7 @@ Checked against Microsoft's documented requests; not yet checked against a live 
 
 ## 1. Issue a token in Tinfirm
 
-As the company's Owner, open **Settings**, **Sign-in**, select **New token**, name it **Entra ID**, keep **No expiry** and select **Issue token**. Copy the token. Copy the **Base URL** too.
+As the company's Owner, open **Settings**, **Sign-in**, **SCIM**, select **New token**, name it **Entra ID**, keep **Never** and select **Issue token**. Copy the token. Copy the **Base URL** too.
 
 ## 2. Create the enterprise application
 

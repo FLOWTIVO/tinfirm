@@ -82,11 +82,11 @@ Members connect their own AI apps, such as Claude or ChatGPT, to Tinfirm ([Work 
 
 - **No app.** The rule until you change it.
 - **Only apps you choose.** Every other app, and every app a member connects later, sees none of their content.
-- **Every app except those you choose.** An app that a member connects later is shown them too.
+- **Every app except some.** An app that a member connects later is shown them too.
 
-The list has each app that members connected, with the domain of its maker and how many members use it. To choose an app before anybody connects it, enter its client ID, the address of the document its maker publishes. **Personal access tokens** are one entry: a token does not say which program uses it, so you allow every program with a token, or none.
+The list has each app that members connected, with the domain of its maker and how many members use it. To choose an app before anybody connects it, choose **Add by its address** and enter its client ID, the address of the document its maker publishes. **Personal access tokens** are one entry: a token does not say which program uses it, so you allow every program with a token, or none.
 
-The apps are shown **Confidential** conversations. Choose **Restricted too** if they may see Restricted ones as well, which otherwise only a self-hosted model reads.
+The apps are shown **Confidential** conversations. Switch on **Restricted ones too** if they may see Restricted ones as well, which otherwise only a self-hosted model reads.
 
 What an app is shown goes to its own model, under its vendor's terms: Tinfirm cannot check which model that is. A change holds from the app's next request on, and what the app read before stays with it. Each change is in the [audit log](audit-log.md).
 

@@ -16,10 +16,11 @@ import {
   companySystemsGuard,
   companyWorkerGuard,
 } from './core/company-guards';
+import { phoneGuard } from './core/media-query';
 import { Session } from './core/session';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { aCurrentUser, aMembership } from './testing/fixtures';
-import { provideTestHttp } from './testing/test-helpers';
+import { fakeScreen, provideTestHttp } from './testing/test-helpers';
 
 /**
  * The pages of the plan's §3 to §5 under `/c/:companyId`, and who reaches each: every member
@@ -195,24 +196,45 @@ describe('the routes of the plan (§3 to §5)', () => {
     expect(shell?.children?.some((r) => r.path?.startsWith('outlook'))).toBe(false);
   });
 
-  it('splits the settings into their sections, one a page', () => {
+  it('opens each section of the settings inside their list (ADR-0146)', () => {
     const settings = route('settings');
-    expect(settings?.children?.map((c) => [c.path, c.title])).toEqual([
-      ['', 'Settings'],
-      ['limits', 'Chats and webhooks'],
-      ['memory', 'Memory settings'],
-      ['assistant', 'Setup assistant settings'],
-      ['notifications', 'Notification settings'],
-      ['ai-apps', 'AI apps'],
-      ['secrets', 'Secrets'],
-      ['sign-in', 'Sign-in'],
+    expect(settings?.data?.['screen']).toBe('list');
+    const sections = settings!.children!.filter((r) => r.path !== '**');
+    expect(sections.map((r) => [r.path, r.title])).toEqual([
+      ['general', 'General settings'],
       ['licence', 'Licence'],
-      ['**', undefined],
+      ['sign-in', 'Sign-in'],
+      ['sign-in/scim', 'SCIM'],
+      ['sign-in/providers/:providerId', 'Identity provider'],
+      ['members', 'What members may use'],
+      ['access-reviews', 'Access reviews'],
+      ['assistant', 'Setup assistant settings'],
+      ['memory', 'Memory settings'],
+      ['notifications', 'Notification settings'],
+      ['limits', 'Chats and webhooks'],
+      ['ai-apps', 'AI apps'],
+      ['mail', 'Mail add-ins'],
+      ['secrets', 'Secrets'],
+      ['retention', 'Retention'],
     ]);
+    expect(sections.every((r) => r.data?.['screen'] === 'page')).toBe(true);
+  });
+
+  it('begins the instance with the list of its pages on a phone alone', () => {
+    const shell = routes.find((r) => r.path === '' && r.children);
+    const [home, first] = shell!.children!.find((r) => r.path === 'admin')!.children!;
+    expect(home.canMatch).toEqual([phoneGuard]);
+    expect(first.redirectTo).toBe('users');
+    const matches = (rem: number) => {
+      fakeScreen(rem);
+      return TestBed.runInInjectionContext(() => phoneGuard({}, [], {} as never));
+    };
+    expect([matches(24), matches(64)]).toEqual([true, false]);
+    vi.unstubAllGlobals();
   });
 
   it('keeps no page of the removed domain', () => {
-    for (const path of ['work', 'connections', 'credentials', 'runners', 'secrets']) {
+    for (const path of ['work', 'connections', 'credentials', 'runners', 'secrets', 'retention']) {
       expect(route(path)?.loadComponent, path).toBeUndefined();
       expect(route(path)?.redirectTo, path).toBeDefined();
     }
@@ -277,6 +299,7 @@ describe('navigating the company', () => {
 
   it.each([
     ['secrets', 'settings/secrets'],
+    ['retention', 'settings/retention'],
     ['credentials', 'models'],
     ['members?tab=groups', 'groups'],
     ['members/departures/p1', 'left/p1'],

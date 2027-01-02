@@ -2,7 +2,7 @@
 
 This page is for a company's Owners and Admins. It explains how long the company keeps what its conversations said and made, how a legal hold keeps something past those periods, and how an Owner erases a person's content on request.
 
-Open **Settings** in the menu, then **Retention**. Only an Owner changes retention, sets legal holds and erases content. An Admin sees the periods, read-only.
+Open **Settings** in the menu, then **Retention** under **Data**. Only an Owner changes retention, sets legal holds and erases content. An Admin sees the periods, read-only.
 
 | | Community | Pro | Enterprise |
 |---|---|---|---|
@@ -16,29 +16,29 @@ The audit log is never removed, by retention or by erasure: [The audit log](audi
 
 !!! note "Pro and Enterprise"
 
-    Periods of your own need a Pro or Enterprise licence. Without one, the **Periods** section shows them read-only with a **Pro** badge. After a licence has run out, the periods in force keep running and cannot be changed until a new key: [When the licence ends](editions.md#when-the-licence-ends).
+    Periods of your own need a Pro or Enterprise licence. Without one, **Periods** shows them read-only and says what they need. After a licence has run out, the periods in force keep running and cannot be changed until a new key: [When the licence ends](editions.md#when-the-licence-ends).
 
-The Owner sees three sections: **Periods**, **Legal holds** and **Erase on request**. Under **Periods**:
+The Owner sees three tabs: **Periods**, **Legal holds** and **Erase**. Under **Periods**:
 
 | Period | What it removes | Counted from | Range | Starts at |
 |---|---|---|---|---|
-| **Conversations' content** | Messages, titles, questions and answers, results and outputs' titles; what triggers kept of the event that started or continued them, and what was written back to an issue or a chat | The end of the conversation | 30 to 3650 days | 365 days |
+| **Conversations** | Messages, titles, questions and answers, results and outputs' titles; what triggers kept of the event that started or continued them, and what was written back to an issue or a chat | The end of the conversation | 30 to 3650 days | 365 days |
 | **Files** | Files people added and documents the agents made | The end of the conversation | 7 to 3650 days | 365 days |
-| **Chats' and webhooks' words** | Messages and answers of conversations in a chat, or from a webhook or a feed, and what was posted back | The end of the conversation | 1 to 3650 days | 30 days |
+| **Chats and webhooks** | Messages and answers of conversations in a chat, or from a webhook or a feed, and what was posted back | The end of the conversation | 1 to 3650 days | 30 days |
 | **Transcripts** | What the agent did in each turn: its steps, tool calls and their results | The end of the turn, in an ended conversation | 7 to 3650 days | 90 days |
-| **Agents' memory notes** | Notes an agent keeps for a person or a trigger | Their last use: being shown to an agent counts, tidying does not | 30 to 3650 days | 730 days |
+| **Agents' memory** | Notes an agent keeps for a person or a trigger | Their last use: being shown to an agent counts, tidying does not | 30 to 3650 days | 730 days |
 
-An empty period, shown as **Keep**, keeps that kind for good. Chats' and webhooks' words are never kept longer than conversations' content.
+An empty period, shown as **Keep**, keeps that kind for good. The words of chats and webhooks are never kept longer than conversations.
 
 ### Change the periods
 
-1. Type the new number of days, or empty the field to keep that kind. Each field shows what it **was**.
-2. The line under the periods counts what the next daily sweep would delete with them, and with the saved ones, and what legal holds keep from it.
-3. Choose **Save the periods**. When you shorten a period, **Save the shorter periods?** lists the changes and what the next sweep removes. What it removes cannot be brought back.
+1. Type the new number of days, or empty the field to keep that kind. Each line you changed says what it **was**.
+2. The line under the periods says how many conversations the next daily sweep would then empty. Open it for all it would delete, what it deletes under the saved periods, and what legal holds keep from it.
+3. Choose **Save** at the foot of the page. When you shorten a period, a question such as **Keep conversations only 30 days?** lists the changes and what the next sweep removes. What it removes cannot be brought back.
 
 ### What the sweep removes and what stays
 
-Once a day, Tinfirm sweeps the company. For a conversation that ended longer ago than its period, it removes the content of that kind. The page says when it **Last swept** and what **The next daily sweep removes**.
+Once a day, Tinfirm sweeps the company. For a conversation that ended longer ago than its period, it removes the content of that kind. The line under the periods says when it last did, and how much the next sweep removes.
 
 What stays, whatever the periods:
 
@@ -60,19 +60,19 @@ Retention removes nothing of a conversation until it ends. The page says how man
 
 !!! note "Enterprise"
 
-    Setting a legal hold needs an Enterprise licence. Without it, **Set a hold** shows an **Enterprise** badge. Holds set earlier stay in force, and can be lifted.
+    Setting a legal hold needs an Enterprise licence. Without it, the page says so and offers no **Set a hold**. Holds set earlier stay in force, and can be lifted.
 
 What a hold covers is neither removed by retention nor erased until it is lifted. Nobody is told about a hold: their conversations go on as before. A hold brings back nothing already removed.
 
 | Hold | What it keeps |
 |---|---|
 | **A person** | Their personal conversations, and what they said, added and decided in triggers' conversations |
-| **A conversation** | All of it, its transcripts included, whoever spoke in it |
+| **One conversation** | All of it, its transcripts included, whoever spoke in it |
 
 To set one:
 
 1. Under **Legal holds**, choose **Set a hold**.
-2. Under **What to hold**, pick **A person** and choose the **Person**, or **A conversation** and enter **The conversation's key** (as its page shows it, such as `SHOP-123-1`; its link works too).
+2. Under **What to hold**, pick **A person** and choose the **Person**, or **One conversation** and enter **Its key** (as its page shows it, such as `SHOP-123-1`; its link works too).
 3. Give a **Reason**, which is kept on the hold and never in the audit log, then choose **Set the hold**.
 
 Each open hold shows who or what it covers, its reason, when and by whom it was set. **Lift** ends it, after **Lift the hold on …?**: what it held is then removed by retention and may be erased, like anything else. A lifted hold is deleted 400 days after its lift; the audit log keeps its events.
@@ -83,11 +83,11 @@ To hold a kind of content for the whole company, empty its period instead: **Kee
 
 Erasure removes someone's content now, as retention would, and says what remains. It is in every edition, so that no company pays to answer an erasure request. It cannot be undone, and a legal hold stops it.
 
-1. Under **Erase on request**, step **Whose content**, pick:
-    - **A member**, and choose them under **Member**; or
-    - **Someone outside Tinfirm**, such as a person who wrote to the bot in a chat or commented on an issue: pick the **System** and enter **Their id there** (a Slack member ID, a GitHub or Jira username).
-2. Choose **Review what goes**. Step **Review what goes** counts, without erasing anything, what goes now, what stays, and what is **Not Tinfirm's to erase here**.
-3. Step **Confirm**: type the member's name, or their id at the system, then choose **Erase …'s content**, or **Erase their words** for someone outside Tinfirm.
+1. Under **Erase**, at **Whose content goes?**, pick:
+    - **A member, or one who left**, and choose them under **Person**; or
+    - **Someone outside**, such as a person who wrote to the bot in a chat or commented on an issue: pick the **System** and enter **Their id there** (a Slack member ID, a GitHub or Jira username).
+2. Choose **See what goes**. It counts what **Goes now**, without erasing anything, and says what stays and what is not Tinfirm's to erase.
+3. Choose **Next**, type the member's name, or their id at the system, then choose **Erase for good**.
 
 | Whose | What goes |
 |---|---|
@@ -95,9 +95,9 @@ Erasure removes someone's content now, as retention would, and says what remains
 | A member still in the company | Their ended personal conversations, with their transcripts, and the files in them. Their open ones stay: end them, then erase again |
 | Someone outside Tinfirm | Their words in every conversation, open ones included, replaced by a removal marker; what triggers kept of the events they caused, such as their comment or the issue; the transcripts of turns that quoted them; their name where it was kept |
 
-Not Tinfirm's to erase here: the agent's own words, which may quote theirs until conversations' content goes under retention; the sessions on the runner hosts the turns ran on; what they wrote at the source system, such as an issue or a chat; and, for a member who left, their Tinfirm user, which an instance admin manages.
+Not Tinfirm's to erase: the agent's own words, which may quote theirs until conversations' content goes under retention; the sessions on the runner hosts the turns ran on; what they wrote at the source system, such as an issue or a chat; and, for a member who left, their Tinfirm user, which an instance admin manages.
 
-When a hold covers any of it, nothing is erased: the page names the holds, with **Go to Legal holds**. When it is done, the page says what went and what remains, and the audit log records `principal.erased` or `identity.erased` with the counts. The audit log itself names the erased member nowhere afterwards: it shows them as *Erased person*.
+When a hold covers any of it, nothing is erased: the page names the holds, with **See the holds**. When it is done, the page says what went and what remains, and the audit log records `principal.erased` or `identity.erased` with the counts. The audit log itself names the erased member nowhere afterwards: it shows them as *Erased person*.
 
 The checklist of [a member who left](members.md#a-member-who-left) leads here with the member already picked.
 

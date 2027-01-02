@@ -1,4 +1,5 @@
 import { DestroyRef, DOCUMENT, inject, type Signal, signal } from '@angular/core';
+import type { CanMatchFn } from '@angular/router';
 
 /** A wide screen: Tailwind's `lg` breakpoint, where a page shows its side column beside it. */
 export const WIDE_SCREEN = '(min-width: 64rem)';
@@ -28,3 +29,9 @@ export function mediaQuery(query: string, fallback = false): Signal<boolean> {
   }
   return matches.asReadonly();
 }
+
+/** Matches a route on a phone alone: a page that stands in for what a wider screen shows as tabs. */
+export const phoneGuard: CanMatchFn = () => {
+  const view = inject(DOCUMENT).defaultView;
+  return typeof view?.matchMedia === 'function' && view.matchMedia(PHONE_SCREEN).matches;
+};

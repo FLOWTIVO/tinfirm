@@ -15,6 +15,7 @@ import {
   companySystemsGuard,
   companyWorkerGuard,
 } from './core/company-guards';
+import { phoneGuard } from './core/media-query';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
 import { gmailLinkGuard } from './pages/link/gmail-link-token';
@@ -459,75 +460,124 @@ export const companyRoutes: Routes = [
     loadComponent: () =>
       import('./pages/company/kill-switches/kill-switches').then((m) => m.KillSwitchesPage),
   },
-  {
-    path: 'retention',
-    title: 'Retention',
-    canActivate: [companyAdminGuard],
-    loadComponent: () => import('./pages/company/retention/retention').then((m) => m.RetentionPage),
-  },
-  // One section a page; the index of the sections is the layout's (plan §5).
+  // One list of sections (ADR-0146), each a page: over the list on a phone, beside it from 72rem.
   {
     path: 'settings',
+    title: 'Settings',
+    data: { screen: 'list' },
     canActivate: [companyAdminGuard],
     loadComponent: () =>
-      import('./pages/company/settings/settings-layout').then((m) => m.SettingsLayout),
+      import('./pages/company/settings/settings-home').then((m) => m.SettingsHome),
     children: [
       {
-        path: '',
-        title: 'Settings',
+        path: 'general',
+        title: 'General settings',
+        data: { screen: 'page' },
         loadComponent: () =>
           import('./pages/company/settings/general-settings').then((m) => m.GeneralSettings),
       },
       {
-        path: 'limits',
-        title: 'Chats and webhooks',
+        path: 'licence',
+        title: 'Licence',
+        data: { screen: 'page' },
         loadComponent: () =>
-          import('./pages/company/settings/chat-rates-setting').then((m) => m.ChatRatesSetting),
+          import('./pages/company/settings/licence-settings').then((m) => m.LicenceSettings),
       },
       {
-        path: 'memory',
-        title: 'Memory settings',
+        path: 'sign-in',
+        title: 'Sign-in',
+        data: { screen: 'page' },
         loadComponent: () =>
-          import('./pages/company/settings/memory-settings').then((m) => m.MemorySettingsSection),
+          import('./pages/company/settings/sign-in-settings').then((m) => m.SignInSettings),
+      },
+      {
+        path: 'sign-in/scim',
+        title: 'SCIM',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/scim-settings').then((m) => m.ScimSettings),
+      },
+      {
+        path: 'sign-in/providers/:providerId',
+        title: 'Identity provider',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/sign-in-provider').then((m) => m.SignInProvider),
+      },
+      {
+        path: 'members',
+        title: 'What members may use',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/member-use-settings').then((m) => m.MemberUseSettings),
+      },
+      {
+        path: 'access-reviews',
+        title: 'Access reviews',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/access-review-setting').then(
+            (m) => m.AccessReviewSetting,
+          ),
       },
       {
         path: 'assistant',
         title: 'Setup assistant settings',
+        data: { screen: 'page' },
         loadComponent: () =>
           import('./pages/company/settings/assistant-settings').then(
             (m) => m.AssistantSettingsSection,
           ),
       },
       {
+        path: 'memory',
+        title: 'Memory settings',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/memory-settings').then((m) => m.MemorySettingsSection),
+      },
+      {
         path: 'notifications',
         title: 'Notification settings',
+        data: { screen: 'page' },
         loadComponent: () =>
           import('./pages/company/settings/notification-settings').then(
             (m) => m.NotificationSettingsSection,
           ),
       },
       {
+        path: 'limits',
+        title: 'Chats and webhooks',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/chat-rates-setting').then((m) => m.ChatRatesSetting),
+      },
+      {
         path: 'ai-apps',
         title: 'AI apps',
+        data: { screen: 'page' },
         loadComponent: () =>
           import('./pages/company/settings/ai-apps-settings').then((m) => m.AiAppsSettingsSection),
       },
       {
+        path: 'mail',
+        title: 'Mail add-ins',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/settings/mail-settings').then((m) => m.MailSettings),
+      },
+      {
         path: 'secrets',
         title: 'Secrets',
+        data: { screen: 'page' },
         loadComponent: () => import('./pages/company/secrets/secrets').then((m) => m.Secrets),
       },
       {
-        path: 'sign-in',
-        title: 'Sign-in',
+        path: 'retention',
+        title: 'Retention',
+        data: { screen: 'page' },
         loadComponent: () =>
-          import('./pages/company/settings/sign-in-settings').then((m) => m.SignInSettings),
-      },
-      {
-        path: 'licence',
-        title: 'Licence',
-        loadComponent: () =>
-          import('./pages/company/settings/licence-settings').then((m) => m.LicenceSettings),
+          import('./pages/company/retention/retention').then((m) => m.RetentionPage),
       },
       { path: '**', redirectTo: '' },
     ],
@@ -545,6 +595,7 @@ export const companyRoutes: Routes = [
   },
   { path: 'runners', redirectTo: 'runner-hosts' },
   { path: 'secrets', redirectTo: 'settings/secrets' },
+  { path: 'retention', redirectTo: 'settings/retention' },
 ];
 
 export const routes: Routes = [
@@ -607,38 +658,66 @@ export const routes: Routes = [
       {
         path: 'me',
         title: 'Profile',
+        data: { screen: 'list' },
         loadComponent: () => import('./pages/me/profile').then((m) => m.Profile),
+      },
+      // What a phone opens from the profile; a computer shows both beside it.
+      {
+        path: 'me/tokens',
+        title: 'Access tokens',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/me/tokens-page').then((m) => m.TokensPage),
+      },
+      {
+        path: 'me/apps',
+        title: 'Connected apps',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/me/apps-page').then((m) => m.AppsPage),
       },
       {
         path: 'admin',
         canActivate: [adminGuard],
         children: [
+          // A phone begins with the list of these pages; a computer shows them as tabs.
+          {
+            path: '',
+            pathMatch: 'full',
+            title: 'Instance',
+            canMatch: [phoneGuard],
+            data: { screen: 'list' },
+            loadComponent: () => import('./pages/admin/instance-home').then((m) => m.InstanceHome),
+          },
           { path: '', pathMatch: 'full', redirectTo: 'users' },
           {
             path: 'users',
             title: 'Users',
+            data: { screen: 'page' },
             loadComponent: () => import('./pages/admin/users/users').then((m) => m.Users),
           },
           {
             path: 'companies',
             title: 'Companies',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/companies/companies').then((m) => m.Companies),
           },
           {
             path: 'audit',
             title: 'Instance audit log',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/instance-audit').then((m) => m.InstanceAudit),
           },
           {
             path: 'licence',
             title: 'Licence',
+            data: { screen: 'page' },
             loadComponent: () => import('./pages/admin/licence/licence').then((m) => m.LicencePage),
           },
           {
             path: 'errors',
             title: 'Errors',
+            data: { screen: 'page' },
             loadComponent: () =>
               import('./pages/admin/error-reports/error-reports').then((m) => m.ErrorReports),
           },

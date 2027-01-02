@@ -1,19 +1,13 @@
-import { HttpTestingController } from '@angular/common/http/testing';
-import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import type { Role, ScimStatus, ScimToken } from '../../../api/generated/models';
-import {
-  fakeCurrentCompany,
-  fakeNotify,
-  problem,
-  provideTestHttp,
-  settle,
-  submitForm,
-  typeInto,
-} from '../../../testing/test-helpers';
-import { ScimSettings, scimTokenActive } from './scim-settings';
+import { closePage, type OpenPage, overlay } from '../../../testing/open-page';
+import { Refuse } from '../../../testing/serve';
+import { openSection } from '../../../testing/settings-section';
+import { submitForm, typeInto } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
+import { ScimSettings } from './scim-settings';
 
-const STATUS = '/api/companies/c1/scim';
-const TOKENS = '/api/companies/c1/scim/tokens';
+const BASE = '/api/companies/c1/scim';
+const TOKENS = `${BASE}/tokens`;
 
 const ENABLED: ScimStatus = {
   enabled: true,
@@ -36,127 +30,95 @@ const OLD: ScimToken = {
   revokedAt: '2026-10-01T11:00:00Z',
 };
 
-describe('scimTokenActive', () => {
-  it('is false once revoked or expired', () => {
-    const now = new Date('2026-10-23T00:00:00Z');
-    expect(scimTokenActive(ENTRA, now)).toBe(true);
-    expect(scimTokenActive(OLD, now)).toBe(false);
-    expect(scimTokenActive({ ...ENTRA, expiresAt: '2026-10-01T00:00:00Z' }, now)).toBe(false);
-  });
-});
-
 describe('ScimSettings', () => {
-  let fixture: ComponentFixture<ScimSettings>;
-  let http: HttpTestingController;
-  let notify: ReturnType<typeof fakeNotify>['notify'];
+  let page: OpenPage<ScimSettings>;
 
-  const el = () => fixture.nativeElement as HTMLElement;
-  const q = <E extends Element = HTMLElement>(selector: string) =>
-    el().querySelector<E>(selector) ?? document.querySelector<E>(selector);
-  const text = (selector: string) => q(selector)?.textContent?.replace(/\s+/g, ' ').trim();
-
-  async function create(
-    role: Role,
-    status: ScimStatus = ENABLED,
-    tokens: ScimToken[] = [ENTRA, OLD],
-  ) {
-    const notifier = fakeNotify();
-    notify = notifier.notify;
-    TestBed.configureTestingModule({
-      providers: [...provideTestHttp(), fakeCurrentCompany(role).provider, notifier.provider],
-    });
-    http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(ScimSettings);
-    fixture.detectChanges();
-    await settle();
-    http.expectOne(STATUS).flush(status);
-    http.expectOne(TOKENS).flush({ items: tokens });
-    await settle();
-    fixture.detectChanges();
-  }
-
-  afterEach(() => {
-    http.verify();
-    document.querySelector('.cdk-overlay-container')?.replaceChildren();
-  });
-
-  it('shows the base URL, the default role, who decides roles and the tokens', async () => {
-    await create('ADMIN');
-    expect(text('[data-testid=scim-base-url]')).toBe('https://tinfirm.example.com/scim/v2');
-    expect(text('[data-testid=scim-default-role]')).toBe('Member');
-    expect(text('[data-testid=scim-role-source]')).toContain('Your identity provider decides them');
-    expect(text('[data-testid=scim-token-k1]')).toContain('Entra ID');
-    expect(text('[data-testid=scim-token-k1] [data-testid=scim-token-meta]')).toContain(
-      'Olga Owner',
+  const open = async (role: Role, status = ENABLED, tokens = [ENTRA, OLD]) => {
+    page = await openSection(
+      ScimSettings,
+      'sign-in/scim',
+      {
+        [`GET ${BASE}`]: status,
+        [`GET ${TOKENS}`]: { items: tokens },
+        'GET /api/companies/c1/sign-in': { providers: [], samlServed: false },
+      },
+      { role },
     );
-    expect(text('[data-testid=scim-token-k0]')).toContain('Revoked');
-    expect(text('[data-testid=scim-guides]')).toContain('Microsoft Entra ID');
-    // An Admin reads: no token is issued or revoked by them.
-    expect(q('[data-testid=scim-new-token]')).toBeNull();
-    expect(q('[aria-label="Revoke Entra ID"]')).toBeNull();
+  };
+  const text = (id: string) => words(page.find(id));
+  const newToken = () => page.find<HTMLButtonElement>('scim-new-token');
+  const issue = async (name: string, answer: unknown) => {
+    await page.click(newToken());
+    typeInto(overlay()!.querySelector('#scim-token-name'), name);
+    await page.answer();
+    submitForm(overlay()!.querySelector('#scim-token-form'));
+    return page.answer({ [`POST ${TOKENS}`]: answer });
+  };
+
+  afterEach(() => closePage(page));
+
+  it('shows an admin the base URL, the roles and the tokens, and nothing to change', async () => {
+    await open('ADMIN');
+    expect(text('scim-base-url')).toBe('https://tinfirm.example.com/scim/v2');
+    expect(text('scim-default-role')).toContain('Member, or Viewer while every seat is taken');
+    expect(text('scim-role-source')).toContain('Your identity provider decides them');
+    expect(text('scim-token-k1')).toMatch(/^Entra ID Used .* by Olga Owner$/);
+    expect(text('scim-token-k0')).toContain('Revoked · Never used');
+    expect(text('scim-guides')).toContain('Microsoft Entra ID');
+    expect(newToken()).toBeNull();
+    expect(page.el.querySelector('[aria-label="Revoke Entra ID"]')).toBeNull();
+    expect(page.el.textContent).toContain('An owner issues and revokes them.');
   });
 
-  it('says what is missing when the deployment does not allow SCIM, or the licence does not serve it', async () => {
-    await create('OWNER', { ...ENABLED, enabled: false }, []);
-    expect(text('[data-testid=scim-not-enabled]')).toContain('companies[].scim.enabled');
-    expect(q<HTMLButtonElement>('[data-testid=scim-new-token]')!.disabled).toBe(true);
-    expect(text('[data-testid=scim-no-tokens]')).toBe('No token yet.');
+  it('says what is missing when the deployment does not allow it', async () => {
+    await open('OWNER', { ...ENABLED, enabled: false }, []);
+    expect(text('scim-not-enabled')).toContain('companies[].scim.enabled');
+    expect(newToken()!.disabled).toBe(true);
+    expect(text('scim-no-tokens')).toBe('No token yet');
   });
 
-  it('refuses a third token while two work', async () => {
-    await create('OWNER', { ...ENABLED, licensed: false }, [ENTRA]);
-    expect(text('[data-testid=scim-not-licensed]')).toContain('Enterprise');
-    expect(q<HTMLButtonElement>('[data-testid=scim-new-token]')!.disabled).toBe(true);
+  it('issues none without the licence, but still revokes one', async () => {
+    await open('OWNER', { ...ENABLED, licensed: false }, [ENTRA]);
+    expect(text('scim-not-licensed')).toContain('Enterprise');
+    expect(newToken()!.disabled).toBe(true);
+    expect(page.button('Revoke Entra ID').disabled).toBe(false);
   });
 
-  it('issues a token, shows it once, and revokes one', async () => {
-    await create('OWNER', ENABLED, [ENTRA]);
-    q<HTMLButtonElement>('[data-testid=scim-new-token]')!.click();
-    await settle();
-    fixture.detectChanges();
-    typeInto(q('#scim-token-name'), 'Okta');
-    fixture.detectChanges();
-    submitForm(q('#scim-token-form'));
-    const request = http.expectOne({ method: 'POST', url: TOKENS });
-    expect(request.request.body).toEqual({ name: 'Okta', expiresAt: null });
-    request.flush({
+  it('issues no third token while two work', async () => {
+    await open('OWNER', ENABLED, [ENTRA, { ...ENTRA, id: 'k2', name: 'Okta' }]);
+    expect(newToken()!.disabled).toBe(true);
+  });
+
+  it('issues a token and shows it once', async () => {
+    await open('OWNER', ENABLED, [ENTRA]);
+    const secret = `tfs_${'a'.repeat(43)}`;
+    const [request] = await issue('Okta', {
       token: { id: 'k2', name: 'Okta', createdAt: '2026-10-23T10:00:00Z' },
-      secret: 'tfs_' + 'a'.repeat(43),
+      secret,
     });
-    await settle();
-    fixture.detectChanges();
-    expect(text('[data-testid=scim-secret]')).toBe('tfs_' + 'a'.repeat(43));
-    expect(text('[data-testid=scim-token-once]')).toContain('not shown again');
+    expect(request.request.body).toEqual({ name: 'Okta', expiresAt: null });
+    expect(text('scim-secret')).toBe(secret);
+    expect(text('scim-token-once')).toContain('not shown again');
 
-    q<HTMLButtonElement>('[aria-label="Revoke Entra ID"]')!.click();
-    await settle();
-    fixture.detectChanges();
-    (q<HTMLButtonElement>('[hlmAlertDialogAction]') as HTMLButtonElement).click();
-    http
-      .expectOne({ method: 'DELETE', url: `${TOKENS}/k1` })
-      .flush(null, { status: 204, statusText: 'No Content' });
-    await settle();
-    fixture.detectChanges();
-    expect(notify.success).toHaveBeenCalledWith(
+    await page.click(page.button('I have copied it'));
+    expect(page.find('scim-secret')).toBeNull();
+    expect(text('scim-token-k2')).toContain('Okta Never used');
+  });
+
+  it('revokes one after a question', async () => {
+    await open('OWNER', ENABLED, [ENTRA]);
+    expect(await page.click(page.button('Revoke Entra ID'))).toEqual([]);
+    await page.click(page.button('Revoke'), { [`DELETE ${TOKENS}/k1`]: null });
+    expect(page.notify.success).toHaveBeenCalledWith(
       'Entra ID revoked',
       'Requests with it are refused.',
     );
-    expect(text('[data-testid=scim-token-k1]')).toContain('Revoked');
+    expect(text('scim-token-k1')).toContain('Revoked');
   });
 
   it('words a refused issue', async () => {
-    await create('OWNER', ENABLED, []);
-    q<HTMLButtonElement>('[data-testid=scim-new-token]')!.click();
-    await settle();
-    fixture.detectChanges();
-    typeInto(q('#scim-token-name'), 'Third');
-    fixture.detectChanges();
-    submitForm(q('#scim-token-form'));
-    http
-      .expectOne({ method: 'POST', url: TOKENS })
-      .flush(problem(409, 'SCIM_TOKEN_LIMIT'), { status: 409, statusText: 'Conflict' });
-    await settle();
-    fixture.detectChanges();
-    expect(document.body.textContent).toContain('Two SCIM tokens work already');
+    await open('OWNER', ENABLED, []);
+    await issue('Third', new Refuse(409, 'SCIM_TOKEN_LIMIT'));
+    expect(text('scim-token-panel')).toContain('Two SCIM tokens work already');
   });
 });

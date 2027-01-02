@@ -6,22 +6,29 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
+import { provideIcons } from '@ng-icons/core';
+import { lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
 import { putAiAppPolicy } from '../../../api/generated/functions';
-import type { AiApp, AiAppPolicy, AiAppsShown } from '../../../api/generated/models';
+import type { AiApp, AiAppsShown } from '../../../api/generated/models';
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { Segmented } from '../../../shared/segmented';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { Choice, Tick } from '../../../shared/place/choice';
+import { Field } from '../../../shared/place/field';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
+import { SaveFoot } from '../../../shared/place/save-foot';
+import { SwitchRow } from '../../../shared/place/switch-row';
+import { THING } from '../../../shared/place/thing-page';
 import { Time } from '../../../shared/time';
-import { SettingRow } from './setting-row';
 import { SettingsData } from './settings-data';
-import { UnsavedChangesBar } from './unsaved-changes-bar';
+import { aiAppsStanding } from './settings-view';
 
 /** Every client that signs in with a personal access token, as the policy names them. */
 export const TOKENS = 'personal-access-tokens';
@@ -29,16 +36,6 @@ export const TOKENS = 'personal-access-tokens';
 const MAX_APPS = 50;
 
 type Choosing = Exclude<AiAppsShown, 'NONE'>;
-
-/** Who sees them, in the index's few words. */
-export function aiAppsDetail(policy: AiAppPolicy | null | undefined): string {
-  if (!policy) return '';
-  const chosen = policy.apps.filter((app) => app.chosen).length;
-  const levels = policy.restrictedToo ? 'Confidential and Restricted' : 'Confidential';
-  if (policy.shown === 'NONE') return 'Confidential: shown to no app';
-  if (policy.shown === 'CHOSEN') return `${levels}: ${chosen} ${chosen === 1 ? 'app' : 'apps'}`;
-  return chosen === 0 ? `${levels}: every app` : `${levels}: all but ${chosen}`;
-}
 
 /** An app's address as typed: an https address with a path, else null. */
 export function parseAppAddress(text: string): string | null {
@@ -59,194 +56,192 @@ export function parseAppAddress(text: string): string | null {
 }
 
 /**
- * The settings' AI apps section (ADR-0131, decision 8): which of the AI apps that members connect
- * to Tinfirm are shown conversations above Standard. None by default; only the chosen ones; or
- * every app but the chosen ones. The list holds each app that members connected, each one the
- * company chose, and personal access tokens as one entry, since a token names no app. A change
- * waits in the unsaved-changes bar and holds from each app's next request on.
+ * Settings › AI apps (ADR-0131, decision 8): which of the AI apps that members connect to Tinfirm
+ * are shown conversations above Standard. None by default; only the chosen ones; or every app but
+ * the chosen ones. The list holds each app that members connected, each one the company chose, and
+ * personal access tokens as one entry, since a token names no app. A change waits in the foot, and
+ * holds from each app's next request on.
  */
 @Component({
   selector: 'app-ai-apps-settings',
   imports: [
-    HlmButton,
-    HlmInput,
-    HlmSkeleton,
+    Choice,
     ErrorAlert,
     ErrorState,
-    Segmented,
-    SettingRow,
+    Field,
+    HlmButton,
+    HlmInput,
+    ListSkeleton,
+    PANEL,
+    ROWS,
+    SaveFoot,
+    SwitchRow,
+    THING,
+    Tick,
     Time,
-    UnsavedChangesBar,
   ],
+  providers: [provideIcons({ lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-5" data-testid="ai-apps">
-      <p class="text-muted-foreground max-w-3xl px-1 text-sm text-pretty">
-        Members can connect their own AI apps, such as Claude or ChatGPT, and an app then reads what
-        its person may see in Tinfirm. Tinfirm can’t know which model an app uses, so Confidential
-        and Restricted conversations are kept from apps until you allow it here.
-      </p>
-      @if (loading()) {
-        <hlm-skeleton class="h-72 w-full rounded-xl" aria-busy="true" />
-      } @else if (data.aiApps.error()) {
-        <app-error-state
-          [error]="data.aiApps.error()"
-          heading="Couldn’t load the AI apps"
-          (retry)="data.aiApps.reload()"
-        />
-      } @else {
-        <section class="bg-card rounded-xl border" aria-labelledby="ai-apps-title">
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <h2 id="ai-apps-title" class="text-base font-bold">
-              Confidential conversations in AI apps
-            </h2>
-            <p class="text-muted-foreground mt-0.5 text-sm">
-              An app that is shown them passes them to its own model, which nobody confirmed as
-              private or self-hosted.
-              @if (changedAt(); as at) {
-                Last changed <app-time [value]="at" />{{ changedBy() ? ' by ' + changedBy() : '' }}.
-              }
-            </p>
-          </div>
-          <form id="ai-apps-form" novalidate (submit)="save($event)">
-            <app-setting-row rowId="ai-apps-shown" label="Shown to">
-              <span help
-                >An app that isn’t shown a conversation lists it without its content, with a link to
-                read it in Tinfirm.</span
-              >
+    <app-thing-page
+      heading="AI apps"
+      backLabel="settings"
+      leaves="none"
+      [back]="data.home()"
+      [beside]="data.at.beside()"
+    >
+      <span thingState class="truncate">Which apps see confidential conversations</span>
+      <div class="max-w-2xl md:p-5" data-testid="ai-apps">
+        @if (loading()) {
+          <app-list-skeleton [rows]="3" />
+        } @else if (data.aiApps.error()) {
+          <app-error-state
+            class="block max-md:p-4"
+            heading="Couldn’t load the AI apps"
+            [error]="data.aiApps.error()"
+            (retry)="data.aiApps.reload()"
+          />
+        } @else {
+          <form id="ai-apps-form" class="flex flex-col md:gap-4" novalidate (submit)="save($event)">
+            <div class="flex flex-col gap-3 max-md:p-4">
+              <app-error-alert testId="ai-apps-error" [message]="error()" />
               <div
-                class="flex flex-col gap-3"
+                class="flex flex-col gap-2"
                 role="radiogroup"
-                aria-labelledby="ai-apps-shown-label"
-                aria-describedby="ai-apps-shown-help"
+                aria-label="Which apps see them"
+                aria-describedby="ai-apps-help"
               >
                 @for (choice of choices; track choice.value) {
-                  <label class="flex items-start gap-2.5 text-sm">
+                  <label app-choice [heading]="choice.label" [note]="choice.help">
                     <input
                       type="radio"
                       name="ai-apps-shown"
-                      class="accent-primary mt-0.5 size-4 shrink-0"
                       [attr.data-choice]="choice.value"
                       [value]="choice.value"
                       [checked]="shown() === choice.value"
                       [disabled]="saving()"
                       (change)="shown.set(choice.value)"
                     />
-                    <span class="flex flex-col">
-                      <span class="font-medium">{{ choice.label }}</span>
-                      @if (choice.help) {
-                        <span class="text-muted-foreground text-xs text-pretty">{{
-                          choice.help
-                        }}</span>
-                      }
-                    </span>
                   </label>
                 }
               </div>
-            </app-setting-row>
-
-            @if (choosing(); as mode) {
-              <app-setting-row
-                rowId="ai-apps-chosen"
-                [label]="mode === 'CHOSEN' ? 'Apps that see them' : 'Apps that don’t'"
+              <p
+                id="ai-apps-help"
+                class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
               >
-                <span help
-                  >The apps members connected. An app is known by its maker’s address, so another
-                  program on a member’s own computer can pose as one that runs there.</span
-                >
-                <div
-                  class="flex w-full flex-col gap-2.5"
-                  role="group"
-                  aria-labelledby="ai-apps-chosen-label"
-                  aria-describedby="ai-apps-chosen-help"
+                Tinfirm can’t know which model an app uses. Any other app lists a confidential
+                conversation without its content, with a link to read it here.
+                @if (changedAt(); as at) {
+                  Last changed <app-time [value]="at" />{{
+                    changedBy() ? ' by ' + changedBy() : ''
+                  }}.
+                }
+              </p>
+            </div>
+            @if (choosing(); as mode) {
+              <app-sheet class="max-md:border-t">
+                <app-row-group
+                  [heading]="mode === 'CHOSEN' ? 'Apps that see them' : 'Apps that don’t'"
                 >
                   @for (app of apps(); track app.clientId) {
-                    <label class="flex items-start gap-2.5 text-sm">
-                      <input
-                        type="checkbox"
-                        class="accent-primary mt-0.5 size-4 shrink-0"
-                        [attr.data-app]="app.clientId"
-                        [checked]="chosen().includes(app.clientId)"
-                        [disabled]="saving()"
-                        (change)="toggle(app.clientId, $any($event.target).checked)"
-                      />
-                      <span class="flex min-w-0 flex-col">
-                        <span class="font-medium break-words">{{ app.name }}</span>
-                        <span class="text-muted-foreground text-xs break-words">{{
-                          about(app)
-                        }}</span>
-                      </span>
-                    </label>
+                    <li>
+                      <label
+                        app-tick
+                        class="px-4 @2xl:px-4.5"
+                        [name]="app.name"
+                        [note]="about(app)"
+                      >
+                        <input
+                          type="checkbox"
+                          [attr.data-app]="app.clientId"
+                          [checked]="chosen().includes(app.clientId)"
+                          [disabled]="saving()"
+                          (change)="toggle(app.clientId, $any($event.target).checked)"
+                        />
+                      </label>
+                    </li>
                   }
-                </div>
-                <div class="mt-2 flex w-full flex-col gap-1.5">
-                  <label class="text-xs font-medium" for="ai-app-address"
-                    >Add an app nobody connected yet</label
-                  >
-                  <div class="flex w-full gap-2 sm:max-w-lg">
-                    <input
-                      hlmInput
-                      id="ai-app-address"
-                      class="min-w-0 flex-1 font-mono text-xs"
-                      placeholder="https://…"
-                      autocomplete="off"
-                      spellcheck="false"
-                      aria-describedby="ai-app-address-help"
-                      [value]="address()"
-                      [disabled]="saving()"
-                      [attr.aria-invalid]="!!addressError()"
-                      (input)="typeAddress($any($event.target).value)"
-                      (keydown.enter)="add($event)"
-                    />
+                  <li>
                     <button
-                      hlmBtn
-                      variant="outline"
+                      app-setting
                       type="button"
-                      data-testid="ai-app-add"
-                      [disabled]="saving() || !address().trim()"
-                      (click)="add($event)"
-                    >
-                      Add
-                    </button>
-                  </div>
-                  @if (addressError(); as message) {
-                    <p class="text-destructive text-xs" role="alert" data-testid="ai-app-invalid">
-                      {{ message }}
-                    </p>
-                  }
-                  <p id="ai-app-address-help" class="text-muted-foreground text-xs text-pretty">
-                    Its client ID: the address of the client metadata document its maker publishes.
-                  </p>
-                </div>
-              </app-setting-row>
-
-              <app-setting-row rowId="ai-apps-levels" label="Which conversations">
-                <span help>Restricted ones otherwise go only to a self-hosted model.</span>
-                <app-segmented
-                  inputId="ai-apps-levels"
-                  labelledBy="ai-apps-levels-label"
-                  [options]="levels"
-                  [value]="restrictedToo() ? 'both' : 'confidential'"
+                      icon="lucidePlus"
+                      name="Add by its address"
+                      aria-haspopup="dialog"
+                      data-testid="ai-app-new"
+                      [opens]="false"
+                      [disabled]="saving()"
+                      (click)="adding.set(true)"
+                    ></button>
+                  </li>
+                </app-row-group>
+              </app-sheet>
+              <app-sheet class="max-md:border-t">
+                <app-switch-row
+                  inputId="ai-apps-restricted"
+                  name="Restricted ones too"
+                  note="Otherwise only a self-hosted model reads them"
+                  [on]="restrictedToo()"
                   [disabled]="saving()"
-                  (valueChange)="restrictedToo.set($event === 'both')"
+                  (turned)="restrictedToo.set($event)"
                 />
-              </app-setting-row>
+              </app-sheet>
             }
           </form>
-        </section>
-        <app-error-alert [message]="error()" testId="ai-apps-error" />
-        @if (changes().length > 0) {
-          <app-unsaved-changes-bar
-            form="ai-apps-form"
-            saveTestId="ai-apps-save"
-            [changes]="changes()"
-            [saving]="saving()"
-            [blocked]="blocked()"
-            (discard)="discard()"
-          />
         }
+      </div>
+      @if (changes().length > 0) {
+        <app-save-foot
+          thingFoot
+          form="ai-apps-form"
+          saveTestId="ai-apps-save"
+          [changes]="changes()"
+          [saving]="saving()"
+          [blocked]="blocked()"
+          (discard)="discard()"
+        />
       }
-    </div>
+    </app-thing-page>
+
+    <app-panel
+      heading="Add an app"
+      width="narrow"
+      testId="ai-app-panel"
+      [open]="adding()"
+      (closed)="closeAdding()"
+    >
+      <form id="ai-app-form" novalidate (submit)="add($event)">
+        <app-field
+          for="ai-app-address"
+          label="Its address"
+          hint="The client ID: the address of the document its maker publishes."
+          [error]="addressError()"
+        >
+          <input
+            hlmInput
+            id="ai-app-address"
+            placeholder="https://…"
+            autocomplete="off"
+            spellcheck="false"
+            [value]="address()"
+            (input)="typeAddress($any($event.target).value)"
+          />
+        </app-field>
+      </form>
+      <div panelFoot class="contents">
+        <button
+          hlmBtn
+          type="submit"
+          form="ai-app-form"
+          class="max-md:flex-1"
+          data-testid="ai-app-add"
+          [disabled]="!address().trim()"
+        >
+          Add
+        </button>
+      </div>
+    </app-panel>
   `,
 })
 export class AiAppsSettingsSection {
@@ -255,18 +250,14 @@ export class AiAppsSettingsSection {
   private readonly current = inject(CurrentCompany);
   protected readonly data = inject(SettingsData);
 
-  protected readonly choices: readonly { value: AiAppsShown; label: string; help?: string }[] = [
-    { value: 'NONE', label: 'No app' },
-    { value: 'CHOSEN', label: 'Only apps you choose' },
+  protected readonly choices: readonly { value: AiAppsShown; label: string; help: string }[] = [
+    { value: 'NONE', label: 'No app', help: 'They stay in Tinfirm' },
+    { value: 'CHOSEN', label: 'Only apps you choose', help: 'The ones ticked below' },
     {
       value: 'ALL_BUT_CHOSEN',
-      label: 'Every app except those you choose',
-      help: 'An app that a member connects later is shown them too.',
+      label: 'Every app except some',
+      help: 'Also apps that nobody checked, and those a member connects later',
     },
-  ];
-  protected readonly levels = [
-    { value: 'confidential', label: 'Confidential' },
-    { value: 'both', label: 'Restricted too' },
   ];
 
   protected readonly loading = computed(
@@ -306,6 +297,7 @@ export class AiAppsSettingsSection {
     return mode ? this.ticked()[mode] : [];
   });
 
+  protected readonly adding = signal(false);
   protected readonly address = signal('');
   protected readonly addressError = signal<string | null>(null);
   protected readonly saving = signal(false);
@@ -315,21 +307,21 @@ export class AiAppsSettingsSection {
     const saved = this.saved();
     if (!saved) return [];
     const changed: string[] = [];
-    if (this.shown() !== saved.shown) changed.push('Shown to');
+    if (this.shown() !== saved.shown) changed.push('who sees them');
     if (this.choosing()) {
       const before = this.shown() === saved.shown ? this.chosenBefore() : [];
       if ([...this.chosen()].sort().join('\n') !== [...before].sort().join('\n')) {
-        changed.push('Apps');
+        changed.push('the apps');
       }
-      if (this.restrictedToo() !== saved.restrictedToo) changed.push('Which conversations');
+      if (this.restrictedToo() !== saved.restrictedToo) changed.push('restricted ones');
     }
     return changed;
   });
   protected readonly blocked = computed(() => {
     if (this.shown() === 'CHOSEN' && this.chosen().length === 0) {
-      return 'Choose at least one app first.';
+      return 'Choose at least one app first';
     }
-    return this.chosen().length > MAX_APPS ? `At most ${MAX_APPS} apps.` : null;
+    return this.chosen().length > MAX_APPS ? `At most ${MAX_APPS} apps` : null;
   });
 
   private shownBefore(): AiAppsShown {
@@ -340,13 +332,13 @@ export class AiAppsSettingsSection {
     return (this.saved()?.apps ?? []).filter((app) => app.chosen).map((app) => app.clientId);
   }
 
-  /** "claude.ai · 3 members", or what the entry of the tokens stands for. */
+  /** "3 members · claude.ai", or what the entry of the tokens stands for. */
   protected about(app: AiApp): string {
     if (app.clientId === TOKENS) return 'Any client that signs in with a token, whatever it is';
     const members = app.members ?? 0;
     const connected =
-      members === 0 ? 'nobody connected it' : members === 1 ? '1 member' : `${members} members`;
-    return `${app.domain ?? app.clientId} · ${connected}`;
+      members === 0 ? 'Nobody connected it' : members === 1 ? '1 member' : `${members} members`;
+    return `${connected} · ${app.domain ?? app.clientId}`;
   }
 
   protected toggle(clientId: string, on: boolean): void {
@@ -365,6 +357,11 @@ export class AiAppsSettingsSection {
     this.addressError.set(null);
   }
 
+  protected closeAdding(): void {
+    this.adding.set(false);
+    this.typeAddress('');
+  }
+
   /** Lists the app of the typed address, ticked. */
   protected add(event: Event): void {
     event.preventDefault();
@@ -381,13 +378,12 @@ export class AiAppsSettingsSection {
       this.added.update((added) => [...added, app]);
     }
     this.toggle(clientId, true);
-    this.typeAddress('');
+    this.closeAdding();
   }
 
   protected discard(): void {
     const saved = this.saved();
     if (saved) this.data.aiApps.set({ ...saved });
-    this.typeAddress('');
     this.error.set(null);
   }
 
@@ -409,8 +405,7 @@ export class AiAppsSettingsSection {
         },
       });
       this.data.aiApps.set(next);
-      this.typeAddress('');
-      this.notify.success('AI apps saved', aiAppsDetail(next));
+      this.notify.success('AI apps saved', aiAppsStanding(next).text);
     } catch (error) {
       if (toProblem(error).code === 'SETTINGS_CHANGED') {
         // Someone else saved first: show the policy as they left it.

@@ -12,7 +12,7 @@ Kill switches are in every edition. A switch stays on until a person turns it of
 | [Suspend a service account](#suspend-a-member-or-a-service-account) | The service account's page | Owners and Admins |
 | [Pause an agent](#pause-an-agent) | The agent's page | The agent's owner, Owners and Admins |
 | [Pause a trigger](#pause-a-trigger) | The trigger's page | Its author, Owners and Admins (its team may pause, not resume) |
-| [Turn members' own MCP servers off](#turn-members-own-mcp-servers-off) | **Settings**, **General** | Owners and Admins |
+| [Turn members' own MCP servers off](#turn-members-own-mcp-servers-off) | **Settings**, **What members may use** | Owners and Admins |
 
 ## The Kill switches page
 
@@ -115,7 +115,7 @@ Only its author or an Owner or Admin resumes it. [Write a trigger](../user-guide
 
 ## Turn members' own MCP servers off
 
-In **Settings**, **General**, under **Members**, switch off **Their own MCP servers** and confirm with **Turn off**. The servers members registered stay, but no conversation uses them, and nobody can register a new one until you turn it on again. **Kill switches** then shows **Members’ own MCP servers**, *Off for everyone*. [MCP servers](mcp-servers.md) says more about personal servers.
+In **Settings**, **What members may use**, switch off **Their own MCP servers** and confirm with **Turn off**. The servers members added stay, but no conversation uses them, and nobody can add one until you turn it on again. **Kill switches** then shows **Members’ own MCP servers**, *Off for everyone*. [MCP servers](mcp-servers.md) says more about personal servers.
 
 ## What members see
 

@@ -108,7 +108,7 @@ const TABS: readonly ThingTab[] = [
   template: `
     @let r = run();
     <app-thing-page
-      deeper
+      leaves="back"
       backLabel="the conversation"
       [back]="back()"
       [beside]="beside()"

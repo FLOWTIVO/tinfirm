@@ -7,6 +7,7 @@ import {
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
@@ -18,9 +19,11 @@ import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { SettingRow } from './setting-row';
+import { Field } from '../../../shared/place/field';
+import { Notice } from '../../../shared/place/notice';
+import { SaveFoot } from '../../../shared/place/save-foot';
+import { THING } from '../../../shared/place/thing-page';
 import { SettingsData } from './settings-data';
-import { UnsavedChangesBar } from './unsaved-changes-bar';
 
 const KEY_NOTES: Record<NonNullable<ModelAccessView['keyStatus']>, string | null> = {
   OK: null,
@@ -33,98 +36,100 @@ const KEY_NOTES: Record<NonNullable<ModelAccessView['keyStatus']>, string | null
 const SAVE_ERRORS = { MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED };
 
 /**
- * The settings' Memory section (ADR-0063, ADR-0065): the model that tidies agents' memories once
- * every 30 days, among those the company key allows. The company key pays for it, never a person
- * or a trigger; its budget and models are under Model access › Members' budgets. Without a model,
- * only duplicates are removed. A change waits in the unsaved-changes bar.
+ * Settings › Memory (ADR-0063, ADR-0065): the model that tidies agents' memories once every 30
+ * days, among those the company key allows. The company key pays for it, never a person or a
+ * trigger. Without a model, only duplicates are removed. A change waits in the foot.
  */
 @Component({
   selector: 'app-memory-settings',
   imports: [
-    RouterLink,
-    HlmNativeSelectImports,
-    HlmSkeleton,
     ErrorAlert,
     ErrorState,
-    SettingRow,
-    UnsavedChangesBar,
+    Field,
+    HlmButton,
+    HlmNativeSelectImports,
+    HlmSkeleton,
+    Notice,
+    RouterLink,
+    SaveFoot,
+    THING,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-5" data-testid="memory-settings">
-      <p class="text-muted-foreground max-w-3xl px-1 text-sm text-pretty">
-        Agents keep short notes for the people and triggers that turned memory on. Once every 30
-        days, Tinfirm tidies each memory that changed: a small model merges related notes and
-        settles contradictions, and its answer is applied only when it passes every check.
-      </p>
-      @if (loading()) {
-        <hlm-skeleton class="h-44 w-full rounded-xl" aria-busy="true" />
-      } @else if (data.memory.error()) {
-        <app-error-state
-          [error]="data.memory.error()"
-          heading="Couldn’t load the memory settings"
-          (retry)="data.memory.reload()"
-        />
-      } @else {
-        <section class="bg-card rounded-xl border" aria-labelledby="memory-tidying-title">
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <h2 id="memory-tidying-title" class="text-base font-bold">Tidying</h2>
-            <p class="text-muted-foreground mt-0.5 text-sm">
-              The company key pays for it, never a person or a trigger. Its budget and models are
-              under
-              <a
-                class="text-primary font-semibold underline underline-offset-4"
-                [routerLink]="['/c', companyId(), 'budgets']"
-                [queryParams]="{ open: 'company' }"
-                >Budgets</a
-              >.
-            </p>
-          </div>
+    <app-thing-page
+      heading="Memory"
+      backLabel="settings"
+      leaves="none"
+      [back]="data.home()"
+      [beside]="data.at.beside()"
+    >
+      <span thingState class="truncate">Every 30 days, a model tidies the notes</span>
+      <div class="flex max-w-2xl flex-col gap-4 p-4 md:p-5" data-testid="memory-settings">
+        @if (data.memory.error()) {
+          <app-error-state
+            heading="Couldn’t load the memory settings"
+            [error]="data.memory.error()"
+            (retry)="data.memory.reload()"
+          />
+        } @else if (loading()) {
+          <hlm-skeleton class="h-20 w-full" aria-busy="true" />
+        } @else {
+          <app-error-alert testId="memory-error" [message]="error()" />
           <form id="memory-settings-form" novalidate (submit)="save($event)">
-            <app-setting-row rowId="memory-model" label="Model" for="memory-model">
-              <span help
-                >Among the models the company key allows; a small one suffices, about 5,000 tokens a
-                month for a busy memory. None: only duplicates are removed.</span
-              >
+            <app-field
+              for="memory-model"
+              label="Model that tidies"
+              hint="It merges related notes and settles contradictions, and its answer is applied only when it passes every check. “None” only removes duplicates."
+            >
               <hlm-native-select
-                class="w-full sm:max-w-sm"
                 selectId="memory-model"
                 [value]="model()"
                 [disabled]="saving() || !gatewayReady()"
                 (valueChange)="model.set($event ?? '')"
               >
-                <option hlmNativeSelectOption value="" [selected]="model() === ''">
-                  None: duplicates only
-                </option>
+                <option hlmNativeSelectOption value="" [selected]="model() === ''">None</option>
                 @for (m of models.choices(); track m.value) {
                   <option hlmNativeSelectOption [value]="m.value" [selected]="m.value === model()">
                     {{ m.label }}
                   </option>
                 }
               </hlm-native-select>
-              @if (models.note(); as note) {
-                <p class="text-muted-foreground text-xs" data-testid="memory-served-note">
-                  {{ note }}
-                </p>
-              }
-              @for (note of warnings(); track note) {
-                <p class="text-warning text-xs" data-testid="memory-warning">{{ note }}</p>
-              }
-            </app-setting-row>
+            </app-field>
           </form>
-        </section>
-        <app-error-alert [message]="error()" testId="memory-error" />
-        @if (dirty()) {
-          <app-unsaved-changes-bar
-            form="memory-settings-form"
-            saveTestId="memory-save"
-            [changes]="['Model']"
-            [saving]="saving()"
-            (discard)="discard()"
-          />
+          @for (note of warnings(); track note) {
+            <app-notice tone="warn" data-testid="memory-warning">{{ note }}</app-notice>
+          }
+          @if (models.note(); as note) {
+            <app-notice data-testid="memory-served-note">{{ note }}</app-notice>
+          }
+          <app-notice brief>
+            The company key pays, about 5,000 tokens a month for a busy memory. A small model is
+            enough.
+            <a
+              noticeAction
+              hlmBtn
+              variant="outline"
+              size="sm"
+              data-testid="company-budget"
+              [routerLink]="['/c', companyId(), 'budgets']"
+              [queryParams]="{ open: 'company' }"
+              >Its budget</a
+            >
+          </app-notice>
         }
+      </div>
+      @if (dirty()) {
+        <app-save-foot
+          thingFoot
+          form="memory-settings-form"
+          saveTestId="memory-save"
+          [changes]="['the model']"
+          [saving]="saving()"
+          (discard)="discard()"
+        />
       }
-    </div>
+    </app-thing-page>
   `,
 })
 export class MemorySettingsSection {
@@ -146,7 +151,7 @@ export class MemorySettingsSection {
   protected readonly models = companyKeyModels(
     () => this.current.id(),
     () => this.model(),
-    'Set up the model gateway under Model access first.',
+    'Set up the model gateway under Models first.',
   );
   protected readonly dirty = computed(() => this.model() !== this.saved());
   protected readonly saving = signal(false);

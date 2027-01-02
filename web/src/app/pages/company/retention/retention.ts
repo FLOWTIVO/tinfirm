@@ -1,11 +1,8 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
-  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   computed,
   effect,
-  type ElementRef,
   inject,
   InjectionToken,
   input,
@@ -15,23 +12,18 @@ import {
   viewChild,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
+import { provideIcons } from '@ng-icons/core';
 import {
-  lucideCheck,
-  lucideCircleAlert,
   lucideClock,
-  lucideEraser,
-  lucideInfo,
   lucideLock,
-  lucideTriangleAlert,
+  lucideMessagesSquare,
+  lucideTrash2,
+  lucideUndo2,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
-  getRetention,
   listHolds,
   listMembers,
   listRetentionOpenConversations,
@@ -48,21 +40,28 @@ import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
 import { Notify } from '../../../core/notify';
-import { tabKeyTarget } from '../../../core/tab-keys';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
-import { EditionBadge } from '../../../shared/edition-badge';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { PLACE_LABELS, retentionPhrase } from '../../../shared/governance-labels';
-import { PageHeader } from '../../../shared/page-header';
+import { PLACE_LABELS } from '../../../shared/governance-labels';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { Notice } from '../../../shared/place/notice';
+import { NumberRow } from '../../../shared/place/number-row';
+import { PANEL } from '../../../shared/place/panel';
+import { type Point, Points } from '../../../shared/place/points';
+import { ROWS } from '../../../shared/place/rows';
+import { SaveFoot } from '../../../shared/place/save-foot';
+import { THING, type ThingTab } from '../../../shared/place/thing-page';
 import { Time } from '../../../shared/time';
+import { UnfoldRow } from '../../../shared/unfold-row';
 import { plural } from '../../../shared/words';
-import { SettingRow } from '../settings/setting-row';
-import { UnsavedChangesBar } from '../settings/unsaved-changes-bar';
+import { SettingsData } from '../settings/settings-data';
 import { ErasurePanel } from './erasure-panel';
 import { HoldsPanel } from './holds-panel';
 import { personChoices } from './person-choice';
 import {
   changedPeriods,
+  changePhrase,
+  daysWords,
   duePhrase,
   forecastOf,
   PERIOD_FIELDS,
@@ -72,12 +71,11 @@ import {
   periodsForm,
   type PeriodsForm,
   periodsRequest,
-  periodsSummary,
   samePeriods,
   shortenedPeriods,
-  shorteningPhrase,
+  shorterQuestion,
   storedDays,
-  sweepsSome,
+  sweepHeadline,
 } from './retention-view';
 
 /** How long the page waits after the periods were typed before it counts what they delete (ms). */
@@ -85,57 +83,48 @@ export const RETENTION_PREVIEW_DEBOUNCE = new InjectionToken<number>('RETENTION_
   factory: () => 400,
 });
 
-type SectionId = 'periods' | 'holds' | 'erase';
-
-const SECTIONS: readonly { id: SectionId; label: string; icon: string }[] = [
-  { id: 'periods', label: 'Periods', icon: 'lucideClock' },
-  { id: 'holds', label: 'Legal holds', icon: 'lucideLock' },
-  { id: 'erase', label: 'Erase on request', icon: 'lucideEraser' },
-];
-
 /**
- * Retention (the package 6 contract, §5.9; CONVENTIONS §15.11), the Owner's, one section at a time
- * with a rail that says each one's state: Periods (how long the company keeps its conversations'
- * content, files, chats' words and transcripts, and agents' memory notes from their last use
- * (ADR-0063); what the next daily sweep removes, and the open conversations it never removes, by
- * key and age, never by title), Legal holds, and Erase on request. While the Owner changes the
- * periods, a pause in the typing asks what the next sweep would delete under them
- * (`POST /retention/preview`), beside the saved ones and what the legal holds keep: the line under
- * the periods and the question before shorter ones are saved say it. On a phone the rail is a row
- * of pills. An admin reads the periods only.
+ * Settings › Retention (the package 6 contract, §5.9; CONVENTIONS §15.11), the Owner's, in three
+ * parts. Periods: how long the company keeps its conversations' content, files, chats' words and
+ * transcripts, and agents' memory notes from their last use (ADR-0063); what the next daily sweep
+ * removes; and the open conversations it never removes, by key and age, never by title. Legal holds.
+ * Erase, on request. While the Owner changes the periods, a pause in the typing asks what the next
+ * sweep would delete under them (`POST /retention/preview`), beside the saved ones and what the
+ * legal holds keep: the line under the periods and the question before shorter ones are saved say
+ * it. An admin reads the periods only.
  */
 @Component({
   selector: 'app-retention',
   imports: [
-    ConfirmDialog,
-    NgIcon,
-    NgTemplateOutlet,
-    RouterLink,
-    HlmAlertImports,
-    HlmInput,
-    HlmSkeleton,
-    HlmSpinner,
-    EditionBadge,
     ErasurePanel,
+    ErrorAlert,
     ErrorState,
+    HlmButton,
+    HlmSpinner,
     HoldsPanel,
-    PageHeader,
-    SettingRow,
+    ListSkeleton,
+    Notice,
+    NumberRow,
+    PANEL,
+    Points,
+    ROWS,
+    RouterLink,
+    SaveFoot,
+    THING,
     Time,
-    UnsavedChangesBar,
+    UnfoldRow,
   ],
   providers: [
     provideIcons({
-      lucideCheck,
-      lucideCircleAlert,
       lucideClock,
-      lucideEraser,
-      lucideInfo,
       lucideLock,
-      lucideTriangleAlert,
+      lucideMessagesSquare,
+      lucideTrash2,
+      lucideUndo2,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   templateUrl: './retention.html',
 })
 export class RetentionPage {
@@ -148,11 +137,10 @@ export class RetentionPage {
   readonly erase = input<string | undefined>();
   readonly name = input<string | undefined>();
 
+  protected readonly data = inject(SettingsData);
   protected readonly companyId = this.current.id;
   protected readonly fields = PERIOD_FIELDS;
   protected readonly rules = PERIOD_RULES;
-  protected readonly phrase = retentionPhrase;
-  protected readonly stored = storedDays;
   protected readonly plural = plural;
   /** `MANAGE_RETENTION`: the Owner's alone (CONVENTIONS §6). */
   protected readonly isOwner = computed(() => this.current.access().role === 'OWNER');
@@ -173,78 +161,36 @@ export class RetentionPage {
   protected readonly periodsEditionText = computed(() =>
     (this.loaded()?.mode ?? (this.licence.value()?.state === 'EXPIRED' ? 'FROZEN' : null)) ===
     'FROZEN'
-      ? 'The licence ran out: the periods in force keep running, and changing them needs a Pro licence again.'
-      : 'Under Community nothing is removed by retention: everything is kept. Periods of your own need a Pro licence.',
+      ? 'The licence ran out. These periods keep running, and changing them needs Pro again.'
+      : 'Under Community everything is kept. Periods of your own need Pro.',
   );
 
-  protected readonly settings = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(getRetention, { companyId }),
-  });
+  protected readonly settings = this.data.retention;
   protected readonly loaded = computed<RetentionSettings | null>(() =>
     this.settings.hasValue() ? (this.settings.value() ?? null) : null,
   );
-  protected readonly due = computed(() => {
-    const s = this.loaded();
-    return s ? duePhrase(s) : '';
-  });
-  protected readonly dueSome = computed(() => {
-    const s = this.loaded();
-    return !!s && sweepsSome(s);
-  });
 
-  // --- The sections -----------------------------------------------------------------------------
+  // --- The parts --------------------------------------------------------------------------------
 
-  /** The section open; a checklist's `?erase=` opens the erasure. */
-  protected readonly section = linkedSignal<SectionId>(() => (this.erase() ? 'erase' : 'periods'));
+  /** The part open; a checklist's `?erase=` opens the erasure. */
+  protected readonly part = linkedSignal<string>(() => (this.erase() ? 'erase' : 'periods'));
+  protected readonly parts = computed<ThingTab[]>(() =>
+    this.isOwner()
+      ? [
+          { id: 'periods', label: 'Periods' },
+          { id: 'holds', label: 'Legal holds', count: this.holdItems().length },
+          { id: 'erase', label: 'Erase' },
+        ]
+      : [],
+  );
+  protected readonly holdsPanel = viewChild(HoldsPanel);
+  protected readonly erasure = viewChild(ErasurePanel);
 
-  private readonly erasure = viewChild(ErasurePanel);
-
-  protected readonly tabs = computed(() => {
-    const s = this.loaded();
-    const holds = this.holds.hasValue() ? (this.holds.value() ?? []).length : null;
-    const details: Record<SectionId, { mono: string; text: string }> = {
-      periods: {
-        mono: s ? periodsSummary(s) : '',
-        text: s ? `days${this.dirty() ? ' · unsaved' : ''}` : '',
-      },
-      holds: {
-        mono: '',
-        text: holds === null ? '' : holds ? `${holds} active` : 'None',
-      },
-      erase: { mono: '', text: this.erasure()?.summary() ?? 'Removes content now' },
-    };
-    return SECTIONS.map((section) => ({
-      ...section,
-      open: section.id === this.section(),
-      detail: details[section.id],
-      count: section.id === 'holds' && holds ? holds : null,
-    }));
-  });
-
-  protected openSection(id: SectionId): void {
-    this.section.set(id);
-  }
-
-  protected onTabKeys(event: KeyboardEvent): void {
-    const to = tabKeyTarget(
-      event.key,
-      SECTIONS.map((s) => s.id),
-      this.section(),
-    );
-    if (!to) return;
-    event.preventDefault();
-    this.section.set(to);
-    document.getElementById(`retention-tab-${to}`)?.focus();
-  }
-
-  /** From the erasure, blocked by a hold: the holds, with their tab in focus. */
+  /** From the erasure, stopped by a hold: the holds, with their tab in focus. */
   protected showHolds(): void {
-    this.section.set('holds');
-    document.getElementById('retention-tab-holds')?.focus();
+    this.part.set('holds');
+    document.getElementById('page-tab-holds')?.focus();
   }
-
-  private readonly rail = viewChild<ElementRef<HTMLElement>>('rail');
 
   constructor() {
     // The periods as typed are counted once the typing pauses, not at every key.
@@ -256,19 +202,6 @@ export class RetentionPage {
       }
       const timer = setTimeout(() => this.settled.set(proposal), this.debounce);
       onCleanup(() => clearTimeout(timer));
-    });
-
-    // On a phone the rail is a row of pills: the open section's is kept in view.
-    afterRenderEffect(() => {
-      this.section();
-      const nav = this.rail()?.nativeElement;
-      const open = nav?.querySelector<HTMLElement>('[aria-selected=true]');
-      if (!nav || !open || nav.scrollWidth <= nav.clientWidth) return;
-      const row = nav.getBoundingClientRect();
-      const pill = open.getBoundingClientRect();
-      if (pill.left < row.left || pill.right > row.right) {
-        nav.scrollLeft += pill.left - row.left - 16;
-      }
     });
   }
 
@@ -298,28 +231,29 @@ export class RetentionPage {
     return form && saved ? changedPeriods(form, saved) : [];
   });
   protected readonly dirty = computed(() => this.changed().length > 0);
-  protected readonly changes = computed(() => this.changed().map((f) => PERIOD_RULES[f].label));
+  protected readonly changes = computed(() => {
+    const form = this.form();
+    const saved = this.savedForm();
+    return form && saved ? this.changed().map((f) => changePhrase(f, form, saved)) : [];
+  });
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
-  /** "Saved" in the sweep's line, until the next change. */
-  protected readonly savedNote = signal(false);
 
-  /** The value a changed period replaces, "keep" for one kept for good; null when unchanged. */
+  /** What a changed period replaces; null while it is the same. */
   protected wasOf(field: PeriodField): string | null {
     const form = this.form();
     const saved = this.savedForm();
     if (!form || !saved || form[field].trim() === saved[field]) return null;
-    return saved[field] || 'keep';
+    return daysWords(saved[field]);
   }
 
-  protected unitOf(field: PeriodField): string {
-    const rule = PERIOD_RULES[field];
-    return rule.keepable && !this.form()?.[field].trim() ? 'kept for good' : `days ${rule.from}`;
+  /** A saved period in words, for who only reads it. */
+  protected keptFor(settings: RetentionSettings, field: PeriodField): string {
+    return daysWords(String(storedDays(settings, field) ?? ''));
   }
 
   protected patch(field: PeriodField, value: string): void {
     this.form.update((f) => (f ? { ...f, [field]: value } : f));
-    this.savedNote.set(false);
   }
 
   protected discard(): void {
@@ -366,24 +300,63 @@ export class RetentionPage {
   protected readonly previewFailed = computed(
     () => !!this.proposal() && !this.counting() && !!this.preview.error(),
   );
-  protected readonly dueWarns = computed(() => {
+  /** What the next sweep removes, in one line and in full: of the periods as typed once counted. */
+  protected readonly sweep = computed(() => {
+    const s = this.loaded();
     const forecast = this.forecast();
-    return forecast ? forecast.some : this.dueSome();
+    if (this.counting()) return { heading: 'Counting what the next sweep removes…', lines: [] };
+    if (forecast) {
+      return {
+        heading: `The next sweep would remove ${forecast.headline}`,
+        lines: [forecast.proposed, forecast.current, forecast.held].filter((l) => l !== null),
+      };
+    }
+    return {
+      heading: `The next sweep removes ${s ? sweepHeadline(s.nextSweep) : 'nothing'}`,
+      lines: s ? [duePhrase(s)] : [],
+    };
   });
 
   /** Shorter periods ask first: the next sweep may remove more, which cannot be brought back. */
   protected readonly confirmOpen = signal(false);
-  protected readonly shortenings = computed(() => {
+  protected readonly shortened = computed(() => {
     const form = this.form();
     const saved = this.savedForm();
+    return form && saved ? shortenedPeriods(form, saved) : [];
+  });
+  protected readonly question = computed(() => {
+    const form = this.form();
+    return form ? shorterQuestion(this.shortened(), form) : { heading: '', confirm: '' };
+  });
+  /** What saving the shorter periods does: each of them where there are several, and what goes. */
+  protected readonly consequences = computed<Point[]>(() => {
+    const form = this.form();
+    const saved = this.savedForm();
+    const forecast = this.forecast();
     if (!form || !saved) return [];
-    return shortenedPeriods(form, saved).map((f) => shorteningPhrase(f, form, saved));
+    const fields = this.shortened();
+    return [
+      ...(fields.length > 1 ? fields : []).map((f) => ({
+        icon: 'lucideClock',
+        text: changePhrase(f, form, saved),
+      })),
+      {
+        icon: 'lucideTrash2',
+        text:
+          forecast?.proposed ??
+          (this.counting()
+            ? 'Counting what the next sweep deletes…'
+            : 'The next sweep removes what is older. It could not be counted now.'),
+      },
+      ...(forecast?.held ? [{ icon: 'lucideLock', text: forecast.held }] : []),
+      { icon: 'lucideUndo2', text: 'What a sweep removed can’t come back' },
+    ];
   });
 
   protected save(event: Event): void {
     event.preventDefault();
     if (!this.form() || this.saving() || this.invalid() || !this.dirty()) return;
-    if (this.shortenings().length) {
+    if (this.shortened().length) {
       this.confirmOpen.set(true);
       return;
     }
@@ -402,7 +375,6 @@ export class RetentionPage {
         body: periodsRequest(form),
       });
       this.settings.set(saved);
-      this.savedNote.set(true);
       this.notify.success('Retention saved', duePhrase(saved));
     } catch (error) {
       this.saveError.set(

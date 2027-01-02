@@ -20,12 +20,11 @@ Owners and Admins see a second group of places in the menu, **Company**. A place
 | **Security** | **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
 | **Security** | **Audit log** | Every change in this company, newest first. Each entry is chained to the one before it. |
 | **Security** | **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
-| **Settings** |  | How the company is named, what may arrive from outside, how agents may notify people, how agents' memories are tidied, the secrets in its vault, and SCIM provisioning. How its people sign in is the deployment's configuration, not a setting. |
-| **Settings** | **Retention** | How long this company keeps what its conversations said and made. The audit log is kept for good. |
+| **Settings** |  | Everything else, one section each: the company's name and licence, sign-in and SCIM provisioning, what members may use, access reviews, the Setup assistant, how agents' memories are tidied, how agents may notify people, what may arrive from outside, the AI apps, the mail add-ins, the secrets, and how long the company keeps what its conversations said and made. How its people sign in is the deployment's configuration, not a setting. |
 
 On the **Work** pages, Owners and Admins also see and edit every agent, skill and trigger in the company, not only their own.
 
-**Settings**, **General**, also holds the manifest of Tinfirm's Outlook add-in and the deployment file of its Gmail add-on, with which members ask agents about an email without leaving Outlook or Gmail.
+**Settings**, **Mail add-ins**, holds the manifest of Tinfirm's Outlook add-in and the deployment file of its Gmail add-on, with which members ask agents about an email without leaving Outlook or Gmail.
 
 ## Set up a company
 

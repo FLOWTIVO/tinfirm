@@ -203,29 +203,38 @@ export function licenceNotice(licence: Licence, now: Date = new Date()): Licence
         state: 'EXPIRED',
         title: 'The licence has run out: the instance runs as Community',
         text: `The licence ended on ${ends}${grace ? ` and its grace on ${grace}` : ''}. Work, data and roles stay; a new key restores the paid features at once.`,
-        stopped: [
-          'The Outlook add-in',
-          ...(licence.auditExportUntil && daysUntil(licence.auditExportUntil, now) < 0
-            ? [`The audit’s export, since ${licenceDay(licence.auditExportUntil)}`]
-            : []),
-          'The audit’s filters, chain verification and its history before the last 90 days',
-          'Setting legal holds, and changing the retention periods',
-          'SCIM',
-        ],
-        kept: [
-          ...(!licence.auditExportUntil
-            ? ['The audit’s export, for 90 days']
-            : daysUntil(licence.auditExportUntil, now) >= 0
-              ? [`The audit’s export, until ${licenceDay(licence.auditExportUntil)}`]
-              : []),
-          'The retention periods in force, and the open legal holds',
-          'SAML sign-in, and every declared company',
-          'Everyone’s role; no seat is checked',
-        ],
+        ...withoutLicence(licence, now),
       };
     default:
       return null;
   }
+}
+
+/** What stops once a licence has run out of its grace, and what goes on without one. */
+export function withoutLicence(
+  licence: Pick<Licence, 'auditExportUntil'>,
+  now: Date = new Date(),
+): Pick<LicenceNotice, 'stopped' | 'kept'> {
+  const until = licence.auditExportUntil;
+  const exportEnded = !!until && daysUntil(until, now) < 0;
+  const day = licenceDay(until);
+  return {
+    stopped: [
+      'The Outlook add-in',
+      ...(exportEnded ? [`The audit’s export, since ${day}`] : []),
+      'The audit’s filters, chain verification and its history before the last 90 days',
+      'Setting legal holds, and changing the retention periods',
+      'SCIM',
+    ],
+    kept: [
+      ...(exportEnded
+        ? []
+        : [until ? `The audit’s export, until ${day}` : 'The audit’s export, for 90 days']),
+      'The retention periods in force, and the open legal holds',
+      'SAML sign-in, and every declared company',
+      'Everyone’s role; no seat is checked',
+    ],
+  };
 }
 
 // --- Adding and removing keys --------------------------------------------------------------------

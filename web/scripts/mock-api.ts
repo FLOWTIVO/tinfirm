@@ -37,6 +37,8 @@ import { MY_ACCOUNTS } from './mock-accounts';
 import { HOSTS } from './mock-hosts';
 import { serviceAccountAnswers } from './mock-service-accounts';
 import { type Answer, answersPath, setupAnswers } from './mock-setup';
+import { instanceAnswers } from './mock-instance';
+import { actsAsYouAnswers, settingsAnswers } from './mock-settings';
 import { systemAnswers } from './mock-systems';
 import { triggerAnswers } from './mock-triggers';
 
@@ -59,6 +61,9 @@ export async function mockApi(page: Page, user: CurrentUser): Promise<{ unknown:
     ...systemAnswers(company),
     ...triggerAnswers(company),
     ...setupAnswers(company),
+    ...settingsAnswers(company),
+    ...actsAsYouAnswers(),
+    ...instanceAnswers(),
     [/^\/api\/me$/, () => user],
     [/^\/api\/me\/oauth\/grants$/, () => []],
     [/^\/api\/me\/tokens$/, () => []],

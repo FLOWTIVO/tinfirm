@@ -3,7 +3,7 @@
 This guide connects Okta's provisioning to your company in Tinfirm, so that Okta adds, changes and deactivates your company's members. Read [Provision people with SCIM](scim.md) first for what SCIM does in Tinfirm.
 
 !!! info "Before you start"
-    - Your instance has an Enterprise licence, and whoever runs it allowed SCIM for your company: **Settings**, **Sign-in** shows the **Base URL** without a warning.
+    - Your instance has an Enterprise licence, and whoever runs it allowed SCIM for your company: **Settings**, **Sign-in**, **SCIM** shows the **Base URL** without a warning.
     - Your people sign in to Tinfirm through Okta (OIDC, set up by whoever runs your instance).
     - Okta's cloud reaches your instance from the internet, or you use Okta's on-premises provisioning agent.
 
@@ -11,7 +11,7 @@ Checked against Okta's documented requests; not yet checked against a live Okta 
 
 ## 1. Issue a token in Tinfirm
 
-As the company's Owner, open **Settings**, **Sign-in**, select **New token**, name it **Okta**, keep **No expiry** and select **Issue token**. Copy the token and the **Base URL**.
+As the company's Owner, open **Settings**, **Sign-in**, **SCIM**, select **New token**, name it **Okta**, keep **Never** and select **Issue token**. Copy the token and the **Base URL**.
 
 ## 2. Turn on SCIM for the app
 

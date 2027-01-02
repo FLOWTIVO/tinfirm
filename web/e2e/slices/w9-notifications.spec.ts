@@ -139,9 +139,13 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
       const endpoint = `https://fcm.googleapis.com/fcm/send/e2e-${testInfo.project.name}`;
       try {
         await adminPage.goto(appPath('/settings/notifications'));
-        await expect(adminPage.getByTestId('email-unconfigured')).toBeVisible();
-        await adminPage.getByRole('switch', { name: 'Send push notifications' }).click();
-        await expect(adminPage.getByTestId('push-members')).toHaveText('No member uses it yet.');
+        await expect(adminPage.getByTestId('notification-settings')).toContainText(
+          'This Tinfirm has no mail server',
+        );
+        const push = adminPage.getByRole('switch', { name: 'Send push notifications' });
+        await push.click();
+        await expect(push).toBeChecked();
+        await expect(push).toHaveAccessibleDescription('No member has it on yet');
         await expectNoAxeViolations(adminPage, testInfo);
         if (phone) await expectNoHorizontalOverflow(adminPage);
         await shoot(adminPage, testInfo, 'w9', 'company-settings');
@@ -242,10 +246,15 @@ test.describe('W9: notifications', { tag: '@app' }, () => {
       try {
         await alice.put(apiPath(`/agents/${agent.id}/settings/me`), { model: company.agent.model });
         await adminPage.goto(appPath('/settings/notifications'));
-        await expect(adminPage.getByTestId('slack-chats')).toContainText(link.systemName);
-        await expect(adminPage.getByTestId('teams-unavailable')).toBeVisible();
-        await adminPage.getByRole('switch', { name: 'Send notifications by Slack' }).click();
-        await expect(adminPage.getByTestId('slack-members')).toHaveText('Used by 1 member.');
+        await adminPage.getByText('Who carries each message').click();
+        await expect(adminPage.getByTestId('slack-how')).toContainText(link.systemName);
+        await expect(
+          adminPage.getByRole('switch', { name: 'Send notifications by Teams' }),
+        ).toBeDisabled();
+        const slackSwitch = adminPage.getByRole('switch', { name: 'Send notifications by Slack' });
+        await slackSwitch.click();
+        await expect(slackSwitch).toBeChecked();
+        await expect(slackSwitch).toHaveAccessibleDescription('1 member has it on');
         await expectNoAxeViolations(adminPage, testInfo);
         if (phone) await expectNoHorizontalOverflow(adminPage);
         await shoot(adminPage, testInfo, 'w9', 'company-settings-slack');

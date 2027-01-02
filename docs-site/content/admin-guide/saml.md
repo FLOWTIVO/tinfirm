@@ -4,11 +4,11 @@ Your people can sign in to Tinfirm with your company's SAML identity provider, s
 
 ## What you see in Tinfirm
 
-As an Owner or Admin, open **Settings**, **Sign-in**. **Identity providers** shows each provider whose new people join your company, read-only:
+As an Owner or Admin, open **Settings**, **Sign-in**. **Identity providers** lists each provider whose new people join your company. Choose one to see it, read-only:
 
 - **Direct link**: the login page with this provider only, to hand to your people.
 - **Roles**: whether your identity provider decides each person's role at every sign-in, or gives a new person a role once and you change it after under **Members**.
-- For a SAML provider, what your identity provider needs: the **Entity ID**, the **Reply URL**, the **Sign-on URL** for a portal's tile, and the **Service provider metadata** to download or link.
+- For a SAML provider, what your identity provider needs: the **Entity ID**, the **Reply URL**, the **Sign-on URL** for a portal's tile, and Tinfirm's **Metadata** to download or link.
 - The state of your identity provider's metadata: when Tinfirm last read it, the last error, and the certificates of both sides with their end dates.
 
 ## How a sign-in goes

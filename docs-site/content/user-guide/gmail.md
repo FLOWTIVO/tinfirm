@@ -105,7 +105,7 @@ When your administrators replace the add-on with a newer version, Google may ask
 
 **Sign out** on the add-on's card ends the link of this Google account at once, and the card offers **Sign in to Tinfirm** again.
 
-Your **Profile** in Tinfirm lists your linked Google accounts under **Gmail**, with the company each acts in, when you linked it and when it was last used. **Disconnect** ends one at once. A link also ends after 30 days without use, and when you leave the company.
+Your **Profile** in Tinfirm lists your linked Google accounts under **Connected apps**, **Mail**, with the company each acts in, when it was last used and since when it is linked. **Disconnect** ends one at once. A link also ends after 30 days without use, and when you leave the company.
 
 ## When something goes wrong
 

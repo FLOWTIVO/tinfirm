@@ -1,4 +1,3 @@
-import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -10,24 +9,11 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideKeyRound,
-  lucideLock,
-  lucidePlus,
-  lucideRefreshCw,
-  lucideSearch,
-  lucideTrash2,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideLock, lucidePlus } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmEmptyImports } from '@spartan-ng/helm/empty';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTableImports } from '@spartan-ng/helm/table';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import { Api } from '../../../api/generated/api';
 import { createSecret, deleteSecret, updateSecret } from '../../../api/generated/functions';
@@ -37,9 +23,16 @@ import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
 import { Confirmation, ConfirmDialog } from '../../../shared/confirm-dialog';
+import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { firstError } from '../../../shared/forms';
+import { shownError } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { LoadMore } from '../../../shared/load-more';
+import { Field } from '../../../shared/place/field';
+import { PANEL } from '../../../shared/place/panel';
+import { Fact, ROWS } from '../../../shared/place/rows';
+import { SearchBox } from '../../../shared/place/search-box';
+import { THING } from '../../../shared/place/thing-page';
 import { Segmented, type SegmentedOption } from '../../../shared/segmented';
 import { Time } from '../../../shared/time';
 import { SettingsData } from '../settings/settings-data';
@@ -47,44 +40,42 @@ import { SettingsData } from '../settings/settings-data';
 const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const FORBIDDEN = { 'status:403': 'Only owners and admins can change secrets.' };
 
+/** From this many on, the list has a filter, and on a phone a search; a computer always has one. */
+const SEARCHED = 6;
+
 /**
- * The settings' Secrets section: the vault's credentials by name, never by value. People store,
- * renew and delete their own; those Tinfirm maintains for a system or an account say so, and can
- * only be deleted. A search and a filter narrow what is loaded.
+ * Settings › Secrets: the vault's credentials by name, never by value. Each opens with what it is
+ * for, who added it and when it was used last; people store, renew and delete their own, and those
+ * Tinfirm keeps for a system or an account say so, and can only be deleted. A search and a filter
+ * narrow what is loaded.
  */
 @Component({
   selector: 'app-secrets',
   imports: [
     ConfirmDialog,
+    ErrorAlert,
+    ErrorState,
+    Fact,
+    Field,
     FormField,
-    NgIcon,
-    HlmAlertImports,
     HlmBadge,
     HlmButton,
-    HlmDialogImports,
-    HlmEmptyImports,
-    HlmFieldImports,
     HlmInput,
     HlmSpinner,
-    HlmTableImports,
     HlmTextarea,
-    ErrorState,
     ListSkeleton,
+    LoadMore,
+    NgIcon,
+    PANEL,
+    ROWS,
+    SearchBox,
     Segmented,
+    THING,
     Time,
   ],
-  providers: [
-    provideIcons({
-      lucideCircleAlert,
-      lucideKeyRound,
-      lucideLock,
-      lucidePlus,
-      lucideRefreshCw,
-      lucideSearch,
-      lucideTrash2,
-    }),
-  ],
+  providers: [provideIcons({ lucideLock, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   templateUrl: './secrets.html',
 })
 export class Secrets {
@@ -92,17 +83,15 @@ export class Secrets {
   private readonly notify = inject(Notify);
   private readonly current = inject(CurrentCompany);
 
-  protected readonly canList = computed(() => can.viewSecrets(this.current.access()));
   protected readonly canWrite = computed(() => can.manageSecrets(this.current.access()));
-  protected readonly firstError = firstError;
-  /** Shown without asking the server when the role cannot list secrets (MEMBER). */
-  protected readonly noAccess = new HttpErrorResponse({ status: 403 });
+  protected readonly shownError = shownError;
   protected readonly forbiddenMessages = {
     'status:403': 'Secrets are visible to owners and admins.',
   };
 
-  /** The vault's secrets, shared with the settings' index, which counts them. */
-  protected readonly secrets = inject(SettingsData).secrets;
+  protected readonly data = inject(SettingsData);
+  /** The vault's secrets, shared with the list of settings, which counts them. */
+  protected readonly secrets = this.data.secrets;
 
   // --- Find ---------------------------------------------------------------------------------
 
@@ -117,10 +106,13 @@ export class Secrets {
   protected readonly hasManaged = computed(
     () => this.secrets.hasMore() || this.secrets.items().some((s) => s.managed),
   );
+  protected readonly searched = computed(
+    () => this.secrets.hasMore() || this.secrets.items().length >= SEARCHED,
+  );
   /** The secrets the search and the filter keep, from every page once either narrows. */
   protected readonly visible = computed(() => {
     const query = this.query().trim().toLowerCase();
-    const filter = this.hasManaged() ? this.filter() : 'all';
+    const filter = this.searched() && this.hasManaged() ? this.filter() : 'all';
     return this.secrets
       .items()
       .filter(
@@ -207,10 +199,12 @@ export class Secrets {
     this.createModel.update((m) => ({ ...m, value: '' }));
   }
 
-  // --- Update value -------------------------------------------------------------------------
+  // --- One secret ---------------------------------------------------------------------------
 
   protected readonly updating = signal<SecretMeta | null>(null);
   protected readonly updateOpen = signal(false);
+  /** Of one's own secret, a new value may be stored; what Tinfirm keeps renews itself. */
+  protected readonly renews = computed(() => this.canWrite() && !this.updating()?.managed);
   protected readonly updateModel = signal({ value: '', description: '' });
   protected readonly updateForm = form(this.updateModel, (path) => {
     required(path.value, { message: 'Enter the new value.' });
@@ -274,6 +268,7 @@ export class Secrets {
     );
     if (!secret) return;
     this.secrets.update((items) => items.filter((s) => s.id !== secret.id));
+    this.closeUpdate();
     this.notify.success(`Secret ${secret.name} deleted`);
   }
 }

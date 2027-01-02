@@ -15,7 +15,7 @@ SCIM works once whoever runs your instance allows it for your company. Then your
 | Reactivates them | Lifts the suspension SCIM set, and only that one. A suspension an Owner or Admin set stays. |
 | Deletes them | Removes them from your company, as when an Admin removes a member: the departure's checklist for the agents and triggers they own, and their content kept. |
 
-SCIM never erases anyone's content. An Owner erases a person's content on **Retention**, as for anyone.
+SCIM never erases anyone's content. An Owner erases a person's content under **Settings**, **Retention**, as for anyone.
 
 SCIM provisions people, not groups. Tinfirm's groups stay yours to make and fill in **People**, **Groups**: they decide who uses which agents and credentials, which an identity provider's groups were never meant to decide. Your identity provider sends each person's role instead.
 
@@ -29,9 +29,9 @@ Who runs your instance chooses whether your identity provider decides roles afte
 
 ## The token
 
-Only an Owner issues and revokes a token, in **Settings**, **Sign-in**. Admins see the tokens and when each was last used.
+Only an Owner issues and revokes a token, in **Settings**, **Sign-in**, **SCIM**. Admins see the tokens and when each was last used.
 
-1. Select **New token**, give it a name such as **Entra ID**, and choose when it expires. Identity providers expect a token that does not expire; revoke it when you no longer need it.
+1. Select **New token**, give it a name such as **Entra ID**, choose when it expires, and select **Issue token**. Identity providers expect a token that does not expire, so choose **Never**, and revoke it when you no longer need it.
 2. Copy the token. It starts with `tfs_` and is shown once: Tinfirm keeps only a hash of it.
 3. Paste it at your identity provider, with the **Base URL** shown above the tokens.
 

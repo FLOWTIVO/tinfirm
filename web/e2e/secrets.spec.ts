@@ -21,31 +21,34 @@ test.describe('secrets', { tag: '@app' }, () => {
       .getByRole('link', { name: /Secrets/ })
       .click();
     await expect(page.getByRole('heading', { name: 'Secrets', exact: true })).toBeVisible();
-    await expect(page.getByText('Values are write-only')).toBeVisible();
 
-    await page.getByRole('button', { name: 'New secret' }).first().click();
-    const dialog = page.getByRole('dialog');
+    await page.getByTestId('new-secret').click();
+    const dialog = page.getByTestId('new-secret-panel');
     await dialog.getByLabel('Name').fill(name);
-    await dialog.getByLabel('Description').fill('Created by the Playwright suite');
-    const valueField = dialog.getByLabel('Value');
-    await expect(valueField).toHaveAttribute('type', 'password');
-    await valueField.fill(value);
-    await dialog.getByRole('button', { name: 'Store secret' }).click();
+    await dialog.getByLabel('What it is for').fill('Created by the Playwright suite');
+    await dialog.getByLabel('Value').fill(value);
+    await expect(dialog).toContainText('Nobody can read it again, you included.');
+    await dialog.getByTestId('store-secret').click();
+    await expect(dialog).toBeHidden();
 
-    const row = page.getByRole('row').filter({ hasText: name });
+    const row = page.getByRole('button', { name });
     await expect(row).toBeVisible();
-    await expect(row).toContainText('v1');
     // The plaintext is never rendered anywhere.
     expect(await page.content()).not.toContain(value);
 
     // A reload shows the secret from the server, still without its value.
     await page.reload();
-    await expect(page.getByRole('row').filter({ hasText: name })).toBeVisible();
+    await expect(row).toBeVisible();
     expect(await page.content()).not.toContain(value);
 
-    // Clean up.
-    await page.getByRole('button', { name: `Delete ${name}` }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete secret' }).click();
-    await expect(page.getByRole('row').filter({ hasText: name })).toHaveCount(0);
+    // One opens with what is known of it, its version, and the way to delete it.
+    await row.click();
+    await expect(page.getByTestId('secret-facts')).toContainText('1');
+    await page.getByTestId('delete-secret').click();
+    await page
+      .getByRole('alertdialog')
+      .getByRole('button', { name: /^Delete/ })
+      .click();
+    await expect(row).toHaveCount(0);
   });
 });

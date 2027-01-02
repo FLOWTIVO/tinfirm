@@ -16,6 +16,11 @@ export function capitalised(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The start of a sentence as a part of another: its first letter small. */
+export function lowered(text: string): string {
+  return text.charAt(0).toLowerCase() + text.slice(1);
+}
+
 /** The text as a sentence of its own: trimmed, with a full stop unless it ends in one, `!` or `?`. */
 export function withPeriod(text: string): string {
   const trimmed = text.trim();

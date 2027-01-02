@@ -184,7 +184,7 @@ export class Systems {
   private readonly killSwitches = inject(KillSwitchState);
   protected readonly current = inject(CurrentCompany);
   private readonly manages = computed(() => managesCompany(this.current.access()));
-  protected readonly at = listAndPage('systemId', () => this.manages());
+  protected readonly at = listAndPage('systemId', { lists: () => this.manages() });
   protected readonly phone = mediaQuery(PHONE_SCREEN);
 
   /** `?status=NEEDS_YOU|PAUSED` narrows the list. */

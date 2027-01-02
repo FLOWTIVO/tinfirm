@@ -43,6 +43,8 @@ import { THING } from './thing-page';
       [back]="['/c/c1/systems']"
       [tabs]="tabs"
       [(tab)]="tab"
+      [beside]="thingBeside()"
+      [leaves]="leaves()"
     >
       <app-actions-menu thingActions [actions]="actions" (picked)="picked.set($event)" />
       <p>{{ tab() }}</p>
@@ -64,6 +66,8 @@ import { THING } from './thing-page';
 })
 class Host {
   readonly beside = signal(false);
+  readonly thingBeside = signal(false);
+  readonly leaves = signal<'close' | 'none' | 'back'>('close');
   readonly tab = signal('tools');
   readonly open = signal(false);
   readonly picked = signal<string | null>(null);
@@ -115,6 +119,22 @@ describe('The parts of a place’s pages', () => {
     expect(words(row)).toMatch(/^CR MCP server .* GitHub Works 12 tools$/);
     expect(row.getAttribute('aria-current')).toBe('page');
     expect(one(el, 'app-row-group ul').getAttribute('aria-label')).toBe('Works');
+  });
+
+  it('leads back from a thing, closes it beside its list, or keeps it there', async () => {
+    const { el, host } = await render();
+    const way = () => el.querySelector('[data-testid=page-back]')?.getAttribute('aria-label');
+    expect(way()).toBe('Back to systems');
+    host.thingBeside.set(true);
+    for (const [leaves, label] of [
+      ['close', 'Close'],
+      ['back', 'Back to systems'],
+      ['none', undefined],
+    ] as const) {
+      host.leaves.set(leaves);
+      await settle();
+      expect(way(), leaves).toBe(label);
+    }
   });
 
   it('moves between the tabs of a thing with the arrow keys', async () => {

@@ -1,300 +1,214 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import {
-  email,
-  form,
-  FormField,
-  maxLength,
-  minLength,
-  required,
-  submit,
-  validate,
-} from '@angular/forms/signals';
-import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideCircleAlert,
-  lucideEllipsis,
-  lucideKeyRound,
-  lucideUserCheck,
-  lucideUserPlus,
-  lucideUserX,
-} from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { lucideSearchX, lucideUserPlus } from '@ng-icons/lucide';
 import { HlmBadge } from '@spartan-ng/helm/badge';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmDropdownMenuImports } from '@spartan-ng/helm/dropdown-menu';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmSwitchImports } from '@spartan-ng/helm/switch';
-import { HlmTableImports } from '@spartan-ng/helm/table';
+import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { Api } from '../../../api/generated/api';
-import {
-  createUser,
-  listUsers,
-  setUserPassword,
-  updateUser,
-} from '../../../api/generated/functions';
-import type { User, UserUpdateRequest } from '../../../api/generated/models';
-import { mapSubmissionError, problemMessage } from '../../../api/problem';
-import { Notify } from '../../../core/notify';
+import { listUsers } from '../../../api/generated/functions';
+import type { User } from '../../../api/generated/models';
 import { pagedResource } from '../../../core/paged-resource';
 import { Session } from '../../../core/session';
-import { ConfirmDialog } from '../../../shared/confirm-dialog';
 import { ErrorState } from '../../../shared/error-state';
-import { firstError, initials } from '../../../shared/forms';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { PageHeader } from '../../../shared/page-header';
-import { Time } from '../../../shared/time';
+import { LoadMore } from '../../../shared/load-more';
+import { ROWS } from '../../../shared/place/rows';
+import { SearchBox } from '../../../shared/place/search-box';
+import { lowered } from '../../../shared/words';
+import { INSTANCE } from '../instance-page';
+import { lastSignIn, matchesUser, SIGN_IN_LABELS, usersLine } from '../instance-view';
+import { NewUserPanel } from './new-user-panel';
+import { UserPanel } from './user-panel';
+import { UserPasswordPanel } from './user-password-panel';
 
 const PAGE_SIZE = 100;
 
-/** `hlm-switch` exposes its state as a writable signal, so a failed change can be reverted. */
-interface CheckedHolder {
-  readonly checked: { set(value: boolean): void };
-}
-
+/**
+ * Instance › Users: everyone with an account on this Tinfirm, how they sign in and when they last
+ * did. One opens in a panel with what an instance admin may do about them.
+ */
 @Component({
   selector: 'app-users',
   imports: [
-    ConfirmDialog,
-    FormField,
-    NgIcon,
-    HlmAlertImports,
+    ErrorState,
     HlmBadge,
     HlmButton,
-    HlmDialogImports,
-    HlmDropdownMenuImports,
-    HlmFieldImports,
-    HlmInput,
-    HlmSpinner,
-    HlmSwitchImports,
-    HlmTableImports,
-    ErrorState,
+    HlmEmptyImports,
+    INSTANCE,
     ListSkeleton,
-    PageHeader,
-    Time,
+    LoadMore,
+    NewUserPanel,
+    NgIcon,
+    ROWS,
+    SearchBox,
+    UserPanel,
+    UserPasswordPanel,
   ],
-  providers: [
-    provideIcons({
-      lucideCircleAlert,
-      lucideEllipsis,
-      lucideKeyRound,
-      lucideUserCheck,
-      lucideUserPlus,
-      lucideUserX,
-    }),
-  ],
+  providers: [provideIcons({ lucideSearchX, lucideUserPlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  templateUrl: './users.html',
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
+  template: `
+    <app-instance-page heading="Users" [note]="counted()">
+      <button
+        instanceActions
+        hlmBtn
+        type="button"
+        class="max-md:text-foreground max-md:size-11 max-md:border-transparent max-md:bg-transparent max-md:p-0 max-md:text-xl max-md:shadow-none"
+        aria-haspopup="dialog"
+        data-testid="new-user"
+        (click)="creating.set(true)"
+      >
+        <ng-icon name="lucideUserPlus" aria-hidden="true" />
+        <span class="max-md:sr-only">New user</span>
+      </button>
+      <app-search-box
+        instanceBar
+        class="w-full md:w-64"
+        label="Find a person"
+        testId="user-search"
+        [(value)]="query"
+      />
+
+      @if (users.firstLoad()) {
+        <app-list-skeleton [rows]="5" />
+      } @else if (users.failed()) {
+        <app-error-state
+          class="block max-md:p-4"
+          [error]="users.error()"
+          heading="Couldn’t load the users"
+          (retry)="users.retry()"
+        />
+      } @else {
+        <app-sheet data-testid="user-list">
+          <ul class="divide-y" aria-label="Users of this instance">
+            @for (user of shown(); track user.id) {
+              <li [attr.data-testid]="'user-' + user.email">
+                <button
+                  app-setting
+                  type="button"
+                  class="min-h-16 gap-3!"
+                  aria-haspopup="dialog"
+                  [class.text-muted-foreground]="!user.active"
+                  [name]="user.displayName + (user.id === myId() ? ' (you)' : '')"
+                  [opens]="false"
+                  (click)="open(user)"
+                >
+                  <app-tile settingLead [person]="user.displayName" [off]="!user.active" />
+                  <span settingValue class="@2xl:hidden"
+                    >{{ signsIn[user.authSource] }} · {{ lowered(last(user)) }}</span
+                  >
+                  <span settingValue class="hidden @2xl:inline">{{ user.email }}</span>
+                  <span
+                    settingEnd
+                    class="flex shrink-0 items-center text-[0.8125rem] @2xl:grid @2xl:grid-cols-[8.5rem_8rem_10rem]"
+                  >
+                    <span>
+                      @if (!user.active) {
+                        <span hlmBadge variant="secondary">Deactivated</span>
+                      } @else if (user.instanceAdmin) {
+                        <span hlmBadge variant="secondary">Admin</span>
+                      }
+                    </span>
+                    <span class="text-muted-foreground hidden @2xl:inline">{{
+                      signsIn[user.authSource]
+                    }}</span>
+                    <span class="text-muted-foreground hidden text-end @2xl:inline">{{
+                      last(user)
+                    }}</span>
+                  </span>
+                </button>
+              </li>
+            } @empty {
+              <li>
+                <div hlmEmpty data-testid="no-user-matches">
+                  <div hlmEmptyHeader>
+                    <div hlmEmptyMedia variant="icon">
+                      <ng-icon name="lucideSearchX" aria-hidden="true" />
+                    </div>
+                    <div hlmEmptyTitle>No user matches “{{ query().trim() }}”</div>
+                  </div>
+                  <div hlmEmptyContent>
+                    <button hlmBtn variant="outline" type="button" (click)="query.set('')">
+                      Show everyone
+                    </button>
+                  </div>
+                </div>
+              </li>
+            }
+          </ul>
+        </app-sheet>
+        @if (users.moreFailed()) {
+          <app-error-state
+            class="block max-md:p-4"
+            [error]="users.error()"
+            heading="Couldn’t load more"
+            (retry)="users.retry()"
+          />
+        } @else if (users.hasMore()) {
+          <div class="flex justify-center max-md:py-3"><app-load-more [list]="users" /></div>
+        }
+      }
+    </app-instance-page>
+
+    <app-user-panel
+      [open]="opened()"
+      [user]="chosen()"
+      (changed)="replace($event)"
+      (password)="opened.set(false); settingPassword.set(true)"
+      (closed)="opened.set(false)"
+    />
+    <app-user-password-panel
+      [open]="settingPassword()"
+      [user]="chosen()"
+      (closed)="settingPassword.set(false)"
+    />
+    <app-new-user-panel
+      [open]="creating()"
+      (created)="users.refresh()"
+      (closed)="creating.set(false)"
+    />
+  `,
 })
 export class Users {
   private readonly api = inject(Api);
-  private readonly router = inject(Router);
-  private readonly notify = inject(Notify);
   private readonly session = inject(Session);
 
+  protected readonly signsIn = SIGN_IN_LABELS;
+  protected readonly lowered = lowered;
   protected readonly myId = computed(() => this.session.user()?.id);
-  protected readonly firstError = firstError;
 
   protected readonly users = pagedResource<User, true>({
     params: () => true,
     load: (_, cursor) => this.api.invoke(listUsers, { limit: PAGE_SIZE, cursor }),
   });
+  protected readonly counted = computed(() =>
+    this.users.firstLoad() || this.users.failed()
+      ? ''
+      : usersLine(this.users.items(), this.users.hasMore()),
+  );
 
-  protected readonly busyId = signal<string | null>(null);
+  protected readonly query = signal('');
+  protected readonly shown = computed(() =>
+    this.users.items().filter((user) => matchesUser(user, this.query())),
+  );
 
-  private replace(user: User): void {
+  /** The user whose panel is open, or was last. */
+  protected readonly chosen = signal<User | null>(null);
+  protected readonly opened = signal(false);
+  protected readonly settingPassword = signal(false);
+  protected readonly creating = signal(false);
+
+  protected last(user: User): string {
+    return lastSignIn(user.lastLoginAt);
+  }
+
+  protected open(user: User): void {
+    this.chosen.set(user);
+    this.opened.set(true);
+  }
+
+  protected replace(user: User): void {
+    this.chosen.set(user);
     this.users.update((items) => items.map((u) => (u.id === user.id ? user : u)));
-  }
-
-  private async patch(user: User, body: UserUpdateRequest): Promise<User> {
-    this.busyId.set(user.id);
-    try {
-      const updated = await this.api.invoke(updateUser, { userId: user.id, body });
-      this.replace(updated);
-      return updated;
-    } finally {
-      this.busyId.set(null);
-    }
-  }
-
-  private readonly lastAdminMessage = {
-    LAST_INSTANCE_ADMIN:
-      'This is the last active instance admin. Make another user an instance admin first.',
-  };
-
-  // --- Instance admin flag ------------------------------------------------------------------
-
-  protected async setInstanceAdmin(
-    user: User,
-    value: boolean,
-    toggle: CheckedHolder,
-  ): Promise<void> {
-    if (value === user.instanceAdmin) return;
-    try {
-      const updated = await this.patch(user, { instanceAdmin: value });
-      this.notify.success(
-        updated.instanceAdmin
-          ? `${updated.displayName} is now an instance admin`
-          : `${updated.displayName} is no longer an instance admin`,
-      );
-      if (updated.id === this.myId() && !updated.instanceAdmin) {
-        await this.session.refresh();
-        await this.router.navigate(['/']);
-      }
-    } catch (error) {
-      toggle.checked.set(user.instanceAdmin);
-      this.notify.error(`Couldn't update ${user.displayName}`, error, this.lastAdminMessage);
-    }
-  }
-
-  // --- Activate / deactivate ----------------------------------------------------------------
-
-  protected readonly deactivating = signal<User | null>(null);
-  protected readonly deactivateOpen = signal(false);
-  protected readonly deactivateError = signal<string | null>(null);
-
-  protected async activate(user: User): Promise<void> {
-    try {
-      const updated = await this.patch(user, { active: true });
-      this.notify.success(`${updated.displayName} can sign in again`);
-    } catch (error) {
-      this.notify.error(`Couldn't activate ${user.displayName}`, error);
-    }
-  }
-
-  protected askDeactivate(user: User): void {
-    this.deactivating.set(user);
-    this.deactivateError.set(null);
-    this.deactivateOpen.set(true);
-  }
-
-  protected async confirmDeactivate(): Promise<void> {
-    const user = this.deactivating();
-    if (!user || this.busyId()) return;
-    this.deactivateError.set(null);
-    try {
-      const updated = await this.patch(user, { active: false });
-      this.deactivateOpen.set(false);
-      this.notify.success(`${updated.displayName} deactivated`, 'Their sessions have ended.');
-    } catch (error) {
-      this.deactivateError.set(problemMessage(error, this.lastAdminMessage));
-    }
-  }
-
-  // --- Create user --------------------------------------------------------------------------
-
-  protected readonly createOpen = signal(false);
-  protected readonly createModel = signal({
-    email: '',
-    displayName: '',
-    password: '',
-    instanceAdmin: false,
-  });
-  protected readonly createForm = form(this.createModel, (path) => {
-    required(path.email, { message: 'Enter an email.' });
-    email(path.email, { message: 'Enter a valid email address.' });
-    maxLength(path.email, 320);
-    required(path.displayName, { message: 'Enter a name.' });
-    maxLength(path.displayName, 100, { message: 'At most 100 characters.' });
-    required(path.password, { message: 'Enter an initial password.' });
-    minLength(path.password, 12, { message: 'Use at least 12 characters.' });
-    maxLength(path.password, 1024);
-  });
-  protected readonly createError = signal<string | null>(null);
-
-  protected openCreate(): void {
-    this.createModel.set({ email: '', displayName: '', password: '', instanceAdmin: false });
-    this.createForm().reset();
-    this.createError.set(null);
-    this.createOpen.set(true);
-  }
-
-  protected closeCreate(): void {
-    this.createOpen.set(false);
-    this.createModel.update((m) => ({ ...m, password: '' }));
-  }
-
-  protected setCreateAdmin(value: boolean): void {
-    this.createModel.update((m) => ({ ...m, instanceAdmin: value }));
-  }
-
-  protected onCreateSubmit(event: Event): void {
-    event.preventDefault();
-    this.createError.set(null);
-    void submit(this.createForm, async () => {
-      try {
-        const user = await this.api.invoke(createUser, { body: this.createModel() });
-        this.closeCreate();
-        this.users.refresh();
-        this.notify.success(`${user.displayName} created`, 'Share the initial password securely.');
-        return undefined;
-      } catch (error) {
-        const failure = mapSubmissionError(this.createForm, error, {
-          codeFields: { DUPLICATE_EMAIL: 'email' },
-        });
-        this.createError.set(failure.message);
-        return failure.fieldErrors;
-      }
-    });
-  }
-
-  // --- Set password -------------------------------------------------------------------------
-
-  protected readonly passwordUser = signal<User | null>(null);
-  protected readonly passwordOpen = signal(false);
-  protected readonly passwordModel = signal({ newPassword: '', confirmPassword: '' });
-  protected readonly passwordForm = form(this.passwordModel, (path) => {
-    required(path.newPassword, { message: 'Enter a new password.' });
-    minLength(path.newPassword, 12, { message: 'Use at least 12 characters.' });
-    maxLength(path.newPassword, 1024);
-    required(path.confirmPassword, { message: 'Repeat the password.' });
-    validate(path.confirmPassword, ({ value, valueOf }) =>
-      value() && value() !== valueOf(path.newPassword)
-        ? { kind: 'mismatch', message: "The passwords don't match." }
-        : undefined,
-    );
-  });
-  protected readonly passwordError = signal<string | null>(null);
-
-  protected openSetPassword(user: User): void {
-    this.passwordUser.set(user);
-    this.passwordModel.set({ newPassword: '', confirmPassword: '' });
-    this.passwordForm().reset();
-    this.passwordError.set(null);
-    this.passwordOpen.set(true);
-  }
-
-  protected closeSetPassword(): void {
-    this.passwordOpen.set(false);
-    this.passwordModel.set({ newPassword: '', confirmPassword: '' });
-  }
-
-  protected onPasswordSubmit(event: Event): void {
-    event.preventDefault();
-    const user = this.passwordUser();
-    if (!user) return;
-    this.passwordError.set(null);
-    void submit(this.passwordForm, async () => {
-      try {
-        await this.api.invoke(setUserPassword, {
-          userId: user.id,
-          body: { newPassword: this.passwordModel().newPassword },
-        });
-        this.closeSetPassword();
-        this.notify.success(`Password set for ${user.displayName}`);
-        return undefined;
-      } catch (error) {
-        const failure = mapSubmissionError(this.passwordForm, error);
-        this.passwordError.set(failure.message);
-        return failure.fieldErrors;
-      }
-    });
-  }
-
-  protected initialsOf(name: string): string {
-    return initials(name);
   }
 }

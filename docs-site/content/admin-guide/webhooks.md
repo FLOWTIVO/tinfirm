@@ -155,12 +155,12 @@ Open a delivery for its delivery id, its size and its body. The line above the l
 
 ## Limits
 
-A webhook system takes its own **Deliveries a minute**, from 1 to 6000 and at most the company's maximum, or else the company's default. The company's limits are under **Settings**, **Chats and webhooks** ([Company settings](settings.md)):
+A webhook system takes its own **Deliveries a minute**, from 1 to 6000 and at most the company's maximum, or else the company's default. The company's limits are under **Settings**, **Chats and webhooks** ([Company settings](settings.md#chats-and-webhooks)), in the group **From one webhook**:
 
 | Setting | What it does |
 |---|---|
-| **Deliveries a minute, by default** | For a webhook system that names none |
-| **Deliveries a minute, at most** | The most a webhook system may name. Lowering it lowers the systems above it |
+| **Deliveries a minute** | For a webhook system that names none |
+| **At most** | The most a webhook system may name. Lowering it lowers the systems above it |
 
 Until you set them, the instance's values apply: 60 and 600 unless your operator changed them.
 

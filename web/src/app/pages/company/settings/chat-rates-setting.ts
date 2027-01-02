@@ -8,14 +8,9 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { Api } from '../../../api/generated/api';
 import {
   getChatSettings,
-  getCompanySettings,
   setChatSettings,
   updateCompanySettings,
 } from '../../../api/generated/functions';
@@ -23,65 +18,82 @@ import type { ChatSettings, CompanySettings } from '../../../api/generated/model
 import { problemMessage, toProblem } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
-import { can } from '../../../core/permissions';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { SettingRow } from './setting-row';
-import { UnsavedChangesBar } from './unsaved-changes-bar';
+import { ListSkeleton } from '../../../shared/list-skeleton';
+import { NumberRow } from '../../../shared/place/number-row';
+import { RowGroup, Sheet } from '../../../shared/place/rows';
+import { SaveFoot } from '../../../shared/place/save-foot';
+import { THING } from '../../../shared/place/thing-page';
+import { SettingsData } from './settings-data';
 
 type RateKey = 'perMinute' | 'perDay' | 'eventsPerMinute' | 'webhookDefault' | 'webhookMax';
 type RateModel = Record<RateKey, string>;
 
-/** Each rate, its range and what it limits (package 5, §5.2 and §5.12; open point 11). */
-export const RATES: readonly {
-  key: RateKey;
-  label: string;
-  unit: string;
-  hint: string;
-  max: number;
-  group: 'chat' | 'webhook';
-}[] = [
+interface Rate {
+  readonly key: RateKey;
+  readonly label: string;
+  /** What it is called among what changed: "the messages a minute". */
+  readonly said: string;
+  readonly hint: string;
+  readonly max: number;
+}
+
+/** What arrives, by where it comes from: each rate, and its range (package 5, §5.2 and §5.12). */
+export const RATE_GROUPS: readonly { label: string; rates: readonly Rate[] }[] = [
   {
-    key: 'perMinute',
-    label: 'Messages a minute, per chat user',
-    unit: 'a minute',
-    hint: 'More are refused, and the person told.',
-    max: 600,
-    group: 'chat',
+    label: 'From one person in a chat',
+    rates: [
+      {
+        key: 'perMinute',
+        label: 'Messages a minute',
+        said: 'messages a minute',
+        hint: 'More are refused, and the person is told',
+        max: 600,
+      },
+      {
+        key: 'perDay',
+        label: 'Messages a day',
+        said: 'messages a day',
+        hint: '',
+        max: 10_000,
+      },
+    ],
   },
   {
-    key: 'perDay',
-    label: 'Messages a day, per chat user',
-    unit: 'a day',
-    hint: 'Counted over the day.',
-    max: 10_000,
-    group: 'chat',
+    label: 'From one chat system',
+    rates: [
+      {
+        key: 'eventsPerMinute',
+        label: 'Events a minute',
+        said: 'events a minute',
+        hint: 'Everything that Slack or Teams sends',
+        max: 6000,
+      },
+    ],
   },
   {
-    key: 'eventsPerMinute',
-    label: 'Events a minute, per chat system',
-    unit: 'a minute',
-    hint: 'Everything Slack or Teams sends, a flood included.',
-    max: 6000,
-    group: 'chat',
-  },
-  {
-    key: 'webhookDefault',
-    label: 'Deliveries a minute, by default',
-    unit: 'a minute',
-    hint: 'For a webhook system that names none.',
-    max: 6000,
-    group: 'webhook',
-  },
-  {
-    key: 'webhookMax',
-    label: 'Deliveries a minute, at most',
-    unit: 'a minute',
-    hint: 'The most a webhook system may name; lowering it lowers those above.',
-    max: 6000,
-    group: 'webhook',
+    label: 'From one webhook',
+    rates: [
+      {
+        key: 'webhookDefault',
+        label: 'Deliveries a minute',
+        said: 'deliveries a minute',
+        hint: 'Until its system says another number',
+        max: 6000,
+      },
+      {
+        key: 'webhookMax',
+        label: 'At most',
+        said: 'the most deliveries a minute',
+        hint: 'No system may say more; those above it are lowered',
+        max: 6000,
+      },
+    ],
   },
 ];
+
+const RATES = RATE_GROUPS.flatMap((group) => group.rates);
 
 function modelOf(chat: ChatSettings, company: CompanySettings): RateModel {
   const webhook = company.webhookDeliveriesPerMinute;
@@ -108,103 +120,85 @@ export function rateError(model: RateModel, key: RateKey): string | null {
 }
 
 /**
- * The settings' Chats and webhooks section: the company's limits on what arrives from outside
- * (package 5; `GET`, `PUT /chat-settings` and `/settings`' `webhookDeliveriesPerMinute`): chat
- * messages per user, chat events per system, and webhook deliveries. They protect the company's
- * budget from a flood; the request size stays the operator's. Changes wait in the unsaved-changes
- * bar, each with the value it replaces. Each save carries the version it read, so that another
+ * Settings › Chats and webhooks: how much may arrive from outside (package 5; `GET`, `PUT
+ * /chat-settings` and `/settings`' `webhookDeliveriesPerMinute`). More is refused before any agent
+ * sees it, so a flood spends no budget; the request size stays the operator's. Changes wait in the
+ * foot, each with the value it replaces. Each save carries the version it read, so that another
  * admin's change meanwhile is not written over: on `409 SETTINGS_CHANGED` the limits are read
  * again and the change waits to be made on top of them.
  */
 @Component({
   selector: 'app-chat-rates-setting',
-  imports: [NgIcon, HlmInput, HlmSkeleton, ErrorAlert, ErrorState, SettingRow, UnsavedChangesBar],
-  providers: [provideIcons({ lucideCircleAlert })],
+  imports: [ErrorAlert, ErrorState, ListSkeleton, NumberRow, RowGroup, SaveFoot, Sheet, THING],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <div class="flex flex-col gap-5" data-testid="chat-rates">
-      <p class="text-muted-foreground max-w-3xl px-1 text-sm text-pretty">
-        What arrives from Slack, Teams and webhooks beyond these limits is refused before any agent
-        sees it, so a flood spends no budget. A person whose chat message is refused is told why.
-      </p>
-      @if (loading()) {
-        <div class="flex flex-col gap-5" aria-busy="true">
-          <hlm-skeleton class="h-56 w-full rounded-xl" />
-          <hlm-skeleton class="h-40 w-full rounded-xl" />
-        </div>
-      } @else if (failed()) {
-        <app-error-state
-          [error]="chatRes.error() ?? companyRes.error()"
-          heading="Couldn’t load the limits"
-          (retry)="reload()"
-        />
-      } @else {
-        <form id="chat-rates-form" class="flex flex-col gap-5" novalidate (submit)="save($event)">
-          @for (group of groups; track group.key) {
-            <section
-              class="bg-card rounded-xl border"
-              [attr.aria-labelledby]="'rates-' + group.key + '-title'"
-            >
-              <div class="px-4 pt-4 pb-3.5 sm:px-5">
-                <h2 class="text-base font-bold" [id]="'rates-' + group.key + '-title'">
-                  {{ group.label }}
-                </h2>
-                <p class="text-muted-foreground mt-0.5 text-sm">{{ group.description }}</p>
-              </div>
-              @for (rate of ratesOf(group.key); track rate.key) {
-                <app-setting-row
-                  [rowId]="'rate-' + rate.key"
-                  [label]="rate.label"
-                  [for]="'rate-' + rate.key"
-                >
-                  <span help>{{ rate.hint }}</span>
-                  <div class="flex flex-wrap items-center gap-2.5">
-                    <input
-                      hlmInput
-                      inputmode="numeric"
-                      class="w-28 text-right font-mono tabular-nums"
-                      [id]="'rate-' + rate.key"
-                      [value]="model()[rate.key]"
-                      [readOnly]="!canChange()"
-                      [attr.aria-invalid]="!!errorOf(rate.key)"
-                      [attr.aria-describedby]="'rate-' + rate.key + '-help'"
-                      (input)="set(rate.key, $event)"
-                    />
-                    <span class="text-muted-foreground text-sm">{{ rate.unit }}</span>
-                    @if (wasOf(rate.key); as was) {
-                      <span class="text-faint text-xs" data-testid="rate-was"
-                        >was <span class="font-mono tabular-nums">{{ was }}</span></span
-                      >
-                    }
-                  </div>
-                  @if (errorOf(rate.key); as message) {
-                    <p
-                      class="text-destructive flex items-center gap-1.5 text-xs font-medium"
-                      role="alert"
-                    >
-                      <ng-icon name="lucideCircleAlert" size="14" aria-hidden="true" />
-                      {{ message }}
-                    </p>
-                  }
-                </app-setting-row>
-              }
-            </section>
-          }
-        </form>
-        <app-error-alert [message]="saveError()" testId="chat-rates-error" />
-        @if (canChange() && changes().length > 0) {
-          <app-unsaved-changes-bar
-            form="chat-rates-form"
-            saveTestId="chat-rates-save"
-            saveLabel="Save the limits"
-            [changes]="changes()"
-            [saving]="saving()"
-            [blocked]="invalid() ? 'Correct the marked limit first.' : null"
-            (discard)="discard()"
+    <app-thing-page
+      heading="Chats and webhooks"
+      backLabel="settings"
+      leaves="none"
+      [back]="data.home()"
+      [beside]="data.at.beside()"
+    >
+      <span thingState class="truncate">More than this is refused, before any agent</span>
+      <div class="max-w-2xl md:p-5" data-testid="chat-rates">
+        @if (failed()) {
+          <app-error-state
+            class="block max-md:p-4"
+            heading="Couldn’t load the limits"
+            [error]="chatRes.error() ?? companyRes.error()"
+            (retry)="reload()"
           />
+        } @else if (loading()) {
+          <app-list-skeleton [rows]="5" />
+        } @else {
+          <form
+            id="chat-rates-form"
+            class="flex flex-col md:gap-4"
+            novalidate
+            (submit)="save($event)"
+          >
+            @if (saveError(); as message) {
+              <div class="max-md:p-4">
+                <app-error-alert testId="chat-rates-error" [message]="message" />
+              </div>
+            }
+            @for (group of groups; track group.label) {
+              <app-sheet class="max-md:not-first:border-t">
+                <app-row-group [heading]="group.label">
+                  @for (rate of group.rates; track rate.key) {
+                    <li>
+                      <app-number-row
+                        [inputId]="'rate-' + rate.key"
+                        [name]="rate.label"
+                        [note]="rate.hint"
+                        [was]="wasOf(rate.key)"
+                        [error]="errorOf(rate.key)"
+                        [readOnly]="!data.canManageSystems()"
+                        [value]="model()[rate.key]"
+                        (valueChange)="set(rate.key, $event)"
+                      />
+                    </li>
+                  }
+                </app-row-group>
+              </app-sheet>
+            }
+          </form>
         }
+      </div>
+      @if (data.canManageSystems() && changes().length > 0) {
+        <app-save-foot
+          thingFoot
+          form="chat-rates-form"
+          saveTestId="chat-rates-save"
+          saveLabel="Save the limits"
+          [changes]="changes()"
+          [saving]="saving()"
+          [blocked]="invalid() ? 'Correct the marked limit first' : null"
+          (discard)="discard()"
+        />
       }
-    </div>
+    </app-thing-page>
   `,
 })
 export class ChatRatesSetting {
@@ -212,28 +206,15 @@ export class ChatRatesSetting {
   private readonly notify = inject(Notify);
   private readonly current = inject(CurrentCompany);
 
-  protected readonly groups = [
-    {
-      key: 'chat' as const,
-      label: 'Slack and Teams',
-      description: 'Counted per chat user and per chat system.',
-    },
-    {
-      key: 'webhook' as const,
-      label: 'Webhooks',
-      description: 'A webhook system may name its own limit, up to the most allowed here.',
-    },
-  ];
-  protected readonly canChange = computed(() => can.manageSystems(this.current.access()));
+  protected readonly data = inject(SettingsData);
+
+  protected readonly groups = RATE_GROUPS;
 
   protected readonly chatRes = resource({
     params: () => this.current.id(),
     loader: ({ params: companyId }) => this.api.invoke(getChatSettings, { companyId }),
   });
-  protected readonly companyRes = resource({
-    params: () => this.current.id(),
-    loader: ({ params: companyId }) => this.api.invoke(getCompanySettings, { companyId }),
-  });
+  protected readonly companyRes = this.data.company;
   protected readonly loading = computed(
     () =>
       (this.chatRes.isLoading() && !this.chatRes.hasValue()) ||
@@ -257,7 +238,7 @@ export class ChatRatesSetting {
   protected readonly changes = computed(() => {
     const saved = this.savedModel();
     if (!saved) return [];
-    return RATES.filter(({ key }) => this.model()[key].trim() !== saved[key]).map((r) => r.label);
+    return RATES.filter(({ key }) => this.model()[key].trim() !== saved[key]).map((r) => r.said);
   });
   protected readonly invalid = computed(() => RATES.some(({ key }) => this.errorOf(key)));
   protected readonly saving = signal(false);
@@ -270,10 +251,6 @@ export class ChatRatesSetting {
     });
   }
 
-  protected ratesOf(group: 'chat' | 'webhook') {
-    return RATES.filter((rate) => rate.group === group);
-  }
-
   protected errorOf(key: RateKey): string | null {
     return rateError(this.model(), key);
   }
@@ -284,8 +261,7 @@ export class ChatRatesSetting {
     return saved && this.model()[key].trim() !== saved[key] ? saved[key] : null;
   }
 
-  protected set(key: RateKey, event: Event): void {
-    const value = (event.target as HTMLInputElement).value;
+  protected set(key: RateKey, value: string): void {
     this.model.update((m) => ({ ...m, [key]: value }));
   }
 

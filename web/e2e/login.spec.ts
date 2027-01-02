@@ -43,7 +43,9 @@ test.describe('login', { tag: ['@app', '@phone'] }, () => {
     await page.getByLabel('Password').fill(owner.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     await expect(page).toHaveURL(/\/me$/);
-    await expect(page.getByRole('heading', { name: 'Profile' })).toBeVisible();
+    await expect(
+      page.getByTestId('place-tabs').getByRole('link', { name: 'Profile' }),
+    ).toHaveAttribute('aria-current', 'page');
   });
 
   test('names the page to come back to when single sign-on starts', async ({ page }) => {

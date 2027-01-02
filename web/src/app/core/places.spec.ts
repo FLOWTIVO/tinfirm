@@ -39,6 +39,8 @@ describe('the places of the app (ADR-0146)', () => {
     expect(at('/c/c1/service-identities')).toEqual(['systems', 'service-identities']);
     expect(at('/me')).toEqual(['you', '/me']);
     expect(at('/admin/users')).toEqual(['instance', '/admin/users']);
+    expect(at('/admin')).toEqual(['instance', undefined]);
+    expect(at('/c/c1/settings/retention')).toEqual(['settings', 'settings']);
     expect(at('/c/c1/nowhere')).toBeUndefined();
   });
 

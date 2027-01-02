@@ -137,11 +137,12 @@ export class Row {
 
 /**
  * A line of settings or facts (ADR-0146): its name, its value under it, and where it leads. A link
- * or a button opens it; a `div` only holds a control (`settingEnd`: a switch, a small button).
+ * or a button opens it; a `div` only holds a control (`settingEnd`: a switch, a small button), and
+ * a `label` the control that the whole line changes.
  */
 @Component({
   // eslint-disable-next-line @angular-eslint/component-selector
-  selector: 'a[app-setting], button[app-setting], div[app-setting]',
+  selector: 'a[app-setting], button[app-setting], div[app-setting], label[app-setting]',
   imports: [NgIcon],
   providers: [provideIcons({ lucideChevronRight })],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -156,7 +157,8 @@ export class Row {
     <ng-content select="[settingLead]" />
     <span class="flex min-w-0 flex-1 flex-col">
       <span
-        class="text-[0.9375rem] leading-5 font-semibold wrap-anywhere"
+        class="leading-5 wrap-anywhere"
+        [class]="mono() ? 'font-mono text-sm font-medium' : 'text-[0.9375rem] font-semibold'"
         [class.text-muted-foreground]="off()"
         >{{ name() }}</span
       >
@@ -182,6 +184,8 @@ export class Setting {
   /** One the host provides. */
   readonly icon = input<string>();
   readonly tone = input<Tone>('muted');
+  /** A name that is machine text: a secret's. */
+  readonly mono = input(false, { transform: booleanAttribute });
   /** Of something that is off or not set up. */
   readonly off = input(false, { transform: booleanAttribute });
   /** The value takes the lines it needs. */

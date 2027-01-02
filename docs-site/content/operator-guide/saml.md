@@ -60,7 +60,7 @@ The server does not start on a provider of an undeclared company, an id an OIDC 
 
 ### At the identity provider
 
-Give the identity provider's admin these, which **Settings**, **Sign-in** also shows the company's Owners and Admins:
+Give the identity provider's admin these, which **Settings**, **Sign-in** also shows the company's Owners and Admins on the provider's page:
 
 | | Value |
 |---|---|
@@ -75,10 +75,10 @@ The guides for [Microsoft Entra ID](../admin-guide/saml-entra-id.md), [Okta](../
 
 A worker reads each provider's metadata at the start and every `metadataRefresh`, sooner when the document asks, and stores it; every replica signs people in with the stored document, never with a read of its own. A URL is fetched over verified TLS, at most 1 MiB, following a redirect only to the same host; a file is read again too, so a changed ConfigMap needs no restart.
 
-- **A failed read** keeps the last good metadata, logs a warning, and audits `saml.metadata.failed` once. **Settings**, **Sign-in** shows the error.
+- **A failed read** keeps the last good metadata, logs a warning, and audits `saml.metadata.failed` once. The provider's page under **Settings**, **Sign-in** shows the error.
 - **Expired metadata** (its `validUntil` passed) is not used: sign-in through the provider fails until a read succeeds.
 - **Certificate rollover** at the IdP needs nothing from you: every signing certificate the metadata publishes is trusted, so the next one works as soon as the IdP publishes it. A change is audited as `saml.idp_keys.changed`.
-- **The entity ID is pinned.** Without `entityId`, the IdP the provider's first good document names is the provider's: a later document that names another is refused (`entity_id_changed`), audited as `saml.idp_entity_id_changed`, and **Settings**, **Sign-in** shows the metadata as refused while the last good one stays in use. A document that names another provider's IdP or an OIDC issuer is refused too (`entity_id_in_use`). When an IdP really changes its entity ID, set `entityId` to the new one.
+- **The entity ID is pinned.** Without `entityId`, the IdP the provider's first good document names is the provider's: a later document that names another is refused (`entity_id_changed`), audited as `saml.idp_entity_id_changed`, and the provider's page shows the metadata as refused while the last good one stays in use. A document that names another provider's IdP or an OIDC issuer is refused too (`entity_id_in_use`). When an IdP really changes its entity ID, set `entityId` to the new one.
 
 With the chart's NetworkPolicy, `networkPolicy.egress.saml` opens https for the metadata URLs; a mounted document needs no rule.
 

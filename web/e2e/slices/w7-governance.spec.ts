@@ -493,56 +493,56 @@ test.describe('W7: retention, as the Owner', { tag: ['@app', '@phone'] }, () => 
     const carol = seed.people.carol;
     const reason = `Litigation ${unique(testInfo)}`;
     try {
+      // The address of before leads to the section of the settings.
       await openPage(page, appPath('/retention'), 'Retention');
-      await expect(page.getByTestId('periods')).toContainText('These are the defaults.');
-      await expect(page.getByLabel('Conversations’ content')).toHaveValue('365');
+      await expect(page).toHaveURL(/\/settings\/retention$/);
+      const days = page.getByRole('textbox', { name: 'Conversations', exact: true });
+      await expect(days).toHaveValue('365');
+      await check(page, testInfo, 'retention');
 
       // A shorter period is counted before it is saved; discarded, nothing changed.
-      await page.getByLabel('Conversations’ content').fill('30');
-      await expect(page.getByTestId('due-proposed')).toContainText(
-        'With these periods, the next sweep deletes',
-      );
+      await days.fill('30');
+      await expect(page.getByTestId('due')).toContainText('The next sweep would remove');
       await page
         .getByRole('region', { name: 'Unsaved changes' })
         .getByRole('button', { name: 'Discard' })
         .click();
-      await expect(page.getByLabel('Conversations’ content')).toHaveValue('365');
-      await expect(page.getByTestId('due-proposed')).toHaveCount(0);
+      await expect(days).toHaveValue('365');
+      await expect(page.getByTestId('due')).toContainText('The next sweep removes');
 
-      // One section at a time: the holds, then the erasure, from the rail.
       await page.getByRole('tab', { name: 'Legal holds' }).click();
       await page.getByTestId('set-hold').click();
-      const dialog = page.getByTestId('hold-dialog');
-      await dialog.locator('label[data-value="person"]').click();
-      await dialog.getByLabel('Person', { exact: true }).selectOption({ label: carol.displayName });
-      await dialog.getByLabel('Why').fill(reason);
-      await expect(dialog.getByTestId('hold-untold')).toContainText('is not told');
-      await settled(dialog.getByTestId('hold-dialog-confirm'));
-      await check(page, testInfo, 'hold-dialog', true);
-      await dialog.getByTestId('hold-dialog-confirm').click();
+      const panel = page.getByTestId('hold-panel');
+      await panel.getByLabel('Person', { exact: true }).selectOption({ label: carol.displayName });
+      await panel.getByLabel('Reason').fill(reason);
+      await expect(panel).toContainText('Nobody is told.');
+      await settled(panel.getByTestId('confirm-hold'));
+      await check(page, testInfo, 'hold-panel', true);
+      await panel.getByTestId('confirm-hold').click();
+      await expect(panel).toBeHidden();
       const hold = page.locator(`[data-hold="${carol.displayName}"]`);
       await expect(hold).toContainText(reason);
-      await expect(page.getByRole('tab', { name: 'Legal holds' })).toContainText('1 active');
+      await expect(page.getByRole('tab', { name: 'Legal holds' })).toContainText('1');
+      await check(page, testInfo, 'holds');
 
-      // The erasure's dry run names the hold on the person at its review, and whom to ask; there
-      // is no way on to the erasure while it stands.
-      await expect(dialog).toHaveCount(0);
-      await page.getByRole('tab', { name: 'Erase on request' }).click();
+      // What an erasure would remove names the hold on the person, and whom to ask; there is no way on to the erasure
+      // while it stands.
+      await page.getByRole('tab', { name: 'Erase' }).click();
       await page.locator('#erase-person').selectOption({ label: carol.displayName });
       await page.getByTestId('erase-review').click();
       await expect(page.getByTestId('erasure-held')).toContainText(reason);
       await expect(page.getByTestId('erasure-ask')).toContainText('You set it');
       await expect(page.getByTestId('erasure-counted')).toBeVisible();
       await expect(page.getByTestId('erase-next')).toHaveCount(0);
-      await check(page, testInfo, 'retention');
+      await check(page, testInfo, 'erasure-held');
 
       await page.getByTestId('erase-to-holds').click();
       await hold.getByRole('button', { name: `Lift the hold on ${carol.displayName}` }).click();
       await page.getByTestId('confirm-lift-hold').click();
       await expect(hold).toHaveCount(0);
 
-      // Lifted, the dry run counts again and the review lets the erasure go on to its confirmation.
-      await page.getByRole('tab', { name: 'Erase on request' }).click();
+      // Lifted, it is counted again and the erasure may go on to its confirmation.
+      await page.getByRole('tab', { name: 'Erase' }).click();
       await expect(page.getByTestId('erasure-held')).toHaveCount(0);
       await expect(page.getByTestId('erasure-counted')).toBeVisible();
       await expect(page.getByTestId('erase-next')).toBeEnabled();
