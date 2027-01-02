@@ -94,7 +94,8 @@ const EMPTY = {
  * Makes an access token and shows it exactly once. The token lives only in this panel's memory and
  * is dropped when the panel closes. It asks a local user for the current password
  * (`currentPassword`), offers the companies the token reaches (`companyIds`: all of the user's by
- * default) and says when it ends (90 days by default, at most 90, renewed from the list). A user of
+ * default, those joined later included; the one company of a user who has one, and no later one)
+ * and says when it ends (90 days by default, at most 90, renewed from the list). A user of
  * an identity provider whose sign-in is older than the server allows (`403
  * RECENT_SIGN_IN_REQUIRED`) is asked to sign in again, and comes back to their profile.
  */
@@ -267,7 +268,8 @@ const EMPTY = {
           >
             {{ personal }}
             @if (memberships().length === 1) {
-              The token also works in any company you join later.
+              The token works in {{ memberships()[0].companyName }} only, and leaving it revokes the
+              token.
             }
           </p>
         </form>
@@ -412,12 +414,14 @@ export class CreateTokenPanel {
   protected onSubmit(event: Event): void {
     event.preventDefault();
     this.formError.set(null);
+    const own = this.memberships().map((m) => m.companyId);
+    // A token reaches a company joined later only where its owner picked every company.
     const companyIds =
-      this.allCompanies() || this.memberships().length < 2
-        ? null
-        : this.memberships()
-            .map((m) => m.companyId)
-            .filter((id) => this.chosen().includes(id));
+      own.length === 1
+        ? own
+        : this.allCompanies()
+          ? null
+          : own.filter((id) => this.chosen().includes(id));
     if (companyIds && !companyIds.length) {
       this.companiesError.set(true);
       return;

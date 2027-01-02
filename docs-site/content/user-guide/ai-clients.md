@@ -102,7 +102,7 @@ claude mcp add --transport http --scope project tinfirm-acme \
   --header 'Authorization: Bearer ${TINFIRM_TOKEN}'
 ```
 
-The single quotes keep `${TINFIRM_TOKEN}` as written; set `TINFIRM_TOKEN` where Claude Code starts. A token is yours, not a company's: it works in the companies you choose when you create it, or in every company you are a member of. Creating one asks for your current password; if you sign in through your organisation's identity provider, sign in again first when your sign-in is more than 10 minutes old. A token ends 7, 30 or 90 days after you create it, as you choose; renew it on your **Profile** before then. Changing your password, an administrator's reset of it, and leaving a company you chose for the token revoke it. Create one token per purpose, and revoke a token you no longer use on your **Profile**.
+The single quotes keep `${TINFIRM_TOKEN}` as written; set `TINFIRM_TOKEN` where Claude Code starts. A token is yours, not a company's: it works in the companies you choose when you create it, or, when you are a member of one company, in that one only. Creating one asks for your current password; if you sign in through your organisation's identity provider, sign in again first when your sign-in is more than 10 minutes old. A token ends 7, 30 or 90 days after you create it, as you choose; renew it on your **Profile** before then. Changing your password, an administrator's reset of it, and leaving a company you chose for the token revoke it. Create one token per purpose, and revoke a token you no longer use on your **Profile**.
 
 ## Other clients
 

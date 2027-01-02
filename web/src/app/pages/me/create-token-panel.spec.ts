@@ -104,10 +104,12 @@ describe('CreateTokenPanel', () => {
     expect(inPanel<HTMLSelectElement>('#token-companies')!.value).toBe('all');
   });
 
-  it('asks for no company where the reader has one', async () => {
+  it('keeps the token of a reader with one company to that company', async () => {
     await start('LOCAL', [ACME]);
     expect(page.find('company-picker')).toBeNull();
-    expect(text('owner-notice-before')).toContain('works in any company you join later');
+    expect(text('owner-notice-before')).toContain('The token works in Acme only');
+    const [post] = await create('Laptop', CREATED);
+    expect((post.request.body as PersonalAccessTokenCreateRequest).companyIds).toEqual(['c1']);
   });
 
   it('creates one and shows it once, with who can read what it starts', async () => {

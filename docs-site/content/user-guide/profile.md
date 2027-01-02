@@ -58,7 +58,7 @@ An access token lets a script, a CI job or an AI client without a browser reach 
 
     Choose the lowest the work needs: **Read** for anything that runs unattended.
 
-4. If you are a member of several companies, choose where it works under **In**: **Every company of mine**, those you join later included, or **Only some**, which you tick. Leaving one of those revokes the token. With one company there is nothing to choose, and the token also works in any company you join later.
+4. If you are a member of several companies, choose where it works under **In**: **Every company of mine**, those you join later included, or **Only some**, which you tick. Leaving one of those revokes the token. With one company there is nothing to choose: the token works in that company only, not in one you join later, and leaving the company revokes it.
 5. Under **Ends after**, choose **7 days**, **30 days** or **90 days**. The day it ends stands below. You can renew it before then.
 6. Enter **Your password** and choose **Create**. If you sign in through your organisation's identity provider and did so more than 10 minutes ago, choose **Sign in again** first; after the sign-in you are back on your **Profile** and create the token from there.
 
