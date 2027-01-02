@@ -16,7 +16,7 @@ Under your message, one line says who acts and who pays before anything goes, su
 
 | Part | What it says |
 |---|---|
-| **Acts as** | One line per system the agent uses, with the account a conversation would use there: *your own account*, *via Analysts, read-only* (a credential lent to your group), *you choose among your groups' grants when it is first needed*, *connect when first needed*, *no account needed*, or what holds it up, such as *your account needs signing in again* or *waits until an admin signs the lent credential in again* |
+| **Acts as** | One line per system the agent uses, with the account a conversation would use there: *your own account*, *via Analysts, read-only* (an account lent to your group), *you choose among your groups' grants when it is first needed*, *connect when first needed*, *no account needed*, or what holds it up, such as *your account needs signing in again* or *waits until an admin signs the lent account in again* |
 | **Pays** | Your budget and what is left of it, for example *Your budget: $38.20 of $50 left, resets 1 Nov*, or a subscription of yours on your own runner host, as your **My settings** for the agent choose |
 | **Runs on** | *A company host*, *Your personal host only*, or *No runner host can run it now* with the reason |
 
@@ -153,7 +153,7 @@ While such a card is out of view, a line above the message box says what waits, 
 
 ## Accounts for the conversation's life
 
-A conversation uses one account per system for its whole life. At the first use of a system, it takes your own account when it works; else a credential lent to one of your groups, which it names (*GitHub: via Analysts, read-only*); with several, you choose. Tinfirm checks the account at every use and never switches to another by itself: connecting your own account later changes new conversations, not this one.
+A conversation uses one account per system for its whole life. At the first use of a system, it takes your own account when it works; else an account lent to one of your groups, which it names (*GitHub: via Analysts, read-only*); with several, you choose. Tinfirm checks the account at every use and never switches to another by itself: connecting your own account later changes new conversations, not this one.
 
 When an account is missing or broken, the agent's call waits and a **Connect** card appears in the thread:
 
@@ -163,7 +163,7 @@ When an account is missing or broken, the agent's call waits and a **Connect** c
 | **Sign in to {system} again** | Your account stopped working: sign in again or paste a new token |
 | **Act on {system} through:** | Pick the grant to act through, or **Connect my own instead** |
 | **Your {system} account needs signing in again** | **Sign in again**, or use the grant of your group |
-| **{system} waits for an admin** | Nothing: an Admin must fix the lent credential, and was told |
+| **{system} waits for an admin** | Nothing: an Admin must fix the lent account, and was told |
 | **{system} is switched off** | Personal MCP servers are switched off in the company |
 | **{system} can no longer be used here** | The grant was withdrawn, you left its group, or the account now signs in as someone else. Start a new conversation |
 

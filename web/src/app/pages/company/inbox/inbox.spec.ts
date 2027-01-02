@@ -752,9 +752,7 @@ describe('Inbox (plan §5)', () => {
       credential: { ...item.account!.credential!, enabled: false },
     };
     await render(anInbox({ items: [item] }));
-    expect(text('[data-testid=inbox-head]')).toBe(
-      'The credential svc-reader of GitHub is disabled',
-    );
+    expect(text('[data-testid=inbox-head]')).toBe('The account svc-reader of GitHub is disabled');
     expect(q('[data-testid=inbox-sign-in]')).toBeNull();
     q('[data-testid=inbox-enable]')!.click();
     await settle();

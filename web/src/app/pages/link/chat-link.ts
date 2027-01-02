@@ -142,7 +142,6 @@ export function waitingMessages(count: number): string | null {
               class="text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
               data-testid="link-accounts"
               [routerLink]="['/c', companyId(), 'accounts']"
-              [queryParams]="{ tab: 'systems' }"
               [fragment]="'chat-' + done.systemId"
               >your chat links</a
             >.

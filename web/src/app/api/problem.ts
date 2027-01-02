@@ -345,7 +345,7 @@ const CODE_MESSAGES: Record<ProblemCode, string> = {
   BOT_ACCOUNT:
     'This is a chat system’s bot: it only receives and posts in the chat, and is never lent to a group, bound or used by a trigger.',
   BOT_ACCOUNT_IN_USE:
-    'This is the chat system’s bot, or another service account borrows it: it is set, replaced and removed under Bot on the system’s page.',
+    'This is the chat system’s bot, or another service account borrows it: it is set, replaced and removed under Setup on the system’s page.',
   BOT_NOT_SET: 'The system has no bot yet. Set its bot first.',
   CHAT_WORKSPACE_TAKEN:
     'Another system of this company already serves this workspace or tenant. One system per workspace.',

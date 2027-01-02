@@ -81,7 +81,7 @@ const ROWS: Record<InboxItemKind, Omit<RowCase, 'kind'>> = {
   },
   ACCOUNT: {
     label: 'Sign in again',
-    title: 'The credential svc-reader of GitHub needs signing in again',
+    title: 'The account svc-reader of GitHub needs signing in again',
     tone: 'human',
     link: `systems/${IDS.github}`,
     action: 'sign-in',
@@ -391,11 +391,11 @@ describe('inbox words (plan §5)', () => {
   });
 
   it.each`
-    case                   | change                                             | kind               | title                                                           | action       | link                   | fragment
-    ${'a refused sign-in'} | ${{}}                                              | ${'Sign in again'} | ${'The credential svc-reader of GitHub needs signing in again'} | ${'sign-in'} | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
-    ${'a refused token'}   | ${{ kind: 'TOKEN' }}                               | ${'New token'}     | ${'The credential svc-reader of GitHub needs a new token'}      | ${null}      | ${'Store a new token'} | ${'credential-acc-svc-reader-github'}
-    ${'a disabled one'}    | ${{ enabled: false }}                              | ${'Disabled'}      | ${'The credential svc-reader of GitHub is disabled'}            | ${'enable'}  | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
-    ${'a disabled token'}  | ${{ kind: 'TOKEN', enabled: false, status: 'OK' }} | ${'Disabled'}      | ${'The credential svc-reader of GitHub is disabled'}            | ${'enable'}  | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
+    case                   | change                                             | kind               | title                                                        | action       | link                   | fragment
+    ${'a refused sign-in'} | ${{}}                                              | ${'Sign in again'} | ${'The account svc-reader of GitHub needs signing in again'} | ${'sign-in'} | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
+    ${'a refused token'}   | ${{ kind: 'TOKEN' }}                               | ${'New token'}     | ${'The account svc-reader of GitHub needs a new token'}      | ${null}      | ${'Store a new token'} | ${'credential-acc-svc-reader-github'}
+    ${'a disabled one'}    | ${{ enabled: false }}                              | ${'Disabled'}      | ${'The account svc-reader of GitHub is disabled'}            | ${'enable'}  | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
+    ${'a disabled token'}  | ${{ kind: 'TOKEN', enabled: false, status: 'OK' }} | ${'Disabled'}      | ${'The account svc-reader of GitHub is disabled'}            | ${'enable'}  | ${'Open GitHub'}       | ${'credential-acc-svc-reader-github'}
   `(
     'offers what $case of a system’s credential needs',
     ({ change, kind, title, action, link, fragment }) => {
@@ -411,7 +411,7 @@ describe('inbox words (plan §5)', () => {
     },
   );
 
-  it('sends a chat system’s bot to its Bot tab, and a credential it cannot name to the system', () => {
+  it('sends a chat system’s bot to its tab Setup, and an account it cannot name to the system', () => {
     const item = INBOX_ITEMS.ACCOUNT();
     item.account = { ...item.account!, systemId: IDS.slack, systemName: 'Acme Slack', bot: true };
     expect(inboxRowView(item, OWNER)).toMatchObject({
@@ -426,7 +426,7 @@ describe('inbox words (plan §5)', () => {
     });
     item.account = { ...item.account!, bot: false, credential: null };
     expect(inboxRowView(item, OWNER)).toMatchObject({
-      title: 'A credential of Acme Slack needs signing in again',
+      title: 'An account of Acme Slack needs signing in again',
       action: null,
       link: { label: 'Open Acme Slack', commands: ['systems', IDS.slack] },
     });

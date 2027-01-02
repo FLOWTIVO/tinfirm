@@ -187,9 +187,7 @@ describe('ChatLinkPage', () => {
     expect(text(by('link-title'))).toBe('Slack is linked');
     expect(text(by('link-done'))).toContain('Go back to Slack and write to the bot.');
     expect(text(by('link-done'))).toContain('What you wrote before was not sent: send it again.');
-    expect(by('link-accounts')?.getAttribute('href')).toBe(
-      `/c/c1/accounts?tab=systems#chat-${IDS.slack}`,
-    );
+    expect(by('link-accounts')?.getAttribute('href')).toBe(`/c/c1/accounts#chat-${IDS.slack}`);
     expect(chatLinkToken('c1')).toBeNull();
   });
 

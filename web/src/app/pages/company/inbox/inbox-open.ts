@@ -390,8 +390,9 @@ export class InboxOpen {
         this.navigation.assign(authorizationUrl);
       },
       {
-        OAUTH_NOT_AVAILABLE: `${account?.systemName ?? 'The system'} has no sign-in app: store a new token for the credential on its page.`,
-        BOT_ACCOUNT_IN_USE: 'This is the chat system’s bot: replace its token under Bot.',
+        OAUTH_NOT_AVAILABLE: `${account?.systemName ?? 'The system'} has no sign-in app: store a new token for the account on its page.`,
+        BOT_ACCOUNT_IN_USE:
+          'This is the chat system’s bot: replace its token under Setup, on its page.',
       },
     );
   }

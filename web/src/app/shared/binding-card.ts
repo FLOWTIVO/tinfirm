@@ -78,7 +78,7 @@ function goneWhy(b: ConversationBinding): string | null {
 function notEntitledWhat(b: ConversationBinding): string {
   if (b.holderName && b.credentialName) return `${b.holderName} with ${b.credentialName}`;
   if (b.holderName) return `${b.holderName}’s account`;
-  return b.credentialName ? `the credential ${b.credentialName}` : 'its account';
+  return b.credentialName ? `the account ${b.credentialName}` : 'its account';
 }
 
 export interface BindingCardText {
@@ -94,19 +94,17 @@ export interface BindingCardText {
  * names no credential.
  */
 function adminFix(b: ConversationBinding): string {
-  const credential = b.credentialName
-    ? `the credential ${b.credentialName}`
-    : 'the lent credential';
-  if (b.credentialEnabled === false) return `An admin must enable ${credential}.`;
-  if (b.credentialKind === 'TOKEN') return `An admin must store a new token for ${credential}.`;
-  if (b.credentialKind === 'OAUTH') return `An admin must sign ${credential} in again.`;
+  const account = b.credentialName ? `the account ${b.credentialName}` : 'the lent account';
+  if (b.credentialEnabled === false) return `An admin must enable ${account}.`;
+  if (b.credentialKind === 'TOKEN') return `An admin must store a new token for ${account}.`;
+  if (b.credentialKind === 'OAUTH') return `An admin must sign ${account} in again.`;
   if (b.credentialKind === 'CLIENT') {
-    return `An admin must store new client credentials for ${credential}.`;
+    return `An admin must store new client credentials for ${account}.`;
   }
   if (b.credentialKind === 'APP') {
-    return `An admin must check the GitHub App’s installation ${credential} on the system’s page.`;
+    return `An admin must check ${account}, the GitHub App’s installation, on the system’s page.`;
   }
-  return `An admin must sign ${credential} in again, or store a new token for it.`;
+  return `An admin must sign ${account} in again, or store a new token for it.`;
 }
 
 /** What the card says, by `state` and `reason` (plan §4.1's table of binding cards). */
@@ -501,9 +499,7 @@ export class BindingCard {
   });
 
   protected choiceLabel(choice: ConversationBindingChoice): string {
-    const lent = choice.credentialName
-      ? `the credential ${choice.credentialName}`
-      : 'a lent credential';
+    const lent = choice.credentialName ? `the account ${choice.credentialName}` : 'a lent account';
     return `${choice.groupName ?? 'Your group'}: ${lent}, ${ACCESS_LABELS[choice.access]}`;
   }
 

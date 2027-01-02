@@ -420,11 +420,11 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         };
       }
       if (a.bot) {
-        // The chat system's bot is fixed with the bot: its token replaced under Bot.
+        // The chat system's bot is fixed with the bot: its token replaced under Setup.
         return {
           kind: 'Chat bot',
           title: `The bot of ${system} no longer works`,
-          body: `${waiting} Replace it under Bot, on ${system}’s page.`,
+          body: `${waiting} Replace it under Setup, on ${system}’s page.`,
           tone: 'human',
           link: {
             label: 'Open its bot',
@@ -438,19 +438,19 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (!c) {
         return {
           kind: 'Sign in again',
-          title: `A credential of ${system} needs signing in again`,
+          title: `An account of ${system} needs signing in again`,
           body: `${waiting} Sign it in again, or store a new token, on ${system}’s page.`,
           tone: 'human',
           link: { label: `Open ${system}`, commands: ['systems', a.systemId] },
           action: null,
         };
       }
-      const credential = `The credential ${c.name} of ${system}`;
+      const account = `The account ${c.name} of ${system}`;
       const atIt = { commands: ['systems', a.systemId], fragment: `credential-${c.id}` };
       if (!c.enabled) {
         return {
           kind: 'Disabled',
-          title: `${credential} is disabled`,
+          title: `${account} is disabled`,
           body: `${waiting} Enable it, and ${a.conversations === 1 ? 'the conversation goes' : 'they go'} on.`,
           tone: 'human',
           link: { label: `Open ${system}`, ...atIt },
@@ -460,7 +460,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'CLIENT') {
         return {
           kind: 'New client credentials',
-          title: `${credential} needs new client credentials`,
+          title: `${account} needs new client credentials`,
           body: `${waiting} Store new client credentials for it on ${system}’s page.`,
           tone: 'human',
           link: { label: 'Store new client credentials', ...atIt },
@@ -470,7 +470,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'APP') {
         return {
           kind: 'GitHub App installation',
-          title: `${credential} cannot mint tokens`,
+          title: `${account} cannot mint tokens`,
           body: `${waiting} GitHub refused the App’s installation: check the App and its installation on ${system}’s page.`,
           tone: 'human',
           link: { label: `Open ${system}`, ...atIt },
@@ -480,7 +480,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'TOKEN') {
         return {
           kind: 'New token',
-          title: `${credential} needs a new token`,
+          title: `${account} needs a new token`,
           body: `${waiting} Store a new token for it on ${system}’s page.`,
           tone: 'human',
           link: { label: 'Store a new token', ...atIt },
@@ -489,7 +489,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       }
       return {
         kind: 'Sign in again',
-        title: `${credential} needs signing in again`,
+        title: `${account} needs signing in again`,
         body: `${waiting} Sign it in again with ${system}.`,
         tone: 'human',
         link: { label: `Open ${system}`, ...atIt },
@@ -904,12 +904,12 @@ export function boundView(item: InboxItem, binding: ConversationBinding): InboxD
   };
 }
 
-/** A disabled credential the reader enabled again: what waited on it goes on. */
+/** A disabled account of the company the reader enabled again: what waited on it goes on. */
 export function enabledView(item: InboxItem): InboxDoneView {
   const a = item.account;
   return {
     label: 'Enabled',
-    detail: a?.credential?.name ?? 'The credential',
+    detail: a?.credential?.name ?? 'The account',
     after: `${plural(a?.conversations ?? 0, 'conversation')} ${a?.conversations === 1 ? 'goes' : 'go'} on`,
   };
 }

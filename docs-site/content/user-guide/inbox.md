@@ -103,8 +103,8 @@ When a conversation of yours needs an account on a system, the inbox asks for it
 | Row | What to do |
 |---|---|
 | **Connect {system}** | The agent asked to use the system and you have no account there. **Sign in with {system}**, where the system offers it, or **Paste a token** |
-| **Sign in to {system}** | Your account there no longer works: sign in again or paste a new token. When a group of yours lends a credential on it, you can choose that instead |
-| **Pick a grant** | Several of your groups lend you a credential on the system. Pick the one this conversation acts through |
+| **Sign in to {system}** | Your account there no longer works: sign in again or paste a new token. When a group of yours is lent an account on it, you can choose that instead |
+| **Pick a grant** | Several of your groups are lent an account on the system. Pick the one this conversation acts through |
 
 Once connected, the agent's call goes on in the conversation, and the row reads **Connected**. A sign-in takes you to the system and back to the inbox. [Connect your accounts](accounts.md) explains tokens, sign-ins and grants.
 
@@ -153,16 +153,16 @@ Owners and Admins also get items about the company itself. Those that keep conve
 
 | Item | What to do |
 |---|---|
-| *The credential {name} of {system} needs signing in again* | **Sign in again** there, or open the system |
-| *The credential {name} of {system} needs a new token* | **Store a new token** opens the credential on the system's page |
-| *The credential {name} of {system} is disabled* | **Enable it** there, and the conversations waiting on it go on |
-| *A credential of {system} needs signing in again* | Sign it in again, or store a new token, on the system's page |
-| *The bot of {system} no longer works* | Replace its token under **Bot** on the system's page (**Open its bot**) |
-| *{service account} is suspended* | The credentials it borrows act for nothing through it until you resume it (**Open {service account}**) |
+| *The account {name} of {system} needs signing in again* | **Sign in again** there, or open the system |
+| *The account {name} of {system} needs a new token* | **Store a new token** opens the account on the system's page |
+| *The account {name} of {system} is disabled* | **Enable it** there, and the conversations waiting on it go on |
+| *An account of {system} needs signing in again* | Sign it in again, or store a new token, on the system's page |
+| *The bot of {system} no longer works* | Replace its token under **Setup** on the system's page (**Open its bot**) |
+| *{service account} is suspended* | The accounts it borrows act for nothing through it until you resume it (**Open {service account}**) |
 | *{system} stopped sending events* | Slack disabled the app's event subscriptions; re-enable them at Slack |
 | *The daily check of the audit log failed* | Look into it; an Owner acknowledges the failure (**Open the audit log**) |
 | *100 % of {name}'s budget used*, *The company's spend crossed its alert amount*, *Spend is counted by Tinfirm, not read from the gateway* | See **Models and spend** |
-| *{server} changed 2 of its tools* (marked **Tools changed**) | An MCP server changed tools somebody had confirmed, so they count as writes: agents ask before they call them, and a read-only credential never does. **Review** opens them; read what each does now and confirm it again ([Confirm what each tool does](../admin-guide/mcp-servers.md#confirm-what-each-tool-does)) |
+| *{server} changed 2 of its tools* (marked **Tools changed**) | An MCP server changed tools somebody had confirmed, so they count as writes: agents ask before they call them, and an account lent read-only never does. **Review** opens them; read what each does now and confirm it again ([Confirm what each tool does](../admin-guide/mcp-servers.md#confirm-what-each-tool-does)) |
 | *A serious security finding waits for you* (marked **Security**; Pro and Enterprise) | The review of runs found a run that wrote, without an approval, to a system where its agent had not written for 90 days. **Review** opens the finding; look at what the run did and set its status. It leaves once each serious finding has one ([Findings](../admin-guide/findings.md)) |
 | *{name} left the company* | The list of what they left is not closed: hand over their triggers and agents, and check their accounts, under **People**, **Left** |
 | *Review what {agent} can reach* | The agent's owner cannot review it: they left, are suspended, or are a Viewer. Review it yourself, or give it an owner. **Settings** lists every agent whose review is overdue ([Access reviews](../admin-guide/settings.md#access-reviews)) |
@@ -170,7 +170,7 @@ Owners and Admins also get items about the company itself. Those that keep conve
 | *The licence ends on …* (marked **Licence**) | Ask for the renewal's key; an instance admin enters it |
 | *{n} open conversations older than the retention period* (Owners) | End the conversations nobody needs: retention removes texts only once a conversation has ended |
 
-Items about credentials and chat bots name how many conversations they keep waiting, never which. [Add systems and lend their accounts](../admin-guide/systems.md) and [Set up Slack and Microsoft Teams](../admin-guide/chat-systems.md) explain how to fix them; the rest of the [Admin guide](../admin-guide/index.md) covers the others.
+Items about the company's accounts and chat bots name how many conversations they keep waiting, never which. [Add systems and lend their accounts](../admin-guide/systems.md) and [Set up Slack and Microsoft Teams](../admin-guide/chat-systems.md) explain how to fix them; the rest of the [Admin guide](../admin-guide/index.md) covers the others.
 
 ## From your AI client
 
