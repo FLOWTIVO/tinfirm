@@ -595,7 +595,7 @@ test.describe('W2a: systems, service accounts and grants', { tag: ['@app', '@pho
         ),
       ).toContainText(name);
       await choose(page, 'identity-menu', 'suspend-identity');
-      const suspend = page.getByRole('alertdialog', { name: `Suspend ${name}?` });
+      const suspend = page.getByRole('dialog', { name: `Suspend ${name}?` });
       await expect(suspend).toContainText(
         'It acts for nothing and pays nothing until you resume it',
       );
