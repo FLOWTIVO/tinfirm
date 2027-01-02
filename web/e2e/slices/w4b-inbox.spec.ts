@@ -29,6 +29,16 @@ function need(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
 }
 
+/**
+ * The row of a conversation whose turn failed, by where it leads: a row's text runs its key and its
+ * time together, so that "analyst-1" of 6 minutes ago reads as "analyst-16".
+ */
+function failedTurn(page: Page, conversationId: string): Locator {
+  return page
+    .locator('[data-testid=inbox-row][data-kind=FAILED]')
+    .filter({ has: page.locator(`a[href$="/conversations/${conversationId}"]`) });
+}
+
 /** A decision, once it is open. */
 function card(page: Page, decisionId: string): Locator {
   return page.locator(`[data-testid=decision][data-decision-id="${decisionId}"]`);
@@ -196,9 +206,7 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
     });
 
     await page.goto(appPath('/inbox'));
-    const row = page
-      .locator('[data-testid=inbox-row][data-kind=FAILED]')
-      .filter({ hasText: conversation.key });
+    const row = failedTurn(page, conversation.id);
     await expect(row).toBeVisible();
     await expect(row).toContainText('lost its workspace');
     await row.getByTestId('inbox-retry').click();
@@ -279,9 +287,7 @@ test.describe('W4b: decisions and the inbox', { tag: ['@app', '@phone'] }, () =>
       await page.goto(appPath('/inbox'));
       await expect(need(page, questionId)).toBeVisible();
       await expect(need(page, approvalId)).toBeVisible();
-      await expect(
-        page.locator('[data-kind=FAILED]').filter({ hasText: failed.conversation.key }),
-      ).toBeVisible();
+      await expect(failedTurn(page, failed.conversation.id)).toBeVisible();
       await expect(page.getByTestId('inbox-needs')).toBeVisible();
       await expect(page.getByTestId('inbox-turns')).toBeVisible();
       const notices = page.getByTestId('inbox-notices');
