@@ -51,6 +51,16 @@ const RUNNER_REASONS: Record<string, string> = {
   RETRY_SCHEDULED: 'Retrying soon',
 };
 
+/** A last turn that failed; one stopped at its time limit is no failure in words. */
+export function failedBadge(failureClass: string | null | undefined): {
+  label: string;
+  tone: WaitingTone;
+} {
+  return stoppedAtTimeLimit(failureClass)
+    ? { label: 'Stopped · Time limit', tone: 'muted' }
+    : { label: 'Turn failed', tone: 'destructive' };
+}
+
 /**
  * The badge's words and tone. Orange only for the person who must act (DESIGN.md, the scarce
  * orange rule): their question, approval or account. A failed turn is destructive, one stopped at
@@ -67,11 +77,7 @@ export function waitingBadge(
   const reason = item.waitingReason ?? '';
   switch (item.waitingOn) {
     case 'PERSON': {
-      if (reason === 'FAILED') {
-        return stoppedAtTimeLimit(item.failureClass)
-          ? { label: 'Stopped · Time limit', tone: 'muted' }
-          : { label: 'Turn failed', tone: 'destructive' };
-      }
+      if (reason === 'FAILED') return failedBadge(item.failureClass);
       const what = PERSON_REASONS[reason];
       const who = mine ? 'Needs you' : `Waits for ${personName ?? 'its person'}`;
       return { label: what ? `${who} · ${what}` : who, tone: mine ? 'human' : 'muted' };

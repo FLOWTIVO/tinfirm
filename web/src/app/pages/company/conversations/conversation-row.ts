@@ -7,7 +7,7 @@ import { initials } from '../../../shared/forms';
 import { failureClassLabel, formatCost, formatTokens } from '../../../shared/run-status';
 import { ShadowBadge } from '../../../shared/shadow-badge';
 import { Time } from '../../../shared/time';
-import { WaitingOn } from '../../../shared/waiting-on';
+import { failedBadge, WaitingOn } from '../../../shared/waiting-on';
 import { plural } from '../../../shared/words';
 import { conversationTitle, endedLabel } from './conversation-labels';
 import { tokenBreakdown, tokenTotal } from './conversation-view';
@@ -99,9 +99,12 @@ import { tokenBreakdown, tokenTotal } from './conversation-view';
       class="text-muted-foreground mt-0.5 flex min-w-0 items-center gap-1.5 [grid-area:last] empty:hidden"
     >
       @if (ended) {
-        <span class="shrink-0 font-semibold" data-testid="conversation-ended">{{
-          endedText()
-        }}</span>
+        <span
+          class="shrink-0 font-semibold"
+          data-testid="conversation-ended"
+          [class.text-destructive]="endedState().tone === 'destructive'"
+          >{{ endedState().label }}</span
+        >
       } @else {
         <app-waiting-on [item]="c" [mine]="mine()" [personName]="personName()" />
       }
@@ -124,7 +127,20 @@ export class ConversationRow {
 
   protected readonly title = computed(() => conversationTitle(this.conversation()));
   protected readonly tile = computed(() => initials(this.conversation().agentName));
-  protected readonly endedText = computed(() => endedLabel(this.conversation().endedReason));
+  /**
+   * Its last turn failed and the trigger's next firing ended it: nobody saw to it, so the row still
+   * says so, where a list of a schedule's runs is read for how each of them went.
+   */
+  private readonly leftFailed = computed(() => {
+    const c = this.conversation();
+    return c.endedReason === 'SUPERSEDED' && c.turnStatus === 'FAILED';
+  });
+  protected readonly endedState = computed(() => {
+    const c = this.conversation();
+    return this.leftFailed()
+      ? failedBadge(c.failureClass)
+      : { label: endedLabel(c.endedReason), tone: 'muted' };
+  });
   /** The conversation's person, or a trigger's author. */
   protected readonly personName = computed(() => {
     const c = this.conversation();
@@ -142,7 +158,7 @@ export class ConversationRow {
   /** What was said last; of a turn that failed, why. */
   protected readonly lastLine = computed(() => {
     const c = this.conversation();
-    const failed = c.state === 'OPEN' && c.waitingReason === 'FAILED';
+    const failed = this.leftFailed() || (c.state === 'OPEN' && c.waitingReason === 'FAILED');
     if (failed && c.failureClass) return failureClassLabel(c.failureClass);
     const line = c.lastLine;
     if (!line) return null;

@@ -204,8 +204,8 @@ When you go back from a conversation, the list is where you left it. On a wide s
 | **Question**, **Approval**, **Review** or **Account**, in orange | It needs you: answer, decide or connect |
 | **Working** | The agent works now |
 | **Waiting · …** | A turn waits to run, and why: *Queued*, *Budget spent*, *Account needed*, *Agent paused*, *Host offline*, *Host busy*, *No runner host*, *Nobody can pay*, *Retrying soon* |
-| **Turn failed**, **Stopped · Time limit** | The last turn failed or stopped; open it to retry or continue |
-| **Ended** | It takes nothing more; the row says why when it did not end by your choice |
+| **Turn failed**, **Stopped · Time limit** | The last turn failed or stopped; open it to retry or continue. An earlier run of a trigger, whose next run has started, keeps saying so, and takes no retry |
+| **Ended** | It takes nothing more; the row says why when neither you nor the next run of its trigger ended it |
 
 The pills above the list show **All**, those that need you, **Working**, **Open**, **Ended** or **Waiting for a runner**. **Filter** narrows them by **Agent**, and by **Trigger** when triggers' conversations are among them. Each filter you picked shows above the list; choose it to take it away. The filters stay in the page's address, so you can bookmark a view.
 

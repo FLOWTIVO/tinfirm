@@ -19,7 +19,7 @@ import { failureClassLabel } from '../../../shared/run-status';
 import { formatAbsolute } from '../../../shared/time';
 import { capitalised } from '../../../shared/words';
 import { ConversationStore } from './conversation-store';
-import { endedLabel } from './conversation-labels';
+import { endedSentence } from './conversation-labels';
 import { type ConversationPhase, retryable } from './conversation-view';
 
 /** A link that fixes a failure, under `/c/:companyId`. */
@@ -259,10 +259,7 @@ export function failureView(
           data-phase="ended"
         >
           <ng-icon name="lucideLock" class="mt-0.5 shrink-0" aria-hidden="true" />
-          <span
-            >{{ reason() }}{{ c.endedAt ? ' on ' + ended() : '' }}. It is read only; its outputs and
-            files stay.</span
-          >
+          <span>{{ ended() }}. It is read only; its outputs and files stay.</span>
         </p>
       }
     }
@@ -317,10 +314,9 @@ export class ConversationStatus {
     () => this.conversation().messages.filter((m) => m.unanswered).length,
   );
   protected readonly ended = computed(() => {
-    const at = this.conversation().endedAt;
-    return at ? formatAbsolute(at) : '';
+    const { endedReason, endedAt } = this.conversation();
+    return endedSentence(endedReason, endedAt ? formatAbsolute(endedAt) : null);
   });
-  protected readonly reason = computed(() => endedLabel(this.conversation().endedReason));
 
   /** Retries the last turn; `goesOn` for a turn stopped at its time limit, which it continues. */
   protected async retry(goesOn = false): Promise<void> {
