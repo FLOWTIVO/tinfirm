@@ -78,7 +78,7 @@ class AssistantSettingsService implements BuiltInModel {
                 : null;
         if (model != null && !platform.allows(companyId, model)) {
             throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
-                    + model + ": choose one of its models, or widen them under Model access");
+                    + model + ": choose one of its models, or widen them under Models and spend");
         }
         Double cap = request.getDailyCapUsd();
         if (cap == null || cap.isNaN() || cap < 0 || cap > 1000) {

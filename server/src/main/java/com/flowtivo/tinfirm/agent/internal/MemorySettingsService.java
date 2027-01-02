@@ -55,7 +55,7 @@ class MemorySettingsService {
                 ? request.getCompactionModel().strip() : null;
         if (model != null && !platform.allows(companyId, model)) {
             throw ApiException.badRequest(ProblemCode.MODEL_NOT_ALLOWED, "The company's own key does not allow "
-                    + model + ": choose one of its models, or widen them under Model access");
+                    + model + ": choose one of its models, or widen them under Models and spend");
         }
         if (!Objects.equals(model, store.compactionModel(companyId).orElse(null))) {
             store.setCompactionModel(companyId, model, time.now(), CurrentActor.requireUser().id());

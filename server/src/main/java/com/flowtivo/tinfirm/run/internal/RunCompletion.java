@@ -225,7 +225,7 @@ class RunCompletion {
             return outcome.failedAs(MODEL_PRICE_MISSING, "The model " + unpriced.get() + " has no price in the "
                     + "company's model gateway, so no budget can limit it, and the model relay refused it: choose "
                     + "another model in the settings, or ask an admin to add its price to the gateway or to allow "
-                    + "models without a price under Model access.");
+                    + "this model without one under Models and spend.");
         }
         return relay.modelNotServed(run.companyId(), run.id(), run.epoch())
             .map(model -> outcome.failedAs(MODEL_NOT_SERVED, "The company's model gateway does not serve the model "
