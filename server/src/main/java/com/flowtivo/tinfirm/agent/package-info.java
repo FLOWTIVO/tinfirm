@@ -15,7 +15,8 @@
  * {@link com.flowtivo.tinfirm.agent.AgentEvents}. Port: {@link com.flowtivo.tinfirm.agent.AgentRuns} (an agent's
  * runs), implemented by the run module. It implements the principal module's
  * {@link com.flowtivo.tinfirm.principal.PrincipalDependents} (a leaving member's settings and shares go, their agents
- * pass to the admins), the company module's {@link com.flowtivo.tinfirm.company.GroupDependents} (a deleted group's shares go) and
+ * pass to the admins), the company module's {@link com.flowtivo.tinfirm.company.GroupDependents} (a deleted group's shares go),
+ * the system module's {@link com.flowtivo.tinfirm.system.SystemAgents} (how many agents use a system) and
  * {@link com.flowtivo.tinfirm.shared.directory.AgentDisplayNames}.
  */
 @org.springframework.modulith.ApplicationModule(displayName = "Agents")

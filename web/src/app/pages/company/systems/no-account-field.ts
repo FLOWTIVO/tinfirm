@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, model } from '@angular/core';
 import { toProblem } from '../../../api/problem';
+import { SwitchRow } from '../../../shared/place/fields';
 
 /**
  * Why an MCP server was not taken as one that needs no account (`400 CREDENTIAL_REQUIRED`, ADR-0071):
@@ -9,7 +10,7 @@ export function credentialRequiredMessage(error: unknown): string {
   const answer = (
     toProblem(error).detail ?? 'The server did not answer without a credential'
   ).trim();
-  return `${answer.replace(/[.!?]?$/, '.')} Untick “Needs no account” to use accounts with it.`;
+  return `${answer.replace(/[.!?]?$/, '.')} Turn “Needs no account” off to use accounts with it.`;
 }
 
 /**
@@ -19,34 +20,21 @@ export function credentialRequiredMessage(error: unknown): string {
  */
 @Component({
   selector: 'app-no-account-field',
+  imports: [SwitchRow],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <label class="flex items-start gap-2.5" [for]="fieldId()">
-      <input
-        type="checkbox"
-        class="accent-primary mt-1 size-4 shrink-0"
-        [id]="fieldId()"
-        [attr.data-testid]="fieldId()"
-        [attr.aria-describedby]="fieldId() + '-hint'"
-        [checked]="noAccount()"
-        (change)="noAccount.set($any($event.target).checked)"
-      />
-      <span class="flex flex-col gap-0.5">
-        <span class="text-sm font-medium">Needs no account</span>
-        <span class="text-muted-foreground text-xs text-pretty" [id]="fieldId() + '-hint'">
-          @if (personal()) {
-            The server checks no credential, like a public one. Your conversations call it without
-            one, and you connect no account.
-          } @else {
-            The server checks no credential, like a public one or one that only Tinfirm’s network
-            reaches. Runs call it without one, and nobody connects an account or names one in a
-            trigger.
-          }
-          Tinfirm checks that it answers first, and reads its tools.
-        </span>
-      </span>
-    </label>
+    <app-switch
+      heading="Needs no account"
+      [note]="
+        (personal() ? 'Your agents call it without a token.' : 'Agents call it without a token.') +
+        ' Tinfirm checks that it answers first, and reads its tools.'
+      "
+      [inputId]="fieldId()"
+      [testId]="fieldId()"
+      [checked]="noAccount()"
+      (picked)="noAccount.set($event)"
+    />
   `,
 })
 export class NoAccountField {

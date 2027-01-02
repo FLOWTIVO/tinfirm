@@ -46,7 +46,7 @@ The bot is a credential of the chat system, named `Bot` (`Bot 2` when that name 
 | Lending it to a group | `400 BOT_ACCOUNT` |
 | Naming it in a trigger's accounts table | `400 BOT_ACCOUNT` |
 | Binding it in a conversation, or calling a tool with it (`history` included) | Never done: a binding refuses it |
-| Renaming, disabling, signing in again, removing or lending it among the system's credentials, or withdrawing it from its service account | `409 BOT_ACCOUNT_IN_USE`: it changes only on the **Bot** tab |
+| Renaming, disabling, signing in again, removing or lending it among the system's credentials, or withdrawing it from its service account | `409 BOT_ACCOUNT_IN_USE`: it changes only under **The bot** on the **Setup** tab |
 | Lending its service account another credential on the same system | `409 BOT_ACCOUNT_IN_USE` |
 | Deleting its service account | `409 SERVICE_IDENTITY_IN_USE` |
 

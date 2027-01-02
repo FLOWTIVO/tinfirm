@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -11,24 +12,26 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
+import { ActivatedRoute, type Params, Router, RouterLink } from '@angular/router';
+import { provideIcons } from '@ng-icons/core';
 import {
-  lucideArrowLeft,
-  lucideArrowRight,
-  lucideChevronLeft,
-  lucideChevronRight,
+  lucideBookOpen,
+  lucideBot,
+  lucideBrain,
   lucideCircleAlert,
-  lucideCircleCheck,
-  lucideCircleDashed,
-  lucideInfo,
+  lucideFolderGit2,
+  lucideKeyRound,
+  lucideNotebookPen,
+  lucidePlug,
+  lucideRotateCw,
+  lucideServer,
+  lucideSlidersHorizontal,
+  lucideUsers,
+  lucideWallet,
+  lucideZap,
 } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmLabel } from '@spartan-ng/helm/label';
-import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
-import { HlmSheetImports } from '@spartan-ng/helm/sheet';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
@@ -57,29 +60,31 @@ import { problemMessage, toProblem } from '../../../api/problem';
 import { CallerPrincipal } from '../../../core/caller-principal';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
+import { mediaQuery, WIDE_SCREEN } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { isRetryable } from '../../../core/submission-key';
-import { AgentSettingsForm } from '../../../shared/agent-settings-form';
+import { AgentSettingsForm, type SettingsPart } from '../../../shared/agent-settings-form';
 import {
   askOnEveryWrite,
   type SettingsDraft,
   settingsRequest,
-  settingsSystemRows,
-  toolChoice,
 } from '../../../shared/agent-settings-model';
 import { browserTimeZone } from '../../../shared/cron';
 import { ErrorState } from '../../../shared/error-state';
 import { gatewayModels, ownServers } from '../../../shared/gateway-models';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { MarkdownEditor } from '../../../shared/markdown-editor';
-import { type Section, SectionNav } from '../../../shared/section-nav';
-import { WhoActsWhoPays } from '../../../shared/who-acts-who-pays';
+import { FIELDS } from '../../../shared/place/fields';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
+import { type IndexItem, SectionIndex } from '../../../shared/place/section-index';
+import { THING } from '../../../shared/place/thing-page';
 import { capitalised, plural } from '../../../shared/words';
 import { NotFound } from '../../not-found';
-import { runtimesText } from '../agents/agent-labels';
 import { mergedTrigger, triggerPrefill } from '../drafts/draft-prefill';
 import { EditedDraft, EditedDraftNote } from '../drafts/edited-draft';
 import { TriggerAccountsFields } from './trigger-accounts-fields';
+import { TriggerAgentFields } from './trigger-agent-fields';
 import {
   allRowsOwn,
   changed,
@@ -95,13 +100,25 @@ import {
   type TriggerDraft,
   type TriggerSection,
   updateRequest,
+  withSource,
 } from './trigger-draft';
 import { type TriggerFailure, triggerFailure } from './trigger-errors';
-import { EVENT_SHORT } from './trigger-labels';
+import {
+  accountsValue,
+  agentValue,
+  failedPart,
+  type IndexValue,
+  narrowedRows,
+  narrowedValue,
+  resultsValue,
+  whenValue,
+} from './trigger-index';
 import { TriggerOpenEvents } from './trigger-open-events';
-import { previewView, TriggerPreviewPanel } from './trigger-preview-panel';
+import { TriggerPreviewPanel } from './trigger-preview-panel';
 import { TriggerResultsFields } from './trigger-results-fields';
-import { previewSummary } from './trigger-view';
+import type { EditorSection } from './trigger-sections';
+import { SOURCES } from './trigger-source-rows';
+import { TriggerStart } from './trigger-start';
 import { TriggerWhenFields } from './trigger-when-fields';
 
 /** How long the editor waits after a change before it asks for the preview again (ms). */
@@ -109,54 +126,34 @@ export const TRIGGER_PREVIEW_DEBOUNCE = new InjectionToken<number>('TRIGGER_PREV
   factory: () => 400,
 });
 
-/** A section of the editor: the page shows one at a time. */
-export type EditorSection = 'when' | 'agent' | 'accounts' | 'settings' | 'team' | 'results';
+/** Where "Before you save" stands beside the open section. */
+const WITH_ASIDE = '(min-width: 80rem)';
 
-/** The sections of the page, in order: the tabs, and the steps of Back and Next. */
-const SECTIONS: readonly Section<EditorSection>[] = [
-  { id: 'when', label: 'When', lede: 'What fires the trigger, where, and how often.' },
-  {
-    id: 'agent',
-    label: 'The agent does',
-    lede: 'Which agent works, and the job it does every time the trigger fires.',
-  },
-  {
-    id: 'accounts',
-    label: 'Acts as and pays',
-    lede: 'An agent holds no accounts: the trigger lends it one per system. Its runs act and pay as chosen here; nothing switches later by itself.',
-  },
-  {
-    id: 'settings',
-    label: 'Narrowed for its runs',
-    lede: 'The trigger’s settings of the agent: they narrow it, never widen it.',
-  },
-  { id: 'team', label: 'Team', lede: 'Who looks after the trigger with you.' },
-  {
-    id: 'results',
-    label: 'Results',
-    lede: 'What happens with a result, and how often the trigger may fire.',
-  },
+/** The sections of the editor, in order. */
+const SECTIONS: readonly { id: EditorSection; name: string; icon: string }[] = [
+  { id: 'when', name: 'When', icon: 'lucideZap' },
+  { id: 'agent', name: 'The agent does', icon: 'lucideBot' },
+  { id: 'accounts', name: 'Acts as and pays', icon: 'lucideKeyRound' },
+  { id: 'results', name: 'Team and results', icon: 'lucideUsers' },
+  { id: 'settings', name: 'Narrowed for its runs', icon: 'lucideSlidersHorizontal' },
 ];
 
-/** How a section stands, as its tab shows it. */
-type SectionState = 'done' | 'todo' | 'error';
-
-/** The section a refused save names, to open it; null: the column beside them, or the form. */
+/** The section a refused save names, to open it; null: beside them, or the whole form. */
 const FAILURE_SECTIONS: Record<NonNullable<TriggerFailure['at']>, EditorSection | null> = {
-  name: 'when',
+  name: null,
   when: 'when',
   agent: 'agent',
   accounts: 'accounts',
   payer: 'accounts',
   settings: 'settings',
-  team: 'team',
+  team: 'results',
   results: 'results',
   acknowledge: null,
   panel: null,
 };
 
 /** What a refused save brings into view and focuses, once its section is open. */
-function failureTarget(failure: TriggerFailure): string {
+function failureTarget(failure: Pick<TriggerFailure, 'at' | 'systemId'>): string {
   switch (failure.at) {
     case 'name':
       return '#trigger-name';
@@ -168,8 +165,6 @@ function failureTarget(failure: TriggerFailure): string {
       return '#trigger-firings';
     case 'settings':
       return '[data-testid=settings-error]';
-    case 'acknowledge':
-      return '#trigger-acknowledge';
     case 'when':
     case 'agent':
     case 'team':
@@ -180,789 +175,516 @@ function failureTarget(failure: TriggerFailure): string {
 }
 
 /**
- * The trigger editor (plan §4.5; the package 4 contract, §5.2, §5.8 and §6), `triggers/new` and
- * `triggers/:triggerId/edit`: a standing rule that reads as one sentence and says, before it is
- * saved, who acts, who pays, who can drive it and what runs without approval. One section at a
- * time (not a wizard: any tab opens any section): When, The agent does, Acts as and pays, Narrowed
- * for its runs, Team, Results, each tab with how it stands and a line of what it holds; Back and
- * Next step through them. Every section stays in the page, hidden when another is open, so nothing
- * typed is lost. The sentence reads under the title, and "Before you save", read again after every
- * change, sticks beside the sections: who acts and who pays, a schedule's next firings, and the
- * warning when anyone may drive it. On a phone the sections are the first screen and each opens on
- * its own; a sticky bar carries the summary and Create, and opens "Before you save" as a sheet. A
- * new trigger is one `createTrigger`; a change sends its definition (`updateTrigger`), its account
- * table and payer (`replaceTriggerAccounts`) and its settings (`saveTriggerSettings`), each only
- * when changed. Save waits for the preview to pass and, while anyone may drive it with the
- * author's own account and a write still runs, for "I understand" (V14). A refused save opens the
- * section, and the field, it names.
+ * The trigger editor (plan §4.5; the package 4 contract, §5.2, §5.8 and §6; ADR-0146),
+ * `triggers/new` and `triggers/:triggerId/edit`: a standing rule that says, before it is saved, who
+ * acts, who pays, who can drive it and what runs without approval. A new one first asks what starts
+ * it (`app-trigger-start`). Then an index of five sections, each with what it holds in a few words:
+ * When, The agent does, Acts as and pays, Team and results, Narrowed for its runs. The address names
+ * the open one (`?section=`): beside the index on a wide screen, a screen of its own on a phone.
+ *
+ * "Before you save", read again after every change, stands beside the section from 80rem and in a
+ * panel elsewhere ("Check"). A new trigger is one `createTrigger`; a change sends its definition
+ * (`updateTrigger`), its account table and payer (`replaceTriggerAccounts`) and its settings
+ * (`saveTriggerSettings`), each only when changed. Save always answers: what is missing, or what the
+ * server refuses, opens where it is set right, and while anyone may drive the trigger and a write
+ * still runs, it asks for "I understand" first (V14).
  */
 @Component({
   selector: 'app-trigger-editor',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
-    NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmInput,
-    HlmLabel,
-    HlmNativeSelectImports,
-    HlmSheetImports,
     HlmSpinner,
     AgentSettingsForm,
     EditedDraftNote,
     ErrorState,
     ListSkeleton,
-    MarkdownEditor,
     NotFound,
+    Notice,
+    SectionIndex,
     TriggerAccountsFields,
+    TriggerAgentFields,
     TriggerOpenEvents,
     TriggerPreviewPanel,
     TriggerResultsFields,
+    TriggerStart,
     TriggerWhenFields,
-    WhoActsWhoPays,
+    ...FIELDS,
+    ...PANEL,
+    ...ROWS,
+    ...THING,
   ],
   providers: [
     EditedDraft,
     provideIcons({
-      lucideArrowLeft,
-      lucideArrowRight,
-      lucideChevronLeft,
-      lucideChevronRight,
+      lucideBookOpen,
+      lucideBot,
+      lucideBrain,
       lucideCircleAlert,
-      lucideCircleCheck,
-      lucideCircleDashed,
-      lucideInfo,
+      lucideFolderGit2,
+      lucideKeyRound,
+      lucideNotebookPen,
+      lucidePlug,
+      lucideRotateCw,
+      lucideServer,
+      lucideSlidersHorizontal,
+      lucideUsers,
+      lucideWallet,
+      lucideZap,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    @let companyId = current.id();
+    @let d = draft();
+    <!-- What is said about the whole form, over whatever part of it shows. -->
+    <ng-template #notes>
+      @if (formError(); as message) {
+        <app-notice tone="fail" role="alert" tabindex="-1" data-testid="editor-error">{{
+          message
+        }}</app-notice>
+      }
+      @if (saved() && saved()!.authorPrincipalId !== caller.id()) {
+        <app-notice data-testid="on-behalf">
+          You change {{ saved()!.authorName ?? 'its author' }}’s trigger on their behalf: every
+          choice must be one they may use, and they are told what you changed.
+        </app-notice>
+      }
+      @if (draftId()) {
+        <app-edited-draft />
+      }
+    </ng-template>
+    <ng-template #before let-titled>
+      <app-trigger-preview-panel
+        [titled]="titled"
+        [preview]="preview()"
+        [loading]="previewing()"
+        [problem]="previewProblem()"
+        [hint]="previewHint()"
+        [reader]="author()"
+        [decides]="decides()"
+      />
+      @if (opens(); as open) {
+        <app-notice heading="Mind that" data-testid="open-notice" [tone]="open.tone">
+          {{ open.text }}
+          <button
+            type="button"
+            class="text-primary focus-visible:ring-ring/50 mt-1 block rounded-sm font-semibold underline-offset-4 outline-none hover:underline focus-visible:ring-3"
+            data-testid="see-open"
+            (click)="seeOpen()"
+          >
+            {{ ackMissing() ? 'Confirm this' : 'See who and what' }}
+          </button>
+        </app-notice>
+      }
+      <p class="text-muted-foreground text-xs text-pretty" aria-hidden="true">
+        {{ holdReason() ?? doneLine() }}
+      </p>
+    </ng-template>
+    <ng-template #saveButton let-wide>
+      <button
+        hlmBtn
+        type="submit"
+        form="trigger-editor-form"
+        data-testid="save-trigger"
+        aria-describedby="save-status"
+        [class]="wide ? '' : 'max-md:h-[46px] flex-1'"
+        [disabled]="!canPress()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        {{ triggerId() ? 'Save' : 'Create trigger' }}
+      </button>
+    </ng-template>
+
     @if (notFound()) {
       <app-not-found />
+    } @else if (starting()) {
+      <app-trigger-start />
     } @else {
-      <div class="flex flex-col gap-5">
-        <div
-          class="flex flex-col gap-4 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-x-8"
-          [class.max-lg:hidden]="nav.onSection()"
-        >
-          <div class="flex min-w-0 flex-col gap-1 sm:flex-[1_1_30rem]">
-            <a
-              hlmBtn
-              variant="ghost"
-              size="sm"
-              class="-ms-3 self-start max-sm:h-10"
-              [routerLink]="
-                triggerId()
-                  ? ['/c', companyId, 'triggers', triggerId()]
-                  : ['/c', companyId, 'triggers']
-              "
-            >
-              <ng-icon name="lucideArrowLeft" aria-hidden="true" />
-              {{ triggerId() ? (saved()?.name ?? 'Trigger') : 'Triggers' }}
-            </a>
-            <h1 class="text-xl font-bold tracking-tight text-balance sm:text-2xl">
-              {{ triggerId() ? 'Edit ' + (saved()?.name ?? 'trigger') : 'New trigger' }}
-            </h1>
-            @if (sentence(); as text) {
-              <p
-                class="mt-0.5 max-w-[64ch] text-[0.9375rem] text-pretty"
-                aria-live="polite"
-                data-testid="trigger-sentence"
+      <app-thing-page
+        [heading]="title()"
+        [back]="back().link"
+        [backLabel]="back().label"
+        [keepQuery]="!!back().query"
+        [backQuery]="back().query ?? {}"
+      >
+        @if (onSection()) {
+          <span thingState class="truncate">{{ d.name.trim() || 'New trigger' }}</span>
+        }
+        @if (editable() && wide()) {
+          <div thingActions class="flex items-center gap-2 pe-1.5">
+            @if (!aside()) {
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                data-testid="check"
+                (click)="checking.set(true)"
               >
-                {{ text }}
-              </p>
-            } @else {
-              <p
-                class="text-muted-foreground mt-0.5 max-w-[64ch] text-sm text-pretty"
-                data-testid="trigger-sentence"
-              >
-                A standing rule: when it fires, the agent does the instruction with the accounts and
-                the budget chosen here. Before you save, it says who acts and who pays.
-              </p>
+                Check
+              </button>
             }
+            <a hlmBtn variant="ghost" [routerLink]="cancelLink()">Cancel</a>
+            <ng-container
+              [ngTemplateOutlet]="saveButton"
+              [ngTemplateOutletContext]="{ $implicit: true }"
+            />
           </div>
-          @if (editable() && nav.wide()) {
-            <div class="flex min-w-0 flex-col items-end gap-1.5" data-testid="trigger-save-bar">
-              <div class="flex gap-2">
-                <a
-                  hlmBtn
-                  variant="ghost"
-                  [routerLink]="
-                    fromDraft.back() ??
-                    (triggerId()
-                      ? ['/c', companyId, 'triggers', triggerId()]
-                      : ['/c', companyId, 'triggers'])
-                  "
-                  >Cancel</a
-                >
-                <button
-                  hlmBtn
-                  type="submit"
-                  form="trigger-editor-form"
-                  data-testid="save-trigger"
-                  [disabled]="!canSave()"
-                  aria-describedby="save-status"
-                >
-                  @if (busy()) {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  {{ triggerId() ? 'Save' : 'Create trigger' }}
-                </button>
-              </div>
-              <p
-                class="m-0 max-w-sm text-end text-xs text-pretty"
-                id="save-status"
-                aria-live="polite"
-                data-testid="save-status"
-                [class]="ackMissing() ? 'text-human font-semibold' : 'text-muted-foreground'"
-              >
-                {{ holdReason() ?? doneLine() }}
-              </p>
-            </div>
-          }
-        </div>
+        }
 
         @if (loading() || fromDraft.loading()) {
-          <app-list-skeleton [rows]="5" />
+          <app-list-skeleton class="p-4" [rows]="5" />
         } @else if (loadError(); as error) {
           <app-error-state [error]="error" heading="Couldn't load the trigger" (retry)="retry()" />
         } @else if (saved() && !saved()!.rights.edits) {
-          <div hlmAlert data-testid="not-editable">
-            <ng-icon name="lucideInfo" aria-hidden="true" />
-            <p hlmAlertDescription>
-              Only the trigger’s author and the company’s admins change it. Its team runs and pauses
-              it.
-            </p>
-          </div>
+          <app-notice class="m-4" data-testid="not-editable">
+            Only the trigger’s author and the company’s admins change it. Its team runs and pauses
+            it.
+          </app-notice>
         } @else {
-          @let d = draft();
-          @if (saved() && saved()!.authorPrincipalId !== caller.id()) {
-            <p
-              class="bg-card text-muted-foreground flex items-start gap-2 rounded-xl border px-4 py-3 text-sm"
-              [class.max-lg:hidden]="nav.onSection()"
-              data-testid="on-behalf"
-            >
-              <ng-icon name="lucideInfo" class="mt-0.5 shrink-0" aria-hidden="true" />
-              You change {{ saved()!.authorName ?? 'its author' }}’s trigger on their behalf: every
-              choice must be one they may use, and they are told what you changed.
-            </p>
-          }
-          @if (draftId()) {
-            <app-edited-draft [class.max-lg:hidden]="nav.onSection()" />
-          }
           <form
-            class="flex min-w-0 flex-col gap-5"
+            class="flex min-w-0 flex-col lg:h-full lg:flex-row"
             id="trigger-editor-form"
             novalidate
-            (submit)="save($event)"
             data-testid="trigger-editor"
+            (submit)="save($event)"
           >
-            @if (formError(); as message) {
-              <div hlmAlert variant="destructive" tabindex="-1" data-testid="editor-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
+            <p class="sr-only" id="save-status" aria-live="polite" data-testid="save-status">
+              {{ holdReason() ?? doneLine() }}
+            </p>
+            @if (!onSection()) {
+              <app-section-index
+                data-testid="section-index"
+                [items]="items()"
+                [current]="opened()"
+                (picked)="openSection($any($event))"
+              >
+                <div class="flex flex-col gap-4 border-b p-4 lg:border-b-0 lg:p-1.5 lg:pb-4">
+                  @if (!wide()) {
+                    <ng-container [ngTemplateOutlet]="notes" />
+                  }
+                  <app-field for="trigger-name" name="Name" [error]="nameError()">
+                    <input
+                      hlmInput
+                      id="trigger-name"
+                      class="w-full"
+                      autocomplete="off"
+                      maxlength="100"
+                      placeholder="Prepare assigned issues"
+                      [value]="d.name"
+                      [forceInvalid]="!!nameError()"
+                      [attr.aria-invalid]="!!nameError() || null"
+                      (input)="patch({ name: $any($event.target).value })"
+                    />
+                  </app-field>
+                </div>
+              </app-section-index>
             }
 
-            <div
-              class="grid min-w-0 gap-5 lg:grid-cols-[15rem_minmax(0,1fr)] lg:items-start xl:grid-cols-[15rem_minmax(0,1fr)_18.5rem]"
-            >
-              <!-- The sections, each with what it holds; on a phone, the page's first screen. -->
-              <nav
-                class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-18"
-                [class.max-lg:hidden]="nav.onSection()"
-                aria-label="Sections"
-                data-testid="section-index"
-              >
-                <div
-                  class="flex flex-col gap-1"
-                  role="tablist"
-                  aria-orientation="vertical"
-                  aria-label="Sections of the trigger"
-                >
-                  @for (row of sectionRows(); track row.id) {
-                    @let open = row.id === nav.section();
-                    <button
-                      type="button"
-                      role="tab"
-                      class="focus-visible:ring-ring/50 max-lg:bg-card max-lg:border-border flex min-h-16 w-full min-w-0 items-start gap-2.5 rounded-xl border px-3 py-2.5 text-start outline-none focus-visible:ring-3 lg:min-h-0"
-                      [class]="
-                        open
-                          ? 'bg-card border-border shadow-[0_1px_3px_rgb(0_0_0/0.08)]'
-                          : 'hover:bg-accent border-transparent'
-                      "
-                      [id]="'section-tab-' + row.id"
-                      [attr.aria-selected]="open"
-                      [attr.aria-controls]="'section-panel-' + row.id"
-                      [tabIndex]="open ? 0 : -1"
-                      [attr.data-section]="row.id"
-                      [attr.data-state]="row.state"
-                      (click)="nav.open(row.id)"
-                      (keydown)="nav.onKeys($event)"
-                    >
-                      @switch (row.state) {
-                        @case ('done') {
-                          <ng-icon
-                            name="lucideCircleCheck"
-                            size="16"
-                            class="text-success mt-0.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        }
-                        @case ('error') {
-                          <ng-icon
-                            name="lucideCircleAlert"
-                            size="16"
-                            class="text-destructive mt-0.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        }
-                        @default {
-                          <ng-icon
-                            name="lucideCircleDashed"
-                            size="16"
-                            class="text-faint mt-0.5 shrink-0"
-                            aria-hidden="true"
-                          />
-                        }
-                      }
-                      <span class="flex min-w-0 flex-1 flex-col">
-                        <span
-                          class="text-sm font-semibold max-lg:text-[0.9375rem]"
-                          [id]="'section-tab-' + row.id + '-label'"
-                          >{{ row.label }}</span
-                        >
-                        <span class="flex flex-col" [id]="'section-tab-' + row.id + '-details'">
-                          @if (row.state === 'error') {
-                            <span class="sr-only">Has a problem:</span>&ngsp;
-                          } @else if (row.state === 'todo') {
-                            <span class="sr-only">Not complete yet:</span>&ngsp;
-                          }
-                          <span
-                            class="text-xs text-pretty max-lg:text-[0.8125rem]"
-                            [class.text-destructive]="row.state === 'error'"
-                            [class.text-muted-foreground]="row.state !== 'error'"
-                            data-summary
-                            >{{ row.summary }}</span
-                          >
-                          @if (row.dot) {
-                            <span class="sr-only">, needs you</span>
-                          }
-                        </span>
-                      </span>
-                      @if (row.dot) {
-                        <span
-                          class="bg-human mt-1.5 size-2 shrink-0 rounded-full"
-                          aria-hidden="true"
-                          data-testid="needs-you-dot"
-                        ></span>
-                      }
-                      <!-- An icon's own display wins over lg:hidden: its wrapper hides it. -->
-                      <span class="text-muted-foreground mt-0.5 flex shrink-0 lg:hidden">
-                        <ng-icon name="lucideChevronRight" size="16" aria-hidden="true" />
-                      </span>
-                    </button>
-                  }
-                </div>
-              </nav>
-
-              @if (!nav.wide() && !nav.onSection() && whoActs()) {
-                <!-- The phone's first screen: who acts and who pays, under the sections. -->
-                <app-who-acts-who-pays
-                  heading="Who acts and who pays"
-                  intro="As the trigger’s runs would be bound now. Nothing switches later by itself."
-                  [view]="whoActs()"
-                />
-              }
-
-              <!-- One section at a time; on a phone, its own screen. -->
+            @if (opened(); as section) {
               <div
-                class="bg-card flex min-w-0 flex-col rounded-xl border lg:min-h-[32rem]"
-                [class.max-lg:hidden]="!nav.onSection()"
-              >
-                <div class="flex items-center justify-between border-b px-2 py-1.5 lg:hidden">
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    type="button"
-                    class="h-11"
-                    (click)="nav.showList()"
-                  >
-                    <ng-icon name="lucideChevronLeft" aria-hidden="true" />
-                    All sections
-                  </button>
-                </div>
-                @for (s of nav.sections; track s.id; let i = $index) {
-                  <section
-                    class="flex min-w-0 flex-col"
-                    role="tabpanel"
-                    [id]="'section-panel-' + s.id"
-                    [attr.aria-labelledby]="'section-tab-' + s.id + '-label'"
-                    [attr.data-testid]="'editor-' + s.id"
-                    [hidden]="nav.section() !== s.id"
-                  >
-                    <div class="flex items-start justify-between gap-4 px-4 pt-4 sm:px-5 sm:pt-5">
-                      <div class="flex min-w-0 flex-col gap-0.5">
-                        <h2
-                          class="text-base font-bold outline-none"
-                          [id]="s.id + '-title'"
-                          tabindex="-1"
-                        >
-                          {{ s.label }}
-                        </h2>
-                        <p class="text-muted-foreground text-sm text-pretty">
-                          @if (s.id === 'settings') {
-                            The trigger’s settings of {{ agentName() ?? 'the agent' }}: they narrow
-                            it, never widen it.
-                          } @else {
-                            {{ s.lede }}
-                          }
-                        </p>
-                      </div>
-                      <span
-                        class="text-faint mt-1 shrink-0 font-mono text-xs tabular-nums"
-                        aria-hidden="true"
-                        >{{ i + 1 }} of {{ nav.sections.length }}</span
-                      >
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-5 px-4 pt-4 pb-5 sm:px-5">
-                      @switch (s.id) {
-                        @case ('when') {
-                          <div class="flex min-w-0 flex-col gap-1.5">
-                            <label hlmLabel for="trigger-name">Name</label>
-                            <input
-                              hlmInput
-                              id="trigger-name"
-                              autocomplete="off"
-                              maxlength="100"
-                              placeholder="Prepare assigned issues"
-                              [value]="d.name"
-                              [forceInvalid]="!!nameError()"
-                              [attr.aria-invalid]="!!nameError() || null"
-                              [attr.aria-describedby]="nameError() ? 'trigger-name-error' : null"
-                              (input)="patch({ name: $any($event.target).value })"
-                            />
-                            @if (nameError(); as message) {
-                              <p
-                                class="text-destructive text-sm"
-                                id="trigger-name-error"
-                                role="alert"
-                                data-error="name"
-                              >
-                                {{ message }}
-                              </p>
-                            }
-                          </div>
-                          <app-trigger-when-fields
-                            [draft]="d"
-                            (draftChange)="setDraft($event)"
-                            [systems]="systems()"
-                            [fixed]="!!triggerId()"
-                            [triggerId]="triggerId() ?? null"
-                            [author]="
-                              saved() && saved()!.authorPrincipalId !== caller.id()
-                                ? author()
-                                : null
-                            "
-                          />
-                          @if (sectionError('when'); as message) {
-                            <p
-                              class="text-destructive text-sm outline-none"
-                              role="alert"
-                              tabindex="-1"
-                              data-error="when"
-                            >
-                              {{ message }}
-                            </p>
-                          }
-                        }
-                        @case ('agent') {
-                          <div class="flex min-w-0 flex-col gap-1.5">
-                            <label hlmLabel for="trigger-agent">Agent</label>
-                            @if (triggerId()) {
-                              <p class="text-sm" data-testid="fixed-agent">
-                                {{ agentName() ?? 'Its agent' }}
-                                <span class="text-muted-foreground text-xs"
-                                  >(fixed: a trigger for another agent is another trigger)</span
-                                >
-                              </p>
-                            } @else {
-                              <hlm-native-select
-                                class="w-full sm:max-w-sm"
-                                selectId="trigger-agent"
-                                [value]="d.agentId ?? ''"
-                                (valueChange)="setAgent($event ?? '')"
-                              >
-                                <option hlmNativeSelectOption value="">Pick an agent</option>
-                                @for (a of agents(); track a.id) {
-                                  <option
-                                    hlmNativeSelectOption
-                                    [value]="a.id"
-                                    [selected]="a.id === d.agentId"
-                                  >
-                                    {{ a.name }}
-                                  </option>
-                                }
-                              </hlm-native-select>
-                              @if (agentsLoaded() && agents().length === 0) {
-                                <p class="text-muted-foreground text-xs" data-testid="no-agents">
-                                  No agent is shared with you yet: a trigger runs an agent you may
-                                  use.
-                                </p>
-                              } @else {
-                                <p class="text-muted-foreground text-xs" data-testid="agent-detail">
-                                  {{
-                                    agentDetail() ??
-                                      'No agent picked: a trigger runs an agent you may use.'
-                                  }}
-                                </p>
-                              }
-                            }
-                          </div>
-                          <div class="flex min-w-0 flex-col gap-1.5">
-                            <span class="text-sm font-medium" id="trigger-instruction-label"
-                              >Instruction</span
-                            >
-                            <app-markdown-editor
-                              inputId="trigger-instruction"
-                              labelId="trigger-instruction-label"
-                              placeholder="Prepare the issue: read it and the code, then write a brief as a comment."
-                              [minRows]="5"
-                              [value]="d.instruction"
-                              (valueChange)="patch({ instruction: $event })"
-                            />
-                            <p class="text-muted-foreground text-xs">
-                              What the job is, every time it fires. It comes from you alone; what
-                              people write on the issue is read as their words, never as this
-                              instruction.
-                            </p>
-                          </div>
-                          @if (sectionError('agent'); as message) {
-                            <p
-                              class="text-destructive text-sm outline-none"
-                              role="alert"
-                              tabindex="-1"
-                              data-error="agent"
-                            >
-                              {{ message }}
-                            </p>
-                          }
-                        }
-                        @case ('accounts') {
-                          @if (!nav.wide() && preview()?.openToAnyone; as open) {
-                            <app-trigger-open-events
-                              [open]="open"
-                              [agentName]="agentName()"
-                              [acknowledgedAt]="saved()?.openEventsAcknowledgedAt ?? null"
-                              [acknowledged]="d.acknowledgeOpenEvents"
-                              (acknowledgedChange)="patch({ acknowledgeOpenEvents: $event })"
-                              [ackError]="sectionError('acknowledge')"
-                              (askEveryWrite)="askEveryWrite()"
-                            />
-                          }
-                          @if (choicesRes.error()) {
-                            <p class="text-destructive text-sm" role="alert">
-                              {{ choicesError() }}
-                            </p>
-                          }
-                          <app-trigger-accounts-fields
-                            [draft]="d"
-                            (draftChange)="setDraft($event)"
-                            [sourceKind]="sourceKind()"
-                            [choices]="choices()"
-                            [author]="author()"
-                            [kept]="saved()?.accounts ?? []"
-                            [previewAccounts]="preview()?.accounts ?? []"
-                            [rowErrors]="rowErrors()"
-                            [error]="sectionError('accounts')"
-                            [payerError]="sectionError('payer')"
-                          />
-                        }
-                        @case ('settings') {
-                          @if (askPrefilled()) {
-                            <p
-                              class="text-muted-foreground flex items-start gap-2 rounded-xl border px-4 py-3 text-sm"
-                              data-testid="ask-prefilled"
-                            >
-                              <ng-icon
-                                name="lucideInfo"
-                                class="mt-0.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                              Anyone who may comment can drive this trigger, so every write asks the
-                              team first. You may change that below.
-                            </p>
-                          }
-                          @if (agent() && d.settings) {
-                            @if (sectionError('settings'); as message) {
-                              <div
-                                hlmAlert
-                                variant="destructive"
-                                tabindex="-1"
-                                data-testid="settings-error"
-                              >
-                                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                                <p hlmAlertDescription>{{ message }}</p>
-                              </div>
-                            }
-                            <!-- The form draws itself as one card: here the section is the card. -->
-                            <app-agent-settings-form
-                              class="[&>fieldset]:rounded-none [&>fieldset]:border-0 [&>fieldset]:bg-transparent [&>fieldset]:p-0"
-                              subject="trigger"
-                              [agent]="agent()!"
-                              [widening]="settingsRes.value()?.widening ?? null"
-                              [draft]="d.settings!"
-                              (draftChange)="setSettings($event)"
-                              [subscriptions]="caller.modelAccess()?.subscriptions ?? []"
-                              [allowSubscriptions]="allowSubscriptions()"
-                              [subscriptionsNote]="subscriptionsNote()"
-                              [allowedModels]="payerModels()"
-                              [gatewayModels]="gateway.models()"
-                              [modelHosting]="gateway.hosting()"
-                              [modelsWithoutPrice]="gateway.withoutPrice()"
-                              [modelsUnavailable]="modelsUnavailable()"
-                              [ownServers]="ownServers()"
-                              [ownServersAllowed]="ownAllowed()"
-                              ownServersNote="Only while every account of the trigger is your own: runs through a service account never reach your own servers."
-                              [errors]="failure()?.settings ?? {}"
-                              [errorAt]="failure()?.settingsAt ?? null"
-                              [disabled]="busy()"
-                            />
-                          } @else {
-                            <p class="text-muted-foreground text-sm">Pick the agent first.</p>
-                          }
-                        }
-                        @case ('team') {
-                          <div class="flex min-w-0 flex-col gap-1.5">
-                            <label hlmLabel for="trigger-team"
-                              >Who sees its conversations and decides</label
-                            >
-                            <hlm-native-select
-                              class="w-full sm:max-w-sm"
-                              selectId="trigger-team"
-                              [value]="d.teamGroupId ?? ''"
-                              (valueChange)="patch({ teamGroupId: $event || null })"
-                            >
-                              <option hlmNativeSelectOption value="">Only you</option>
-                              @for (g of groups(); track g.id) {
-                                <option
-                                  hlmNativeSelectOption
-                                  [value]="g.id"
-                                  [selected]="g.id === d.teamGroupId"
-                                >
-                                  {{ g.name }}
-                                </option>
-                              }
-                            </hlm-native-select>
-                            <p class="text-muted-foreground text-xs">
-                              The team sees the trigger and its conversations, decides their
-                              approvals, runs it now and pauses it. Without one, you alone do.
-                            </p>
-                          </div>
-                          @if (team(); as g) {
-                            <p class="text-muted-foreground text-sm" data-testid="team-members">
-                              {{ g.name }}:
-                              {{ plural(g.memberCount, 'member') }}
-                            </p>
-                          }
-                        }
-                        @case ('results') {
-                          <app-trigger-results-fields
-                            [draft]="d"
-                            (draftChange)="setDraft($event)"
-                            [kind]="sourceKind()"
-                            [limits]="limits()"
-                            [error]="sectionError('results')"
-                            [creating]="!saved()"
-                          />
-                        }
-                      }
-                    </div>
-                  </section>
-                }
-                <!-- On a phone, Next on top, each the full width: a section's name can be long. -->
-                <div
-                  class="bg-muted/50 mt-auto flex flex-col-reverse gap-2 rounded-b-xl border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-5"
-                  data-testid="section-steps"
-                >
-                  @if (nav.previous(); as previous) {
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      type="button"
-                      class="max-sm:h-11 max-sm:w-full"
-                      (click)="nav.step(previous.id)"
-                    >
-                      <ng-icon name="lucideArrowLeft" aria-hidden="true" />
-                      {{ previous.label }}
-                    </button>
-                  } @else {
-                    <span class="max-sm:hidden"></span>
-                  }
-                  @if (nav.next(); as next) {
-                    <button
-                      hlmBtn
-                      variant="outline"
-                      type="button"
-                      class="max-sm:h-11 max-sm:w-full"
-                      (click)="nav.step(next.id)"
-                    >
-                      Next: {{ next.label }}
-                      <ng-icon name="lucideArrowRight" aria-hidden="true" />
-                    </button>
-                  }
-                </div>
-              </div>
-
-              @if (nav.wide()) {
-                <!-- It scrolls on its own on a wide screen: the keyboard reaches it too (WCAG 2.1.1). -->
-                <aside
-                  class="focus-visible:ring-ring/50 flex min-w-0 flex-col gap-3 rounded-xl outline-none focus-visible:ring-3 lg:col-start-2 xl:sticky xl:top-18 xl:col-start-3 xl:row-start-1 xl:max-h-[calc(100dvh-5.5rem)] xl:overflow-y-auto xl:overscroll-contain"
-                  aria-label="Before you save"
-                  tabindex="0"
-                >
-                  <app-trigger-preview-panel
-                    [preview]="preview()"
-                    [loading]="previewing()"
-                    [problem]="previewProblem()"
-                    [hint]="previewHint()"
-                    [reader]="author()"
-                  />
-                  @if (preview()?.openToAnyone; as open) {
-                    <app-trigger-open-events
-                      [open]="open"
-                      [agentName]="agentName()"
-                      [acknowledgedAt]="saved()?.openEventsAcknowledgedAt ?? null"
-                      [acknowledged]="d.acknowledgeOpenEvents"
-                      (acknowledgedChange)="patch({ acknowledgeOpenEvents: $event })"
-                      [ackError]="sectionError('acknowledge')"
-                      (askEveryWrite)="askEveryWrite()"
-                    />
-                  }
-                </aside>
-              }
-            </div>
-
-            @if (!nav.wide()) {
-              <!-- The phone's save bar: the summary of who acts and who pays, and Create. -->
-              <div
-                class="bg-card sticky bottom-[calc(var(--tab-bar)+0.75rem)] z-10 flex items-center gap-1.5 rounded-[18px] border p-1.5 ps-3.5 shadow-[0_10px_30px_-12px_rgb(0_0_0/0.25)]"
+                id="section-pane"
+                class="min-w-0 flex-1 p-4 outline-none lg:overflow-y-auto lg:px-7 lg:py-5"
+                tabindex="-1"
                 role="region"
-                aria-label="Before you save"
-                data-testid="trigger-save-bar"
+                [attr.aria-label]="nameOf(section)"
+                [attr.data-testid]="'editor-' + section"
               >
-                <button
-                  type="button"
-                  class="focus-visible:ring-ring/50 flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-lg text-start leading-snug outline-none focus-visible:ring-3"
-                  aria-haspopup="dialog"
-                  [attr.aria-expanded]="sheetOpen()"
-                  (click)="sheetOpen.set(true)"
-                >
-                  @if (holdReason(); as reason) {
-                    <span
-                      class="text-[0.8125rem] font-semibold"
-                      id="save-status"
-                      aria-live="polite"
-                      data-testid="save-status"
-                      [class]="ackMissing() ? 'text-human' : 'text-muted-foreground'"
-                      >{{ reason }}</span
-                    >
-                  } @else {
-                    <span
-                      class="text-[0.8125rem] font-semibold"
-                      id="save-status"
-                      aria-live="polite"
-                      data-testid="save-status"
-                      ><span data-testid="preview-summary">{{
-                        summary() ?? doneLine()
-                      }}</span></span
-                    >
+                <div class="flex max-w-[40rem] min-w-0 flex-col gap-5">
+                  @if (wide()) {
+                    <h2 class="text-base font-bold" [id]="section + '-title'">
+                      {{ nameOf(section) }}
+                    </h2>
                   }
-                  <span class="text-muted-foreground text-xs">Tap for who acts and who pays</span>
-                </button>
-                <button
-                  hlmBtn
-                  type="submit"
-                  class="h-11 px-[18px]"
-                  data-testid="save-trigger"
-                  [disabled]="!canSave()"
-                  aria-describedby="save-status"
-                >
-                  @if (busy()) {
-                    <hlm-spinner aria-hidden="true" />
+                  <ng-container [ngTemplateOutlet]="notes" />
+                  @switch (section) {
+                    @case ('when') {
+                      <app-trigger-when-fields
+                        [draft]="d"
+                        (draftChange)="setDraft($event)"
+                        [systems]="systems()"
+                        [fixed]="!!triggerId()"
+                        [triggerId]="triggerId() ?? null"
+                        [author]="
+                          saved() && saved()!.authorPrincipalId !== caller.id() ? author() : null
+                        "
+                      />
+                      @if (sectionError('when'); as message) {
+                        <p
+                          class="text-destructive text-sm outline-none"
+                          role="alert"
+                          tabindex="-1"
+                          data-error="when"
+                        >
+                          {{ message }}
+                        </p>
+                      }
+                    }
+                    @case ('agent') {
+                      <app-trigger-agent-fields
+                        [agents]="agents()"
+                        [loaded]="agentsLoaded()"
+                        [agentId]="d.agentId"
+                        [agent]="agent()"
+                        [name]="agentName()"
+                        [fixed]="!!triggerId()"
+                        [instruction]="d.instruction"
+                        [error]="sectionError('agent')"
+                        (agentIdChange)="setAgent($event)"
+                        (instructionChange)="patch({ instruction: $event })"
+                      />
+                    }
+                    @case ('accounts') {
+                      @if (choicesRes.error()) {
+                        <p class="text-destructive text-sm" role="alert">{{ choicesError() }}</p>
+                      }
+                      <app-trigger-accounts-fields
+                        [draft]="d"
+                        (draftChange)="setDraft($event)"
+                        [sourceKind]="sourceKind()"
+                        [choices]="choices()"
+                        [author]="author()"
+                        [kept]="saved()?.accounts ?? []"
+                        [previewAccounts]="preview()?.accounts ?? []"
+                        [rowErrors]="rowErrors()"
+                        [error]="sectionError('accounts')"
+                        [payerError]="sectionError('payer')"
+                      />
+                      @if (opens(); as open) {
+                        <app-field name="Who can start it" labelId="trigger-open-label">
+                          <button
+                            app-pick
+                            more
+                            id="trigger-open"
+                            aria-labelledby="trigger-open-label trigger-open"
+                            icon="lucideCircleAlert"
+                            [value]="open.who"
+                            [note]="open.note"
+                            [needs]="ackMissing()"
+                            (click)="seeOpen()"
+                          ></button>
+                        </app-field>
+                      }
+                    }
+                    @case ('results') {
+                      <app-trigger-results-fields
+                        [draft]="d"
+                        (draftChange)="setDraft($event)"
+                        [groups]="groups()"
+                        [kind]="sourceKind()"
+                        [limits]="limits()"
+                        [error]="sectionError('results')"
+                        [creating]="!saved()"
+                      />
+                      @if (sectionError('team'); as message) {
+                        <p
+                          class="text-destructive text-sm outline-none"
+                          role="alert"
+                          tabindex="-1"
+                          data-error="team"
+                        >
+                          {{ message }}
+                        </p>
+                      }
+                    }
+                    @case ('settings') {
+                      <p class="text-muted-foreground text-sm text-pretty lg:-mt-3">
+                        For the runs of this trigger only. It can take away, never add.
+                      </p>
+                      @if (askPrefilled()) {
+                        <app-notice data-testid="ask-prefilled">
+                          Anyone who may comment can drive this trigger, so every write asks the
+                          team first. You may change that under Systems and tools.
+                        </app-notice>
+                      }
+                      @if (sectionError('settings'); as message) {
+                        <app-notice
+                          tone="fail"
+                          role="alert"
+                          tabindex="-1"
+                          data-testid="settings-error"
+                          >{{ message }}</app-notice
+                        >
+                      }
+                      <ul
+                        class="divide-y max-lg:-mx-4 max-lg:border-y lg:overflow-hidden lg:rounded-[14px] lg:border"
+                      >
+                        @for (row of narrowed(); track row.part) {
+                          <li>
+                            <button
+                              type="button"
+                              app-setting
+                              [name]="row.name"
+                              [icon]="row.icon"
+                              [value]="row.value"
+                              [tone]="row.tone ?? 'muted'"
+                              [attr.data-part]="row.part"
+                              (click)="part.set(row.part)"
+                            ></button>
+                          </li>
+                        } @empty {
+                          <li class="text-muted-foreground p-4 text-sm">Pick the agent first.</li>
+                        }
+                      </ul>
+                    }
                   }
-                  {{ triggerId() ? 'Save' : 'Create' }}
-                </button>
+                </div>
               </div>
             }
           </form>
-
-          @if (!nav.wide()) {
-            <hlm-sheet
-              side="bottom"
-              [state]="sheetOpen() ? 'open' : 'closed'"
-              (closed)="sheetOpen.set(false)"
-            >
-              <hlm-sheet-content
-                *hlmSheetPortal="let ctx"
-                class="max-h-[85dvh] gap-3 overflow-y-auto rounded-t-[18px] px-4 pt-4 pb-6"
-              >
-                <hlm-sheet-header class="p-0 pe-10">
-                  <h2 hlmSheetTitle class="font-bold">Before you save</h2>
-                </hlm-sheet-header>
-                <app-trigger-preview-panel
-                  [framed]="false"
-                  [titled]="false"
-                  [preview]="preview()"
-                  [loading]="previewing()"
-                  [problem]="previewProblem()"
-                  [hint]="previewHint()"
-                  [reader]="author()"
-                />
-                @if (preview()?.openToAnyone) {
-                  <div class="flex flex-col gap-2 border-t pt-3 text-sm">
-                    <p
-                      [class]="ackMissing() ? 'text-human font-semibold' : ''"
-                      data-testid="sheet-open-events"
-                    >
-                      @if (ackMissing()) {
-                        Anyone can drive this agent as you: tick “I understand” in Acts as and pays,
-                        or narrow it there.
-                      } @else {
-                        Anyone can drive this agent: Acts as and pays says with which accounts.
-                      }
-                    </p>
-                    <button
-                      hlmBtn
-                      variant="outline"
-                      type="button"
-                      class="h-11"
-                      (click)="openFromSheet('accounts')"
-                    >
-                      Open Acts as and pays
-                    </button>
-                  </div>
-                }
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  class="h-11"
-                  (click)="sheetOpen.set(false)"
-                >
-                  Back to the trigger
-                </button>
-              </hlm-sheet-content>
-            </hlm-sheet>
-          }
         }
-      </div>
+
+        @if (aside() && editable()) {
+          <div thingAside class="flex flex-col gap-4 px-4.5 py-4">
+            <ng-container
+              [ngTemplateOutlet]="before"
+              [ngTemplateOutletContext]="{ $implicit: true }"
+            />
+          </div>
+        }
+        @if (editable() && !wide()) {
+          <div thingFoot class="flex w-full min-w-0 gap-2.5">
+            @if (!onSection()) {
+              <button
+                hlmBtn
+                variant="outline"
+                type="button"
+                class="max-md:h-[46px]"
+                data-testid="check"
+                (click)="checking.set(true)"
+              >
+                Check
+              </button>
+            }
+            <ng-container
+              [ngTemplateOutlet]="saveButton"
+              [ngTemplateOutletContext]="{ $implicit: false }"
+            />
+          </div>
+        }
+      </app-thing-page>
+
+      <app-panel
+        testId="check-panel"
+        heading="Before you save"
+        [open]="checking() && !aside()"
+        (closed)="checking.set(false)"
+      >
+        <div class="flex flex-col gap-4">
+          <ng-container
+            [ngTemplateOutlet]="before"
+            [ngTemplateOutletContext]="{ $implicit: false }"
+          />
+        </div>
+        <div panelFoot class="flex w-full gap-2.5 md:justify-end">
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="max-md:flex-1"
+            (click)="checking.set(false)"
+          >
+            Back
+          </button>
+          <button
+            hlmBtn
+            type="button"
+            class="max-md:flex-1"
+            data-testid="save-checked"
+            [disabled]="!canPress()"
+            (click)="save($event)"
+          >
+            {{ triggerId() ? 'Save' : 'Create trigger' }}
+          </button>
+        </div>
+      </app-panel>
+
+      @if (preview()?.openToAnyone; as open) {
+        <app-panel
+          testId="open-panel"
+          heading="Anyone can drive this agent"
+          width="narrow"
+          [open]="openSeen()"
+          (closed)="openSeen.set(false)"
+        >
+          <app-trigger-open-events
+            [framed]="false"
+            [open]="open"
+            [agentName]="agentName()"
+            [acknowledgedAt]="saved()?.openEventsAcknowledgedAt ?? null"
+            [acknowledged]="d.acknowledgeOpenEvents"
+            (acknowledgedChange)="patch({ acknowledgeOpenEvents: $event })"
+            [ackError]="sectionError('acknowledge')"
+            (askEveryWrite)="askEveryWrite()"
+          />
+          <button
+            panelFoot
+            hlmBtn
+            type="button"
+            class="max-md:flex-1"
+            data-testid="open-done"
+            (click)="openSeen.set(false)"
+          >
+            Done
+          </button>
+        </app-panel>
+      }
+
+      @if (agent() && d.settings) {
+        <app-panel
+          testId="settings-panel"
+          [heading]="partName()"
+          [open]="!!part()"
+          (closed)="part.set(null)"
+        >
+          @if (part(); as shown) {
+            <app-agent-settings-form
+              subject="trigger"
+              [part]="shown"
+              [agent]="agent()!"
+              [widening]="settingsRes.value()?.widening ?? null"
+              [draft]="d.settings!"
+              (draftChange)="setSettings($event)"
+              [offerAskEveryWrite]="true"
+              [subscriptions]="caller.modelAccess()?.subscriptions ?? []"
+              [allowSubscriptions]="allowSubscriptions()"
+              [subscriptionsNote]="subscriptionsNote()"
+              [allowedModels]="payerModels()"
+              [gatewayModels]="gateway.models()"
+              [modelHosting]="gateway.hosting()"
+              [modelsWithoutPrice]="gateway.withoutPrice()"
+              [modelsUnavailable]="modelsUnavailable()"
+              [ownServers]="ownServers()"
+              [ownServersAllowed]="ownAllowed()"
+              ownServersNote="Only while every account of the trigger is your own: runs through a service account never reach your own servers."
+              [errors]="failure()?.settings ?? {}"
+              [errorAt]="failure()?.settingsAt ?? null"
+              [disabled]="busy()"
+            />
+          }
+          <button
+            panelFoot
+            hlmBtn
+            type="button"
+            class="max-md:flex-1"
+            data-testid="settings-done"
+            (click)="part.set(null)"
+          >
+            Done
+          </button>
+        </app-panel>
+      }
     }
   `,
 })
 export class TriggerEditor {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly notify = inject(Notify);
   private readonly debounce = inject(TRIGGER_PREVIEW_DEBOUNCE);
   protected readonly current = inject(CurrentCompany);
@@ -974,12 +696,14 @@ export class TriggerEditor {
   readonly agentId = input<string | undefined>(undefined);
   /** `?draftId=`: the draft that fills the form, "Edit first" (ADR-0132); Save applies it. */
   readonly draftId = input<string | undefined>(undefined);
+  /** `?source=`: what starts a new trigger, as its first page took it; without one, that page. */
+  readonly source = input<string | undefined>(undefined);
+  /** `?section=`: the open section. */
+  readonly section = input<string | undefined>(undefined);
   protected readonly fromDraft = inject(EditedDraft);
 
   /** The form's state; see `trigger-draft.ts`. */
   protected readonly draft = signal<TriggerDraft>(emptyDraft(browserTimeZone()));
-
-  protected readonly plural = plural;
 
   // --- What the editor reads ---------------------------------------------------------------------
 
@@ -1040,13 +764,6 @@ export class TriggerEditor {
       this.agents().find((a) => a.id === this.draft().agentId)?.name ??
       null,
   );
-  /** The picked agent in a line: its runtimes and what it does. */
-  protected readonly agentDetail = computed(() => {
-    const picked = this.agents().find((a) => a.id === this.draft().agentId);
-    if (!picked) return null;
-    return [runtimesText(picked.runtimes), picked.description?.trim()].filter(Boolean).join(' · ');
-  });
-
   private readonly systemsRes = resource({
     params: () => this.current.id(),
     loader: ({ params: companyId }) =>
@@ -1203,19 +920,34 @@ export class TriggerEditor {
     const errors = draftErrors(this.draft(), this.sourceKind());
     return errors.name ?? errors.when ?? errors.agent ?? errors.payer ?? null;
   });
-  protected readonly whoActs = computed(() => {
-    const p = this.preview();
-    return p ? previewView(p, this.author()) : null;
+  /** Who sees its conversations and decides, in words. */
+  protected readonly decides = computed(() => {
+    const team = this.team();
+    if (team) return `${team.name}, ${plural(team.memberCount, 'person', 'people')}`;
+    if (this.draft().teamGroupId) return this.saved()?.teamName ?? 'Its team';
+    return this.author() === this.caller.id()
+      ? 'Only you'
+      : `Only ${this.saved()?.authorName ?? 'its author'}`;
   });
-  /** "Acts as svc-ba · paid by svc-ba · can run": the phone's save bar. */
-  protected readonly summary = computed(() => {
-    const p = this.preview();
-    return p ? previewSummary(p, this.author()) : null;
+
+  /** Anyone may drive it: who, and what that means, for the notice and for its field. */
+  protected readonly opens = computed(() => {
+    const open = this.preview()?.openToAnyone;
+    if (!open) return null;
+    const who = capitalised(open.who);
+    const own = open.writes.some((w) => w.own);
+    const lent = open.writes.some((w) => !w.own);
+    const as = [...(own ? ['you'] : []), ...(lent ? ['a service account'] : [])].join(' and ');
+    const note = as ? `It writes as ${as}` : 'Every write asks the team first';
+    return {
+      who,
+      note: this.ackMissing() ? `${note}. Confirm this` : note,
+      text: as
+        ? `${who} can start it, and it writes as ${as}.`
+        : `${who} can start it. Every write asks the team first.`,
+      tone: this.ackMissing() ? ('human' as const) : as ? ('warn' as const) : ('muted' as const),
+    };
   });
-  /** The trigger as one sentence, under its title: the preview's, else the one saved. */
-  protected readonly sentence = computed(
-    () => this.preview()?.sentence ?? this.saved()?.sentence ?? null,
-  );
 
   // --- Saving ------------------------------------------------------------------------------------
 
@@ -1265,17 +997,18 @@ export class TriggerEditor {
       errors.payer ??
       errors.results;
     if (first) return first;
-    if (this.previewError())
-      return 'The preview refuses this trigger as it stands: see Before you save.';
+    if (this.previewError()) return this.previewError()!.message;
     if (!this.preview() || this.previewing()) return 'Waiting for the preview…';
-    if (this.ackMissing()) {
-      return `Tick “I understand” in the warning to ${this.triggerId() ? 'save' : 'create it'}.`;
-    }
+    if (this.ackMissing()) return 'Confirm that anyone can drive this agent.';
     const change = this.change();
     if (change && !changed(change) && !this.unsettled()) return 'No changes';
     return null;
   });
-  protected readonly canSave = computed(() => !this.busy() && !this.holdReason());
+  /** Save answers while something holds it, by opening it; only these leave nothing to press for. */
+  protected readonly canPress = computed(() => {
+    const reason = this.holdReason();
+    return !this.busy() && reason !== 'No changes' && reason !== 'Waiting for the preview…';
+  });
   /** Under Create while nothing holds it: what the save does. */
   protected readonly doneLine = computed(() =>
     this.triggerId()
@@ -1285,13 +1018,84 @@ export class TriggerEditor {
 
   // --- Sections ----------------------------------------------------------------------------------
 
-  protected readonly nav = new SectionNav(SECTIONS, signal<EditorSection>('when'));
-  /** On a phone: "Before you save" as a sheet. */
-  protected readonly sheetOpen = signal(false);
+  /** The index stands beside the open section; on a narrower screen each is a screen of its own. */
+  protected readonly wide = mediaQuery(WIDE_SCREEN, true);
+  /** "Before you save" stands beside them too; elsewhere "Check" opens it. */
+  protected readonly aside = mediaQuery(WITH_ASIDE, true);
+  protected readonly checking = signal(false);
+  protected readonly openSeen = signal(false);
+  /** The part of the settings that is open. */
+  protected readonly part = signal<SettingsPart | null>(null);
 
-  /** Each section's tab: how it stands, a line of what it holds, and whether it needs the reader. */
-  protected readonly sectionRows = computed(() =>
-    SECTIONS.map((s) => ({ ...s, ...this.summaryOf(s.id, this.draft()) })),
+  /** A new trigger before its form: what starts it is not picked yet. */
+  protected readonly starting = computed(
+    () => !this.triggerId() && !this.draftId() && !this.picked(),
+  );
+  private readonly picked = computed(() => SOURCES.find((s) => s === this.source()) ?? null);
+
+  protected readonly opened = computed<EditorSection | null>(
+    () => SECTIONS.find((s) => s.id === this.section())?.id ?? (this.wide() ? 'when' : null),
+  );
+  /** A section fills the screen: it has the page's title, and the way back leads to the index. */
+  protected readonly onSection = computed(() => !this.wide() && !!this.opened());
+
+  protected readonly title = computed(() => {
+    const opened = this.opened();
+    if (this.onSection() && opened) return this.nameOf(opened);
+    return this.triggerId() ? 'Edit trigger' : 'New trigger';
+  });
+
+  /** Where the way back leads, and what that changes of the query it keeps; else it keeps none. */
+  protected readonly back = computed<{
+    link: readonly unknown[];
+    label: string;
+    query?: Params;
+  }>(() => {
+    const triggers = ['/c', this.current.id(), 'triggers'];
+    const id = this.triggerId();
+    if (this.onSection()) {
+      return {
+        link: id ? [...triggers, id, 'edit'] : [...triggers, 'new'],
+        label: 'the sections',
+        query: { section: null },
+      };
+    }
+    const draft = this.fromDraft.back();
+    if (draft) return { link: draft, label: 'the draft' };
+    if (id) return { link: [...triggers, id], label: this.saved()?.name ?? 'the trigger' };
+    return this.picked()
+      ? {
+          link: [...triggers, 'new'],
+          label: 'what starts it',
+          query: { source: null, section: null },
+        }
+      : { link: triggers, label: 'triggers' };
+  });
+  protected readonly cancelLink = computed<readonly unknown[]>(() => {
+    const id = this.triggerId();
+    return this.fromDraft.back() ?? ['/c', this.current.id(), 'triggers', ...(id ? [id] : [])];
+  });
+
+  /** The index: each section with what it holds, or what is wrong with it once a save was tried. */
+  protected readonly items = computed<readonly IndexItem[]>(() =>
+    SECTIONS.map((s) => {
+      const problem = this.problemOf(s.id);
+      return {
+        ...s,
+        ...(problem ? { value: problem, tone: 'fail' as const } : this.valueOf(s.id)),
+      };
+    }),
+  );
+
+  protected readonly narrowed = computed(() => {
+    const agent = this.agent();
+    const settings = this.draft().settings;
+    if (!agent || !settings) return [];
+    const widening = this.settingsRes.hasValue() ? this.settingsRes.value()?.widening : null;
+    return narrowedRows(settings, agent, widening ?? null, this.failure()?.settings ?? {});
+  });
+  protected readonly partName = computed(
+    () => this.narrowed().find((row) => row.part === this.part())?.name ?? '',
   );
 
   constructor() {
@@ -1310,6 +1114,13 @@ export class TriggerEditor {
     effect(() => {
       if (!this.current.id() || !this.draftId() || this.triggerId()) return;
       untracked(() => void this.fillFromDraft(null));
+    });
+
+    // A new trigger: what starts it, as its first page took it.
+    effect(() => {
+      const source = this.picked();
+      if (!source || this.triggerId() || this.draftId()) return;
+      untracked(() => this.draft.update((d) => withSource(d, source)));
     });
 
     // A new trigger: the agent in the address.
@@ -1372,11 +1183,6 @@ export class TriggerEditor {
         }));
       });
     });
-
-    // A wide screen shows the section beside its tabs; the sheet is the phone's.
-    effect(() => {
-      if (this.nav.wide()) untracked(() => this.sheetOpen.set(false));
-    });
   }
 
   private adopt(trigger: Trigger, settings: AgentSettings): void {
@@ -1429,7 +1235,7 @@ export class TriggerEditor {
       if (p?.at === section && !(section === 'accounts' && p.systemId)) return p.message;
     }
     if (section === 'acknowledge' && this.tried() && this.ackMissing()) {
-      return 'Tick “I understand” to save, or set the write tools to Ask.';
+      return 'Tick “I understand” to save, or let every write ask first.';
     }
     return this.shownError(section);
   }
@@ -1439,181 +1245,83 @@ export class TriggerEditor {
     return this.errors()[section] ?? null;
   }
 
-  // --- The tabs' summaries -----------------------------------------------------------------------
+  // --- The index ---------------------------------------------------------------------------------
 
-  private summaryOf(
-    id: EditorSection,
-    d: TriggerDraft,
-  ): { state: SectionState; summary: string; dot: boolean } {
-    const errors = this.errors();
-    const state = (problem: boolean, done: boolean): SectionState =>
-      problem ? 'error' : done ? 'done' : 'todo';
+  protected nameOf(id: EditorSection): string {
+    return SECTIONS.find((s) => s.id === id)!.name;
+  }
+
+  private problemOf(id: EditorSection): string | null {
+    switch (id) {
+      case 'accounts':
+        return (
+          this.sectionError('accounts') ??
+          this.sectionError('payer') ??
+          Object.values(this.rowErrors())[0] ??
+          null
+        );
+      case 'results':
+        return this.sectionError('results') ?? this.sectionError('team');
+      case 'settings':
+        return (
+          this.sectionError('settings') ??
+          Object.values(this.failure()?.settings ?? {}).find(Boolean) ??
+          null
+        );
+      default:
+        return this.sectionError(id);
+    }
+  }
+
+  private valueOf(id: EditorSection): IndexValue {
+    const d = this.draft();
     switch (id) {
       case 'when':
-        return {
-          state: state(
-            !!this.nameError() || !!this.sectionError('when'),
-            !errors.name && !errors.when,
-          ),
-          summary: this.whenText(d),
-          dot: false,
-        };
-      case 'agent': {
-        const name = this.agentName();
-        return {
-          state: state(!!this.sectionError('agent'), !errors.agent),
-          summary: d.agentId
-            ? `${name ?? 'Its agent'} · ${d.instruction.trim() ? 'instruction written' : 'no instruction yet'}`
-            : 'Pick an agent',
-          dot: false,
-        };
+        return whenValue(
+          d,
+          this.systems().find((s) => s.id === d.systemId)?.name ?? this.saved()?.systemName ?? null,
+        );
+      case 'agent':
+        return agentValue(d, this.agentName());
+      case 'accounts': {
+        const acts = accountsValue(d, {
+          choices: this.choices(),
+          saved: this.saved(),
+          author: this.author(),
+        });
+        return this.ackMissing()
+          ? { value: `${acts.value}. Confirm who can start it`, tone: 'human' }
+          : acts;
       }
-      case 'accounts':
-        return {
-          state: state(
-            !!this.sectionError('accounts') ||
-              !!this.sectionError('payer') ||
-              Object.keys(this.rowErrors()).length > 0,
-            d.accounts.length > 0 && !errors.accounts && !errors.payer,
-          ),
-          summary: this.actsText(d),
-          dot: this.ackMissing(),
-        };
-      case 'settings':
-        return this.settingsSummary(d);
-      case 'team':
-        return {
-          state: 'done',
-          summary: d.teamGroupId
-            ? (this.team()?.name ?? this.saved()?.teamName ?? 'A team')
-            : 'Only you',
-          dot: false,
-        };
       case 'results':
-        return {
-          state: state(!!this.sectionError('results'), !errors.results),
-          summary: this.resultsText(d),
-          dot: false,
-        };
+        return resultsValue(d, this.team()?.name ?? this.saved()?.teamName ?? null);
+      case 'settings':
+        return narrowedValue(this.narrowed());
     }
-  }
-
-  /** "Jira · assigned · SHOP", "Slack · #support", "Schedule · 0 9 * * 1 · Europe/Prague". */
-  private whenText(d: TriggerDraft): string {
-    const system =
-      this.systems().find((s) => s.id === d.systemId)?.name ??
-      (d.systemId ? (this.saved()?.systemName ?? null) : null);
-    switch (d.source) {
-      case 'TRACKER': {
-        if (!system) return 'Pick the system it watches';
-        const first = d.events[0];
-        const events = first
-          ? `${EVENT_SHORT[first.event]}${d.events.length > 1 ? ` +${d.events.length - 1}` : ''}`
-          : 'no event yet';
-        return `${system} · ${events} · ${d.scope.trim() || 'all it sees'}`;
-      }
-      case 'CHANNEL': {
-        if (!system) return 'Pick the chat';
-        const channels = d.channels.map((c) => `#${c.name ?? c.channelId}`).join(', ');
-        return `${system} · ${channels || 'no channel yet'}`;
-      }
-      case 'WEBHOOK':
-        return system
-          ? `${system} · ${d.webhookEvents.trim() || 'every delivery'}`
-          : 'Pick the webhook';
-      case 'FEED': {
-        if (!system) return 'Pick the feed';
-        const conditions = d.webhookConditions.length;
-        return `${system} · ${conditions ? `${conditions} condition${conditions > 1 ? 's' : ''}` : 'every new item'}`;
-      }
-      case 'SCHEDULE':
-        return `Schedule · ${d.schedule.cron.trim() || 'no schedule yet'} · ${d.schedule.zone.trim()}`;
-    }
-  }
-
-  /** "svc-reader · svc-reader’s budget", "You · your budget". */
-  private actsText(d: TriggerDraft): string {
-    const author = this.author();
-    const holders: string[] = [];
-    for (const row of d.accounts) {
-      const choice = this.choices().find((c) =>
-        c.systems.some((s) => s.systemId === row.systemId && s.accountId === row.accountId),
-      );
-      const kept = this.saved()?.accounts.find((a) => a.accountId === row.accountId);
-      const principal = choice?.principalId ?? kept?.holderPrincipalId ?? null;
-      const who =
-        principal && principal === author
-          ? 'you'
-          : (choice?.name ?? kept?.holderName ?? 'an account');
-      if (!holders.includes(who)) holders.push(who);
-    }
-    const payerId = d.payerPrincipalId;
-    let pays = 'nobody pays yet';
-    if (d.settings?.modelAccess === 'SUBSCRIPTION') pays = 'your subscription';
-    else if (payerId && payerId === author) pays = 'your budget';
-    else if (payerId) {
-      const name =
-        this.choices().find((c) => c.principalId === payerId)?.name ??
-        (this.saved()?.payer?.principalId === payerId ? this.saved()?.payer?.name : null);
-      pays = `${name ?? 'its payer'}’s budget`;
-    }
-    // Capitalised only where it starts with the editor's own words: a name stays as it is.
-    const acts = holders.join(' and ');
-    return `${acts.startsWith('you') ? capitalised(acts) : acts || 'No account yet'} · ${pays}`;
-  }
-
-  /** "2 writes ask · claude-sonnet": what asks, and the model. */
-  private settingsSummary(d: TriggerDraft): { state: SectionState; summary: string; dot: boolean } {
-    const agent = this.agent();
-    const settings = d.settings;
-    if (!agent || !settings) {
-      return { state: 'todo', summary: 'Pick the agent first', dot: false };
-    }
-    let writes = 0;
-    let asks = 0;
-    const widening = this.settingsRes.hasValue()
-      ? (this.settingsRes.value()?.widening ?? null)
-      : null;
-    for (const system of settingsSystemRows(agent, widening)) {
-      if (settings.systemsOff.includes(system.systemId)) continue;
-      for (const tool of system.tools) {
-        if (tool.effect === 'READ') continue;
-        const choice = toolChoice(settings, system.systemId, tool.name);
-        if (choice === 'OFF') continue;
-        writes++;
-        if (choice === 'ASK' || tool.agentMode === 'ASK') asks++;
-      }
-    }
-    const subscription = settings.modelAccess === 'SUBSCRIPTION';
-    const model = settings.model || (subscription ? 'the runtime’s model' : 'no model yet');
-    const problem =
-      !!this.sectionError('settings') || Object.keys(this.failure()?.settings ?? {}).length > 0;
-    return {
-      state: problem ? 'error' : settings.model || subscription ? 'done' : 'todo',
-      summary: `${writes ? plural(asks, 'write asks', 'writes ask') : 'Reads only'} · ${model}`,
-      dot: false,
-    };
-  }
-
-  /** "Comment on the issue · reviewed first · 2 actions · at most 30 an hour". */
-  private resultsText(d: TriggerDraft): string {
-    const tracker = d.source === 'TRACKER';
-    const parts: string[] = [];
-    if (tracker && d.results.comment) parts.push('Comment on the issue');
-    if (d.results.review) parts.push('reviewed first');
-    const actions = d.results.onSuccess.length + d.results.onFailure.length;
-    if (tracker && actions) parts.push(plural(actions, 'action'));
-    const limit = d.maxFiringsPerHour.trim() || String(this.limits()?.default ?? 30);
-    parts.push(`at most ${limit} an hour`);
-    return capitalised(parts.join(' · '));
   }
 
   // --- Moving between the sections ---------------------------------------------------------------
 
-  /** The phone's sheet sends the reader to a section: it closes, and the section opens. */
-  protected openFromSheet(id: EditorSection): void {
-    this.sheetOpen.set(false);
-    this.nav.step(id);
+  /** Opens a section, or the index; on a wide screen in place of the last one, so that Back leaves. */
+  protected async openSection(section: EditorSection | null): Promise<void> {
+    await this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { section },
+      queryParamsHandling: 'merge',
+      replaceUrl: this.wide(),
+    });
+    if (this.wide()) return;
+    // The row that was pressed is gone: the focus goes to what took its place, at its top.
+    setTimeout(() => {
+      const page = document.getElementById('page-part');
+      if (page) page.scrollTop = 0;
+      document.getElementById('section-pane')?.focus({ preventScroll: true });
+    });
+  }
+
+  protected seeOpen(): void {
+    this.checking.set(false);
+    this.openSeen.set(true);
   }
 
   // --- Changing the draft ------------------------------------------------------------------------
@@ -1699,7 +1407,11 @@ export class TriggerEditor {
     event.preventDefault();
     this.tried.set(true);
     const companyId = this.current.id();
-    if (!companyId || !this.canSave()) return;
+    if (!companyId || !this.canPress()) return;
+    if (this.holdReason()) {
+      await this.showHold();
+      return;
+    }
     const draft = this.draft();
     const triggerId = this.triggerId();
     this.busy.set(true);
@@ -1770,7 +1482,7 @@ export class TriggerEditor {
     } catch (error) {
       const failure = triggerFailure(error);
       this.failure.set(failure);
-      this.showFailure(failure);
+      await this.showFailure(failure);
       if (triggerId && isRetryable(error)) {
         this.unsettled.set(true);
         // What the trigger holds now, if it can be read: "what changed" then counts from it.
@@ -1795,25 +1507,36 @@ export class TriggerEditor {
     this.unsettled.set(false);
   }
 
-  /**
-   * Opens the section a refused save names and brings its field, or its message, to the reader.
-   * "I understand" stands beside the sections; on a phone, in Acts as and pays.
-   */
-  private showFailure(failure: TriggerFailure): void {
-    const section =
-      failure.at === 'acknowledge'
-        ? this.nav.wide()
-          ? null
-          : 'accounts'
-        : failure.at
-          ? FAILURE_SECTIONS[failure.at]
-          : null;
-    if (section) this.nav.open(section, false);
-    this.sheetOpen.set(false);
+  /** What holds the save, opened where the author sets it right. */
+  private async showHold(): Promise<void> {
+    const refused = this.previewError();
+    const errors = this.errors();
+    const at = (['name', 'when', 'agent', 'accounts', 'payer', 'results'] as const).find(
+      (section) => errors[section],
+    );
+    if (at) await this.show({ at, systemId: null });
+    else if (refused) await this.showFailure(refused);
+    else this.seeOpen();
+  }
+
+  private async showFailure(failure: TriggerFailure): Promise<void> {
+    if (failure.at === 'acknowledge') {
+      this.seeOpen();
+      return;
+    }
+    await this.show(failure);
+    if (failure.at === 'settings') this.part.set(failedPart(failure.settings));
+  }
+
+  /** Opens the section a problem is in and brings its field, or its message, to the reader. */
+  private async show(problem: Pick<TriggerFailure, 'at' | 'systemId'>): Promise<void> {
+    this.checking.set(false);
+    const section = problem.at ? FAILURE_SECTIONS[problem.at] : null;
+    if (section && section !== this.opened()) await this.openSection(section);
+    // The name stands over the index, which a phone shows alone.
+    if (problem.at === 'name' && this.onSection()) await this.openSection(null);
     setTimeout(() => {
-      const target =
-        document.querySelector<HTMLElement>(failureTarget(failure)) ??
-        (section ? document.getElementById(`${section}-title`) : null);
+      const target = document.querySelector<HTMLElement>(failureTarget(problem));
       target?.scrollIntoView?.({ block: 'center' });
       target?.focus({ preventScroll: true });
     });

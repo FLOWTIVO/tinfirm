@@ -3,46 +3,42 @@ import { aSystem } from '../../../testing/fixtures';
 import {
   FEED_URL_PATTERN,
   pollDefault,
-  pollIntervalError,
   pollIntervalPhrase,
-  pollsIssues,
   readsOnInterval,
   callbackUrlFor,
   isChatKind,
   managesSystem,
-  registrableKinds,
+  receivesDataSentence,
   SYSTEM_KINDS,
   systemKind,
-  systemStatus,
 } from './system-kinds';
 
 describe('system kinds', () => {
   it.each`
-    kind                 | baseUrl            | repositories | tools          | app      | authHeader | registrable | accounts
-    ${'JIRA_DC'}         | ${'Base URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'JIRA_CLOUD'}      | ${'Site URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'LINEAR'}          | ${'Workspace URL'} | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITHUB'}          | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GITLAB'}          | ${'Instance URL'}  | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'BITBUCKET_CLOUD'} | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'BITBUCKET_DC'}    | ${'Base URL'}      | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${true}
-    ${'GIT'}             | ${null}            | ${true}      | ${null}        | ${false} | ${false}   | ${true}     | ${true}
-    ${'MCP'}             | ${'MCP endpoint'}  | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}     | ${true}
-    ${'SLACK'}           | ${null}            | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}     | ${false}
-    ${'TEAMS'}           | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'WEBHOOK'}         | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'FEED'}            | ${'Feed URL'}      | ${false}     | ${null}        | ${false} | ${false}   | ${true}     | ${false}
-    ${'BUZZ'}            | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}    | ${false}
+    kind                 | baseUrl            | repositories | tools          | app      | authHeader | accounts
+    ${'JIRA_DC'}         | ${'Base URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'JIRA_CLOUD'}      | ${'Site URL'}      | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'LINEAR'}          | ${'Workspace URL'} | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'GITHUB'}          | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'GITLAB'}          | ${'Instance URL'}  | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'BITBUCKET_CLOUD'} | ${'API URL'}       | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'BITBUCKET_DC'}    | ${'Base URL'}      | ${true}      | ${'fixed'}     | ${true}  | ${false}   | ${true}
+    ${'GIT'}             | ${null}            | ${true}      | ${null}        | ${false} | ${false}   | ${true}
+    ${'MCP'}             | ${'MCP endpoint'}  | ${false}     | ${'catalogue'} | ${true}  | ${true}    | ${true}
+    ${'SLACK'}           | ${null}            | ${false}     | ${'fixed'}     | ${true}  | ${false}   | ${false}
+    ${'TEAMS'}           | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}
+    ${'WEBHOOK'}         | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}
+    ${'FEED'}            | ${'Feed URL'}      | ${false}     | ${null}        | ${false} | ${false}   | ${false}
+    ${'BUZZ'}            | ${null}            | ${false}     | ${null}        | ${false} | ${false}   | ${false}
   `(
     '$kind takes base URL $baseUrl, repositories $repositories, tools $tools, an app $app, accounts $accounts',
-    ({ kind, baseUrl, repositories, tools, app, authHeader, registrable, accounts }) => {
+    ({ kind, baseUrl, repositories, tools, app, authHeader, accounts }) => {
       const info = systemKind(kind as SystemKind);
       expect(info.baseUrl?.label ?? null).toBe(baseUrl);
       expect(info.repositories !== null).toBe(repositories);
       expect(info.tools).toBe(tools);
       expect(info.app).toBe(app);
       expect(info.authHeader).toBe(authHeader);
-      expect(info.registrable).toBe(registrable);
       expect(info.accounts).toBe(accounts);
       if (accounts) expect(info.tokenHint).not.toBe('');
     },
@@ -68,16 +64,6 @@ describe('system kinds', () => {
     expect(SYSTEM_KINDS.map((k) => k.value).sort()).toEqual([...kinds].sort());
   });
 
-  it('offers the registrable kinds by group: trackers, code hosts, MCP servers, chats, webhooks and feeds', () => {
-    expect(registrableKinds().map((g) => [g.label, g.kinds.map((k) => k.value)])).toEqual([
-      ['Trackers', ['JIRA_DC', 'JIRA_CLOUD', 'LINEAR']],
-      ['Code hosts', ['GITHUB', 'GITLAB', 'BITBUCKET_CLOUD', 'BITBUCKET_DC', 'GIT']],
-      ['MCP servers', ['MCP']],
-      ['Chats', ['SLACK', 'TEAMS']],
-      ['Webhooks and feeds', ['WEBHOOK', 'FEED']],
-    ]);
-  });
-
   it.each`
     kind         | chat
     ${'SLACK'}   | ${true}
@@ -86,15 +72,6 @@ describe('system kinds', () => {
     ${'GITHUB'}  | ${false}
   `('$kind is a chat: $chat', ({ kind, chat }) => {
     expect(isChatKind(kind)).toBe(chat);
-  });
-
-  it.each`
-    status     | label               | tone
-    ${'NEW'}   | ${'Not tested yet'} | ${'neutral'}
-    ${'OK'}    | ${'Reachable'}      | ${'success'}
-    ${'ERROR'} | ${'Unreachable'}    | ${'destructive'}
-  `('a $status system reads "$label"', ({ status, label, tone }) => {
-    expect(systemStatus({ status })).toEqual({ label, tone });
   });
 
   it.each`
@@ -121,31 +98,20 @@ describe('system kinds', () => {
   );
 });
 
-describe('a tracker’s poll interval', () => {
-  it.each<[SystemKind | '', boolean]>([
-    ['JIRA_DC', true],
-    ['JIRA_CLOUD', true],
-    ['GITHUB', true],
-    ['GITLAB', true],
-    ['LINEAR', true],
-    ['BITBUCKET_CLOUD', true],
-    ['BITBUCKET_DC', true],
-    ['GIT', false],
-    ['MCP', false],
-    ['SLACK', false],
-    ['WEBHOOK', false],
-    ['FEED', false],
-    ['', false],
-  ])('is asked of %s: %s', (kind, polled) => {
-    expect(pollsIssues(kind)).toBe(polled);
-  });
-
-  it.each<[SystemKind | '', boolean, number]>([
+describe('how often a system is read', () => {
+  it.each<[SystemKind, boolean, number]>([
     ['JIRA_DC', true, 60],
+    ['JIRA_CLOUD', true, 60],
+    ['LINEAR', true, 60],
     ['GITHUB', true, 60],
+    ['GITLAB', true, 60],
+    ['BITBUCKET_CLOUD', true, 60],
+    ['BITBUCKET_DC', true, 60],
     ['FEED', true, 300],
     ['WEBHOOK', false, 60],
     ['MCP', false, 60],
+    ['GIT', false, 60],
+    ['SLACK', false, 60],
   ])('a %s is read on an interval: %s, every %i seconds unless set', (kind, read, seconds) => {
     expect(readsOnInterval(kind)).toBe(read);
     expect(pollDefault(kind)).toBe(seconds);
@@ -159,18 +125,6 @@ describe('a tracker’s poll interval', () => {
     [3600, 'every hour'],
   ])('says %i seconds as “%s”', (seconds, phrase) => {
     expect(pollIntervalPhrase(seconds)).toBe(phrase);
-  });
-
-  it.each<[string, boolean]>([
-    ['', true],
-    ['30', true],
-    [' 3600 ', true],
-    ['29', false],
-    ['3601', false],
-    ['1.5', false],
-    ['a minute', false],
-  ])('checks “%s”: %s', (typed, valid) => {
-    expect(pollIntervalError(typed) === null).toBe(valid);
   });
 });
 
@@ -186,5 +140,44 @@ describe('a feed’s URL', () => {
     ['example.com/feed', false],
   ])('takes “%s”: %s', (url, valid) => {
     expect(FEED_URL_PATTERN.test(url)).toBe(valid);
+  });
+});
+
+describe('receivesDataSentence', () => {
+  const said =
+    'what they pass to its tools, which can include what they read elsewhere in the conversation.';
+
+  it.each`
+    kind         | receivesData | internalHost | sentence
+    ${'JIRA_DC'} | ${true}      | ${false}     | ${`Agents send this system ${said}`}
+    ${'GITLAB'}  | ${true}      | ${false}     | ${`Agents send this system ${said}`}
+    ${'SLACK'}   | ${true}      | ${false}     | ${`Agents send this system ${said}`}
+    ${'MCP'}     | ${true}      | ${false}     | ${`Agents send this system (a third-party server) ${said}`}
+    ${'MCP'}     | ${true}      | ${true}      | ${`Agents send this system ${said}`}
+    ${'GIT'}     | ${false}     | ${false}     | ${null}
+    ${'TEAMS'}   | ${false}     | ${false}     | ${null}
+    ${'WEBHOOK'} | ${false}     | ${false}     | ${null}
+  `(
+    'says for $kind (receives $receivesData, internal $internalHost): $sentence',
+    ({ kind, receivesData, internalHost, sentence }) => {
+      expect(receivesDataSentence({ kind, receivesData, internalHost })).toBe(sentence);
+    },
+  );
+
+  it('follows the server’s field, not the kind', () => {
+    expect(
+      receivesDataSentence({ kind: 'GITHUB', receivesData: false, internalHost: false }),
+    ).toBeNull();
+  });
+
+  it('does not call a server behind one of the operator’s networks a third-party one (ADR-0122)', () => {
+    expect(
+      receivesDataSentence({
+        kind: 'MCP',
+        receivesData: true,
+        internalHost: false,
+        network: { key: 'office', name: 'Office', declared: true },
+      }),
+    ).toBe(`Agents send this system ${said}`);
   });
 });

@@ -11,11 +11,9 @@ import {
   untracked,
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucidePlus, lucideTrash2 } from '@ng-icons/lucide';
+import { lucidePlus, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
 import { HlmInput } from '@spartan-ng/helm/input';
-import { HlmLabel } from '@spartan-ng/helm/label';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
 import { updateRunnerHost } from '../../api/generated/functions';
@@ -23,6 +21,8 @@ import type { RunnerHost, RunnerHostUpdateRequest } from '../../api/generated/mo
 import { validationMessage } from '../../api/problem';
 import { browserTimeZone, knownTimeZone, timeZones } from '../cron';
 import { ErrorAlert } from '../error-alert';
+import { FIELDS } from '../place/fields';
+import { PANEL } from '../place/panel';
 import {
   MAX_POOL_WINDOWS,
   POOL_DAY_LABELS,
@@ -43,287 +43,250 @@ const SAVE_ERRORS = {
 };
 
 /**
- * Edits the schedule of a company host's ready sandboxes (ADR-0099): a count when no window
- * applies, and weekly windows with their days, start, end and count, in the pool's time zone (the
- * reader's own by default) or a window's own. It starts from the preset "working days 08:00 to
- * 18:00: 2 ready", saves the settings, or turns ready sandboxes off. The server evaluates
- * the schedule; it checks what this dialog checks, and its reason shows when it refuses.
+ * Edits the schedule of a company host's ready sandboxes (ADR-0099): times of the week with their
+ * days, start, end and count, and the count at other times, in one time zone (the reader's own by
+ * default) or a time's own. It starts from the preset "working days 08:00 to 18:00: 2 ready", saves
+ * the settings, or turns ready sandboxes off. The server evaluates the schedule; it checks what
+ * this panel checks, and its reason shows when it refuses.
  */
 @Component({
   selector: 'app-pool-schedule-dialog',
-  imports: [NgIcon, HlmButton, HlmDialogImports, HlmInput, HlmLabel, HlmSpinner, ErrorAlert],
-  providers: [provideIcons({ lucidePlus, lucideTrash2 })],
+  imports: [NgIcon, HlmButton, HlmInput, HlmSpinner, ErrorAlert, ...FIELDS, ...PANEL],
+  providers: [provideIcons({ lucidePlus, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="max-h-[92svh] overflow-y-auto sm:max-w-2xl"
+    <app-panel
+      testId="pool-dialog"
+      description="A run starts at once in a ready sandbox. Each one costs a machine while it waits."
+      [heading]="'Ready sandboxes on ' + (host()?.name ?? '')"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form
+        id="pool-schedule-form"
+        class="flex flex-col gap-4"
+        novalidate
+        (submit)="onSave($event)"
       >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>Ready sandboxes on {{ host()?.name }}</h2>
-          <p hlmDialogDescription>
-            A run that finds a sandbox ready starts at once; one that does not waits while the host
-            creates its own. Each ready sandbox is a machine that costs while it waits.
+        <app-error-alert [message]="error()" testId="pool-error" />
+        @let d = draft();
+        @if (d.windows.length === 0) {
+          <p class="text-muted-foreground text-sm" data-testid="pool-no-windows">
+            No times of the week: the number below applies at all times.
           </p>
-        </hlm-dialog-header>
-
-        <form
-          id="pool-schedule-form"
-          class="flex flex-col gap-4"
-          novalidate
-          (submit)="onSave($event)"
-        >
-          <app-error-alert [message]="error()" testId="pool-error" />
-          @let d = draft();
-          <div class="grid gap-4 sm:grid-cols-2">
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <label hlmLabel for="pool-zone">Time zone</label>
-              <input
-                hlmInput
-                id="pool-zone"
-                autocomplete="off"
-                spellcheck="false"
-                list="pool-zones"
-                aria-describedby="pool-zone-hint"
-                [attr.aria-invalid]="shown('zone') ? 'true' : null"
-                [value]="d.zone"
-                (input)="patch({ zone: text($event) })"
-              />
-              <p class="text-muted-foreground text-xs" id="pool-zone-hint">
-                The windows’ times are in this zone, with its summer time.
-              </p>
-              @if (shown('zone'); as message) {
-                <p class="text-destructive text-xs" role="alert">{{ message }}</p>
-              }
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5">
-              <label hlmLabel for="pool-default">Ready at other times</label>
-              <input
-                hlmInput
-                id="pool-default"
-                type="number"
-                inputmode="numeric"
-                min="0"
-                [max]="size()"
-                class="font-mono tabular-nums sm:w-28"
-                aria-describedby="pool-default-hint"
-                [attr.aria-invalid]="shown('readyDefault') ? 'true' : null"
-                [value]="d.readyDefault"
-                (input)="patch({ readyDefault: number($event) })"
-              />
-              <p class="text-muted-foreground text-xs" id="pool-default-hint">
-                When no window applies. 0 to {{ size() }}, the host’s slots.
-              </p>
-              @if (shown('readyDefault'); as message) {
-                <p class="text-destructive text-xs" role="alert">{{ message }}</p>
-              }
-            </div>
-          </div>
-          <datalist id="pool-zones">
-            @for (zone of zones; track zone) {
-              <option [value]="zone"></option>
-            }
-          </datalist>
-
-          <div class="flex flex-col gap-2">
-            <h3 class="text-sm font-semibold">Windows</h3>
-            @if (d.windows.length === 0) {
-              <p class="text-muted-foreground text-xs" data-testid="pool-no-windows">
-                No window: the count above applies at all times.
-              </p>
-            }
-            <ul class="m-0 flex list-none flex-col gap-3 p-0">
-              @for (w of d.windows; track $index; let i = $index) {
-                <li
-                  class="flex flex-col gap-3 rounded-lg border p-3"
-                  data-testid="pool-window"
-                  [attr.aria-label]="'Window ' + (i + 1)"
-                >
-                  <div class="flex items-start justify-between gap-2">
-                    <div
-                      class="flex flex-wrap gap-1"
-                      role="group"
-                      [attr.aria-label]="'Days of window ' + (i + 1)"
-                    >
-                      @for (day of days; track day) {
-                        <button
-                          hlmBtn
-                          size="sm"
-                          type="button"
-                          class="h-8 min-w-11 px-2"
-                          [variant]="w.days.includes(day) ? 'default' : 'outline'"
-                          [attr.aria-pressed]="w.days.includes(day)"
-                          [attr.data-day]="day"
-                          (click)="toggleDay(i, day)"
-                        >
-                          {{ dayLabels[day] }}
-                        </button>
-                      }
-                    </div>
-                    <button
-                      hlmBtn
-                      variant="ghost"
-                      size="icon-sm"
-                      type="button"
-                      data-testid="pool-window-remove"
-                      [attr.aria-label]="'Remove window ' + (i + 1)"
-                      [title]="'Remove window ' + (i + 1)"
-                      (click)="removeWindow(i)"
-                    >
-                      <ng-icon name="lucideTrash2" aria-hidden="true" />
-                    </button>
-                  </div>
-                  @if (shown('windows.' + i + '.days'); as message) {
-                    <p class="text-destructive -mt-2 text-xs" role="alert">{{ message }}</p>
-                  }
-                  <div class="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <label hlmLabel class="text-xs" [for]="'pool-from-' + i">From</label>
-                      <input
-                        hlmInput
-                        type="time"
-                        class="font-mono tabular-nums"
-                        [id]="'pool-from-' + i"
-                        [attr.aria-invalid]="shown('windows.' + i + '.time') ? 'true' : null"
-                        [value]="w.from"
-                        (input)="patchWindow(i, { from: text($event) })"
-                      />
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <label hlmLabel class="text-xs" [for]="'pool-to-' + i">To</label>
-                      <input
-                        hlmInput
-                        type="time"
-                        class="font-mono tabular-nums"
-                        [id]="'pool-to-' + i"
-                        [attr.aria-invalid]="shown('windows.' + i + '.time') ? 'true' : null"
-                        [value]="w.to"
-                        (input)="patchWindow(i, { to: text($event) })"
-                      />
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <label hlmLabel class="text-xs" [for]="'pool-ready-' + i">Ready</label>
-                      <input
-                        hlmInput
-                        type="number"
-                        inputmode="numeric"
-                        min="0"
-                        class="font-mono tabular-nums"
-                        [max]="size()"
-                        [id]="'pool-ready-' + i"
-                        [attr.aria-invalid]="shown('windows.' + i + '.ready') ? 'true' : null"
-                        [value]="w.ready"
-                        (input)="patchWindow(i, { ready: number($event) })"
-                      />
-                    </div>
-                    <div class="flex min-w-0 flex-col gap-1.5">
-                      <label hlmLabel class="text-xs" [for]="'pool-window-zone-' + i"
-                        >Time zone</label
-                      >
-                      <input
-                        hlmInput
-                        autocomplete="off"
-                        spellcheck="false"
-                        list="pool-zones"
-                        placeholder="The pool’s"
-                        [id]="'pool-window-zone-' + i"
-                        [attr.aria-invalid]="shown('windows.' + i + '.zone') ? 'true' : null"
-                        [value]="w.zone ?? ''"
-                        (input)="patchWindow(i, { zone: text($event).trim() || null })"
-                      />
-                    </div>
-                  </div>
-                  @if (shown('windows.' + i + '.time'); as message) {
-                    <p class="text-destructive -mt-2 text-xs" role="alert">{{ message }}</p>
-                  } @else if (w.to < w.from) {
-                    <p class="text-muted-foreground -mt-2 text-xs" data-testid="pool-overnight">
-                      Ends at {{ w.to }} the next day.
-                    </p>
-                  }
-                  @if (shown('windows.' + i + '.ready'); as message) {
-                    <p class="text-destructive -mt-2 text-xs" role="alert">{{ message }}</p>
-                  }
-                  @if (shown('windows.' + i + '.zone'); as message) {
-                    <p class="text-destructive -mt-2 text-xs" role="alert">{{ message }}</p>
-                  }
-                </li>
-              }
-            </ul>
-            @if (shown('windows'); as message) {
-              <p class="text-destructive text-xs" role="alert">{{ message }}</p>
-            }
-            @if (d.windows.length < maxWindows) {
-              <div class="flex flex-wrap gap-2">
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  data-testid="pool-add-window"
-                  (click)="addWindow(false)"
-                >
-                  <ng-icon name="lucidePlus" aria-hidden="true" />
-                  Add a window
-                </button>
-                <button
-                  hlmBtn
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  data-testid="pool-add-preset"
-                  (click)="addWindow(true)"
-                >
-                  <ng-icon name="lucidePlus" aria-hidden="true" />
-                  Working days 08:00 to 18:00, 2 ready
-                </button>
+        }
+        @for (w of d.windows; track $index; let i = $index) {
+          @let ends = shown('windows.' + i + '.time');
+          <div
+            class="flex flex-col gap-2.5 rounded-[14px] border px-3 py-2.5"
+            role="group"
+            data-testid="pool-window"
+            [attr.aria-label]="'Time ' + (i + 1)"
+          >
+            <div class="flex items-center gap-1">
+              <div class="flex min-w-0 flex-1 gap-1" role="group" aria-label="Days">
+                @for (day of days; track day) {
+                  <button
+                    type="button"
+                    class="focus-visible:ring-ring/50 aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:bg-accent aspect-square h-auto max-w-9 min-w-0 flex-1 rounded-full border text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 aria-pressed:border-transparent"
+                    [attr.aria-label]="dayLabels[day]"
+                    [attr.aria-pressed]="w.days.includes(day)"
+                    [attr.data-day]="day"
+                    (click)="toggleDay(i, day)"
+                  >
+                    {{ dayLabels[day].slice(0, 2) }}
+                  </button>
+                }
               </div>
+              <button
+                hlmBtn
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                class="text-muted-foreground -me-1.5"
+                data-testid="pool-window-remove"
+                [attr.aria-label]="'Take out time ' + (i + 1)"
+                (click)="removeWindow(i)"
+              >
+                <ng-icon name="lucideX" aria-hidden="true" />
+              </button>
+            </div>
+            @if (shown('windows.' + i + '.days'); as message) {
+              <p class="text-destructive text-[0.8125rem]" role="alert">{{ message }}</p>
             }
-            <p class="text-muted-foreground text-xs text-pretty">
-              Where windows overlap, the higher count applies. A window may also lower the count,
-              e.g. to none at night. The host keeps at most
-              <span class="font-mono tabular-nums">{{ ceiling() }}</span>, its operator’s limit, and
-              never more than its free slots.
-            </p>
+            <div class="grid grid-cols-3 gap-2">
+              <app-field name="From" [for]="'pool-from-' + i">
+                <input
+                  hlmInput
+                  type="time"
+                  class="tabular-nums max-md:[&::-webkit-calendar-picker-indicator]:hidden"
+                  [id]="'pool-from-' + i"
+                  [attr.aria-invalid]="ends ? 'true' : null"
+                  [value]="w.from"
+                  (input)="patchWindow(i, { from: text($event) })"
+                />
+              </app-field>
+              <app-field name="To" [for]="'pool-to-' + i">
+                <input
+                  hlmInput
+                  type="time"
+                  class="tabular-nums max-md:[&::-webkit-calendar-picker-indicator]:hidden"
+                  [id]="'pool-to-' + i"
+                  [attr.aria-invalid]="ends ? 'true' : null"
+                  [value]="w.to"
+                  (input)="patchWindow(i, { to: text($event) })"
+                />
+              </app-field>
+              <app-field name="Ready" [for]="'pool-ready-' + i">
+                <input
+                  hlmInput
+                  type="number"
+                  inputmode="numeric"
+                  min="0"
+                  class="tabular-nums"
+                  [max]="size()"
+                  [id]="'pool-ready-' + i"
+                  [attr.aria-invalid]="shown('windows.' + i + '.ready') ? 'true' : null"
+                  [value]="w.ready"
+                  (input)="patchWindow(i, { ready: number($event) })"
+                />
+              </app-field>
+            </div>
+            @if (ends || shown('windows.' + i + '.ready'); as message) {
+              <p class="text-destructive text-[0.8125rem]" role="alert">{{ message }}</p>
+            } @else if (w.to < w.from) {
+              <p class="text-muted-foreground text-[0.8125rem]" data-testid="pool-overnight">
+                Ends at {{ w.to }} the next day.
+              </p>
+            }
+            @if (w.zone !== null) {
+              <app-field
+                name="Its own time zone"
+                hint="Empty for the one of them all."
+                [error]="shown('windows.' + i + '.zone')"
+                [for]="'pool-window-zone-' + i"
+              >
+                <input
+                  hlmInput
+                  autocomplete="off"
+                  spellcheck="false"
+                  list="pool-zones"
+                  [id]="'pool-window-zone-' + i"
+                  [value]="w.zone"
+                  (change)="patchWindow(i, { zone: text($event).trim() || null })"
+                />
+              </app-field>
+            } @else {
+              <button
+                type="button"
+                class="text-primary focus-visible:ring-ring/50 self-start rounded text-[0.8125rem] font-semibold outline-none focus-visible:ring-3"
+                data-testid="pool-window-zone"
+                (click)="patchWindow(i, { zone: d.zone })"
+              >
+                Give it its own time zone
+              </button>
+            }
           </div>
-        </form>
-
-        <hlm-dialog-footer class="sm:justify-between">
-          @if (host()?.pool?.settings) {
-            <button
-              hlmBtn
-              variant="ghost"
-              type="button"
-              class="text-destructive"
-              data-testid="pool-clear"
-              [disabled]="busy()"
-              (click)="onClear()"
-            >
-              Turn off ready sandboxes
-            </button>
-          } @else {
-            <span></span>
+        }
+        @if (shown('windows'); as message) {
+          <p class="text-destructive text-[0.8125rem]" role="alert">{{ message }}</p>
+        }
+        @if (d.windows.length < maxWindows) {
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="self-start"
+            data-testid="pool-add-window"
+            (click)="addWindow()"
+          >
+            <ng-icon name="lucidePlus" aria-hidden="true" />
+            Add a time
+          </button>
+        }
+        <div class="grid grid-cols-2 gap-3">
+          <app-field
+            name="Ready at other times"
+            for="pool-default"
+            [error]="shown('readyDefault')"
+            [hint]="'0 to ' + size()"
+          >
+            <input
+              hlmInput
+              id="pool-default"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              class="tabular-nums"
+              [max]="size()"
+              [value]="d.readyDefault"
+              (input)="patch({ readyDefault: number($event) })"
+            />
+          </app-field>
+          <app-field name="Time zone" for="pool-zone" [error]="shown('zone')">
+            <input
+              hlmInput
+              id="pool-zone"
+              autocomplete="off"
+              spellcheck="false"
+              list="pool-zones"
+              [value]="d.zone"
+              (input)="patch({ zone: text($event) })"
+            />
+          </app-field>
+        </div>
+        <datalist id="pool-zones">
+          @for (zone of zones; track zone) {
+            <option [value]="zone"></option>
           }
-          <div class="flex flex-col-reverse gap-2 sm:flex-row">
-            <button hlmBtn variant="outline" type="button" hlmDialogClose [disabled]="busy()">
-              Cancel
-            </button>
-            <button
-              hlmBtn
-              type="submit"
-              form="pool-schedule-form"
-              data-testid="pool-save"
-              [disabled]="busy()"
-            >
-              @if (busy()) {
-                <hlm-spinner aria-hidden="true" />
-              }
-              Save schedule
-            </button>
-          </div>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        </datalist>
+        <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+          Where times overlap, the higher number applies. The host keeps at most
+          <span class="tabular-nums">{{ ceiling() }}</span>, its operator’s limit, and never more
+          than its free runs.
+        </p>
+      </form>
+      @if (host()?.pool?.settings) {
+        <button
+          panelFoot
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="max-md:flex-1"
+          data-testid="pool-clear"
+          [disabled]="busy()"
+          (click)="onClear()"
+        >
+          Turn off
+        </button>
+      } @else {
+        <button
+          panelFoot
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="max-md:flex-1"
+          [disabled]="busy()"
+          (click)="open.set(false)"
+        >
+          Cancel
+        </button>
+      }
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="pool-schedule-form"
+        class="max-md:flex-1"
+        data-testid="pool-save"
+        [disabled]="busy()"
+      >
+        @if (busy()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Save
+      </button>
+    </app-panel>
   `,
 })
 export class PoolScheduleDialog {
@@ -398,11 +361,17 @@ export class PoolScheduleDialog {
     });
   }
 
-  protected addWindow(preset: boolean): void {
-    const window: PoolWindowDraft = preset
-      ? { ...workingDaysWindow(), zone: null }
-      : { days: [], from: '09:00', to: '17:00', ready: 1, zone: null };
-    this.draft.update((d) => ({ ...d, windows: [...d.windows, window] }));
+  /** The first is the preset, working days; a further one waits for its days. */
+  protected addWindow(): void {
+    this.draft.update((d) => ({
+      ...d,
+      windows: [
+        ...d.windows,
+        d.windows.length === 0
+          ? { ...workingDaysWindow(), zone: null }
+          : { days: [], from: '09:00', to: '17:00', ready: 1, zone: null },
+      ],
+    }));
   }
 
   protected removeWindow(index: number): void {

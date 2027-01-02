@@ -12,7 +12,7 @@ const EVERY_STATUS: Record<KeyStatus, true> = {
   ERROR: true,
 };
 
-describe('budgetView (plan §5: Accounts › Budget)', () => {
+describe('budgetView (plan §5: You, Accounts)', () => {
   it('reads the budget, what is left, its period and reset', () => {
     expect(budgetView(aModelAccess())).toMatchObject({
       notice: null,
@@ -22,10 +22,12 @@ describe('budgetView (plan §5: Accounts › Budget)', () => {
       spent: '$11.80',
       period: 'per 30 days',
       resets: 'Resets 1 Nov',
+      resetsDay: '1 Nov',
+      modelsNote: 'Every model the gateway serves',
       whose: 'The company’s default',
       models: null,
     });
-    expect(budgetView(aModelAccess()).percent).toBeCloseTo(23.6);
+    expect(budgetView(aModelAccess()).share).toBeCloseTo(0.236);
   });
 
   it('says a budget and models an admin set for the reader', () => {
@@ -42,7 +44,9 @@ describe('budgetView (plan §5: Accounts › Budget)', () => {
       whose: 'Set for you by an admin',
       models: ['claude-sonnet-4-5', 'gpt-5'],
       modelsWhose: 'set for you by an admin',
+      modelsNote: '2 models',
     });
+    expect(budgetView(aModelAccess({ models: ['gpt-5'] })).modelsNote).toBe('gpt-5');
   });
 
   it('has a notice for every key status but OK', () => {
@@ -68,8 +72,8 @@ describe('budgetView (plan §5: Accounts › Budget)', () => {
   it('shows no numbers before the gateway is set up, and caps the meter', () => {
     expect(budgetView(aModelAccess({ gatewayConfigured: false })).numbers).toBe(false);
     const spent = budgetView(aModelAccess({ keyStatus: 'BUDGET_SPENT', spentUsd: 61.5 }));
-    expect(spent).toMatchObject({ left: '$0.00', spent: '$61.50', percent: 100 });
-    expect(budgetView(aModelAccess({ budgetUsd: 0, spentUsd: 0 })).percent).toBe(100);
+    expect(spent).toMatchObject({ left: '$0.00', spent: '$61.50', share: 1 });
+    expect(budgetView(aModelAccess({ budgetUsd: 0, spentUsd: 0 })).share).toBe(1);
     expect(budgetView(aModelAccess({ spentUsd: null })).spent).toBe('$0.00');
   });
 

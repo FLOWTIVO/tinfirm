@@ -8,11 +8,11 @@ import {
 } from '../../../testing/fixtures';
 import {
   accountLine,
-  fromTrigger,
-  fromTriggerPreview,
+  actsLines,
+  holderNames,
   hostsLine,
+  keptWords,
   payerLine,
-  previewSummary,
 } from './trigger-view';
 
 describe('who acts and who pays for a trigger', () => {
@@ -115,49 +115,28 @@ describe('who acts and who pays for a trigger', () => {
     expect(hostsLine(hosts)).toMatchObject({ text, tone });
   });
 
-  it('draws the preview: rows, the systems left out, the payer, the hosts and the conversations kept', () => {
-    const view = fromTriggerPreview(
-      aTriggerPreview({ openConversationsKeepingAccounts: 3 }),
-      IDS.alice,
-    );
+  it('says what it acts with on each system, those it has no account on too', () => {
     // The preview names the credential a service account acts with (ADR-0072).
-    expect(view.acts.map((l) => l.text)).toEqual([
+    expect(actsLines(aTriggerPreview(), IDS.alice).map((l) => l.text)).toEqual([
       'Jira: svc-reader with reader-bot (svc-reader)',
       'GitHub: not available to this trigger’s runs',
     ]);
-    expect(view.actsNote).toBe('3 open conversations keep the accounts it started with.');
-    expect(view.pays.text).toBe('svc-reader’s budget');
-    expect(view.runs?.text).toBe('A runner host can run it');
-  });
-
-  it('draws a preview row lent read-only as read-only', () => {
-    const preview = aTriggerPreview();
-    const view = fromTriggerPreview(
-      { ...preview, accounts: [{ ...preview.accounts[0], access: 'READ' }] },
-      IDS.alice,
-    );
-    expect(view.acts[0].text).toBe('Jira: svc-reader with reader-bot (svc-reader), read-only');
-  });
-
-  it('draws a stored trigger without where it runs', () => {
-    const view = fromTrigger(aTrigger(), IDS.alice);
-    expect(view.runs).toBeNull();
-    expect(view.acts).toHaveLength(2);
+    expect(actsLines(aTrigger(), IDS.alice)).toHaveLength(2);
   });
 
   it.each([
-    [aTriggerPreview(), 'Acts as svc-reader · paid by svc-reader · can run'],
-    [
-      aTriggerPreview({
-        accounts: [
-          { systemId: IDS.jira, holderPrincipalId: IDS.alice, holderName: 'Alice', status: 'OK' },
-        ],
-        payer: aTriggerPayer({ principalId: IDS.alice, state: 'REFUSED' }),
-        hosts: { runnable: false, eligible: 0 },
-      }),
-      'Acts as you · you cannot pay · cannot run now',
-    ],
-  ])('sums the preview up for the phone’s bar', (preview, summary) => {
-    expect(previewSummary(preview, IDS.alice)).toBe(summary);
+    [0, null],
+    [1, '1 open conversation keeps the accounts it started with.'],
+    [3, '3 open conversations keep the accounts they started with.'],
+  ])('says that %i open conversations keep their accounts', (kept, text) => {
+    expect(keptWords(aTriggerPreview({ openConversationsKeepingAccounts: kept }))).toBe(text);
+  });
+
+  it.each([
+    [[], 'No account'],
+    [[aTriggerAccount()], 'svc-reader'],
+    [[aTriggerAccount({ holderPrincipalId: IDS.alice }), aTriggerAccount()], 'You and svc-reader'],
+  ])('names whom it acts as, a name as it is written', (accounts, names) => {
+    expect(holderNames({ accounts }, IDS.alice)).toBe(names);
   });
 });

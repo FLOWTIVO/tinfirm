@@ -27,16 +27,18 @@ export class Sheet {
   host: { class: 'group/rows block not-first:border-t' },
   template: `
     @if (heading(); as text) {
-      <h2
+      <div
         class="flex min-h-10 items-center gap-2 border-b px-4 pt-2.5 pb-2 text-[0.8125rem] leading-[1.125rem] font-semibold @2xl:px-4.5"
         [class]="tones[tone()]"
       >
-        {{ text }}
-        @if (count() !== undefined) {
-          <span class="font-mono text-xs font-medium">{{ count() }}</span>
-        }
+        <h2 class="flex items-center gap-2">
+          {{ text }}
+          @if (count() !== undefined) {
+            <span class="font-mono text-xs font-medium">{{ count() }}</span>
+          }
+        </h2>
         <span class="ms-auto empty:hidden"><ng-content select="[groupAction]" /></span>
-      </h2>
+      </div>
     }
     <ul class="divide-y" [attr.aria-label]="heading() || label() || null">
       <ng-content />
@@ -157,6 +159,7 @@ export class Row {
       <span
         class="leading-5 wrap-anywhere"
         [class]="mono() ? 'font-mono text-sm font-medium' : 'text-[0.9375rem] font-semibold'"
+        [class.text-muted-foreground]="off()"
         >{{ name() }}</span
       >
       <span
@@ -183,6 +186,8 @@ export class Setting {
   readonly tone = input<Tone>('muted');
   /** A name that is machine text: a secret's. */
   readonly mono = input(false, { transform: booleanAttribute });
+  /** Of something that is off or not set up. */
+  readonly off = input(false, { transform: booleanAttribute });
   /** The value takes the lines it needs. */
   readonly wrap = input(false, { transform: booleanAttribute });
   /** It leads somewhere, which the arrow at its end says. */
@@ -206,4 +211,4 @@ export class Fact {
 }
 
 /** What a page of rows imports. */
-export const ROWS = [Sheet, RowGroup, Row, Setting, StateText, Tile] as const;
+export const ROWS = [Sheet, RowGroup, Row, Setting, Fact, StateText, Tile] as const;

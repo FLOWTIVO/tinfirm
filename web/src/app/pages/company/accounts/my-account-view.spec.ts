@@ -59,64 +59,64 @@ const ITEMS: Record<Binding, MyAccount> = {
   }),
 };
 
-describe('myAccountView (plan §5: Accounts › Systems)', () => {
-  it('has a row for every binding of the contract', () => {
+describe('myAccountView (plan §5: You, Accounts)', () => {
+  it('has words for every binding of the contract', () => {
     expect(Object.keys(ITEMS).sort()).toEqual(Object.keys(EVERY_BINDING).sort());
   });
 
   it.each`
-    binding                 | chip                         | tone         | connect      | disconnect | says
-    ${'OWN'}                | ${'Your own account'}        | ${'ok'}      | ${'again'}   | ${true}    | ${'Agents act on GitHub as you: alice-novak.'}
-    ${'GRANTED'}            | ${'Via Analysts, read-only'} | ${'ok'}      | ${'own'}     | ${false}   | ${'agents act with the credential svc-reader, lent to Analysts'}
-    ${'CHOOSE'}             | ${'Choose per conversation'} | ${'ok'}      | ${'own'}     | ${false}   | ${'asks which one to act with'}
-    ${'CONNECT'}            | ${'Not connected'}           | ${'idle'}    | ${'connect'} | ${false}   | ${'or when an agent first needs it'}
-    ${'RECONNECT_YOURS'}    | ${'Sign in again'}           | ${'you'}     | ${'again'}   | ${true}    | ${'Your GitHub account (alice-novak) stopped working.'}
-    ${'RECONNECT_OR_GRANT'} | ${'Sign in again'}           | ${'you'}     | ${'again'}   | ${true}    | ${'or a conversation offers the grant of Analysts (read-only) instead'}
-    ${'RECONNECT_COMPANY'}  | ${'Waits for an admin'}      | ${'waiting'} | ${'own'}     | ${false}   | ${'which an admin must sign in again. Admins were told.'}
-    ${'UNAVAILABLE'}        | ${'Switched off'}            | ${'off'}     | ${null}      | ${true}    | ${'Personal MCP servers are switched off in this company.'}
-    ${'NOT_NEEDED'}         | ${'No account needed'}       | ${'ok'}      | ${null}      | ${false}   | ${'Logs needs no account: agents call it without one.'}
-  `(
-    '$binding reads “$chip” and offers $connect',
-    ({ binding, chip, tone, connect, disconnect, says }) => {
-      const view = myAccountView(ITEMS[binding as Binding]);
-      expect(view).toMatchObject({ chip, tone, connect, disconnect });
-      expect(view.says).toContain(says);
-    },
-  );
+    binding                 | word                    | note                                               | off      | connect      | says
+    ${'OWN'}                | ${undefined}            | ${'Your own account, alice-novak'}                 | ${false} | ${'replace'} | ${''}
+    ${'GRANTED'}            | ${undefined}            | ${'Through Analysts, read-only'}                   | ${false} | ${'connect'} | ${'Agents act as svc-reader, lent to Analysts, read-only. With your own account they act as you'}
+    ${'CHOOSE'}             | ${undefined}            | ${'Asked in each conversation'}                    | ${false} | ${'connect'} | ${'asks which one to act with'}
+    ${'CONNECT'}            | ${undefined}            | ${'Not connected. An agent asks when it needs it'} | ${true}  | ${'connect'} | ${'when it first needs GitHub'}
+    ${'RECONNECT_YOURS'}    | ${'Sign in again'}      | ${'alice-novak stopped working'}                   | ${false} | ${'again'}   | ${'GitHub refused alice-novak. What acts as you there waits until you sign in again.'}
+    ${'RECONNECT_OR_GRANT'} | ${'Sign in again'}      | ${'alice-novak stopped working'}                   | ${false} | ${'again'}   | ${'a conversation offers what your groups lend you'}
+    ${'RECONNECT_COMPANY'}  | ${'Waits for an admin'} | ${'Through Analysts'}                              | ${false} | ${'connect'} | ${'an admin must connect it again; they were told'}
+    ${'UNAVAILABLE'}        | ${undefined}            | ${'Switched off'}                                  | ${true}  | ${null}      | ${'Personal MCP servers are switched off in this company.'}
+    ${'NOT_NEEDED'}         | ${undefined}            | ${'No account needed'}                             | ${true}  | ${null}      | ${''}
+  `('$binding reads “$note” and offers $connect', ({ binding, word, says, ...rest }) => {
+    const view = myAccountView(ITEMS[binding as Binding]);
+    expect(view).toMatchObject({ note: rest.note, off: rest.off, connect: rest.connect });
+    expect(view.state?.word).toBe(word);
+    if (says) expect(view.says).toContain(says);
+    else expect(view.says).toBe('');
+  });
 
   it('is orange only where the reader must act', () => {
     const orange = (Object.keys(ITEMS) as Binding[]).filter(
-      (b) => myAccountView(ITEMS[b]).tone === 'you',
+      (b) => myAccountView(ITEMS[b]).state?.tone === 'human',
     );
     expect(orange.sort()).toEqual(['RECONNECT_OR_GRANT', 'RECONNECT_YOURS']);
   });
 
-  it('lists the grants where a conversation chooses among them, and the broken account’s error', () => {
+  it('asks for a sign-in only where the system takes one', () => {
+    const view = myAccountView({ ...ITEMS.RECONNECT_YOURS, oauthAvailable: false });
+    expect(view.state?.word).toBe('Connect again');
+    expect(view.says).toContain('waits until you connect it again');
+  });
+
+  it('lists what groups lend where it matters which, and the broken account’s error', () => {
     expect(myAccountView(ITEMS.CHOOSE).grants).toEqual([
-      'Developers: the credential CI bot, read and write',
-      'Analysts: the credential svc-reader, read-only',
+      'Developers: CI bot, read and write',
+      'Analysts: svc-reader, read-only',
     ]);
     expect(myAccountView(ITEMS.GRANTED).grants).toEqual([]);
     expect(myAccountView(ITEMS.RECONNECT_YOURS).error).toBe('Bad credentials');
     expect(myAccountView(ITEMS.RECONNECT_OR_GRANT).grants).toEqual([
-      'Analysts: the credential svc-reader, read-only',
+      'Analysts: svc-reader, read-only',
     ]);
   });
 
-  it('names one’s own MCP server and its kind', () => {
-    expect(myAccountView(ITEMS.UNAVAILABLE)).toMatchObject({
-      name: 'My CRM',
-      kind: 'Your MCP server',
-    });
-    expect(myAccountView(ITEMS.OWN).kind).toBe('GitHub');
+  it('says how an account without a login is connected', () => {
     expect(
-      myAccountView(aMyAccount({ system: aSystemRef({ kind: 'JIRA_DC', name: 'Jira' }) })).kind,
-    ).toBe('Jira Data Center');
+      myAccountView(aMyAccount({ account: anAccount({ login: null, kind: 'TOKEN' }) })).note,
+    ).toBe('Your own account, with a token');
   });
 
-  it('says one’s own account without a login', () => {
-    expect(myAccountView(aMyAccount({ account: anAccount({ login: null }) })).says).toBe(
-      'Agents act on GitHub as you, with your own account.',
+  it('says that an account on a system that needs none is not used', () => {
+    expect(myAccountView({ ...ITEMS.NOT_NEEDED, account: anAccount() }).says).toBe(
+      'Logs needs no account: agents call it without one, so yours is not used.',
     );
   });
 });

@@ -8,12 +8,13 @@ import type {
   TriggerSystemRef,
 } from '../../../api/generated/models';
 import { formatDay } from '../../../shared/labels';
-import type { WapLine, WhoActsWhoPaysView } from '../../../shared/who-acts-who-pays-view';
+import { joinWords } from '../../../shared/words';
+import type { WapLine } from '../../../shared/who-acts-who-pays-view';
 
 /**
- * Who acts and who pays for a trigger (plan §2, rule 2, and §4.5), as `app-who-acts-who-pays`
- * draws it: from the editor's preview before a save, and from the stored trigger on its page. It
- * repeats the server's answers; "your" is said for the reader's own account and budget.
+ * Who acts and who pays for a trigger (plan §2, rule 2, and §4.5) in words: of the editor's preview
+ * before a save, and of the stored trigger on its page. They repeat the server's answers; "your" is
+ * said for the reader's own account and budget.
  */
 
 type RowStatus = TriggerAccount['status'] | TriggerPreviewAccount['status'];
@@ -32,7 +33,7 @@ interface Row {
   readonly status: RowStatus;
 }
 
-function whose(row: Row, reader: string | null): string {
+export function whose(row: Row, reader: string | null): string {
   if (row.holderPrincipalId && row.holderPrincipalId === reader) return 'your own account';
   if (row.credentialName)
     return `${row.holderName ?? 'a service account'} with ${row.credentialName}`;
@@ -138,6 +139,20 @@ function refusalText(reason: string | null | undefined): string {
   return (reason && REFUSALS[reason]) ?? 'Nobody can pay for its runs as it stands.';
 }
 
+/** Whom a trigger acts as: "You", "svc-reader and Ana Costa"; "No account" while it has none. */
+export function holderNames(trigger: Pick<Trigger, 'accounts'>, reader: string | null): string {
+  const names = [
+    ...new Set(
+      trigger.accounts.map((a) =>
+        a.holderPrincipalId === reader ? 'you' : (a.holderName ?? 'someone'),
+      ),
+    ),
+  ];
+  // Only the editor's own word starts with a capital: a name stays as it is.
+  if (names[0] === 'you') names[0] = 'You';
+  return joinWords(names) || 'No account';
+}
+
 /** Where it runs: whether a runner host may take its runs. */
 export function hostsLine(hosts: TriggerHostCheck): WapLine {
   if (hosts.runnable) {
@@ -158,55 +173,28 @@ export function hostsLine(hosts: TriggerHostCheck): WapLine {
   };
 }
 
-/** The editor's preview as the panel's view. */
-export function fromTriggerPreview(
-  preview: TriggerPreview,
+/** What a trigger acts with on each system, a line for each: an account, none needed, or none. */
+export function actsLines(
+  t: { readonly accounts: readonly Row[] } & Pick<
+    TriggerPreview,
+    'unavailableSystems' | 'noAccountSystems'
+  >,
   reader: string | null,
-): WhoActsWhoPaysView {
-  return {
-    acts: [
-      ...preview.accounts.map((a) => accountLine(a, reader)),
-      ...preview.unavailableSystems.map(unavailableLine),
-      ...preview.noAccountSystems.map(noAccountLine),
-    ],
-    actsNote:
-      preview.openConversationsKeepingAccounts && preview.openConversationsKeepingAccounts > 0
-        ? `${preview.openConversationsKeepingAccounts === 1 ? '1 open conversation keeps' : `${preview.openConversationsKeepingAccounts} open conversations keep`} the accounts it started with.`
-        : null,
-    pays: payerLine(preview.payer, reader),
-    runs: hostsLine(preview.hosts),
-  };
-}
-
-/** A stored trigger as the panel's view: its table, its payer; where it runs is not stored. */
-export function fromTrigger(trigger: Trigger, reader: string | null): WhoActsWhoPaysView {
-  return {
-    acts: [
-      ...trigger.accounts.map((a) => accountLine(a, reader)),
-      ...trigger.unavailableSystems.map(unavailableLine),
-      ...trigger.noAccountSystems.map(noAccountLine),
-    ],
-    actsNote: null,
-    pays: payerLine(trigger.payer, reader),
-    runs: null,
-  };
-}
-
-/**
- * The phone's sticky summary of the preview (plan §4.5): "Acts as svc-ba · paid by svc-ba · can
- * run".
- */
-export function previewSummary(preview: TriggerPreview, reader: string | null): string {
-  const holders = [
-    ...new Set(
-      preview.accounts.map((a) =>
-        a.holderPrincipalId && a.holderPrincipalId === reader ? 'you' : (a.holderName ?? '—'),
-      ),
-    ),
+): WapLine[] {
+  return [
+    ...t.accounts.map((a) => accountLine(a, reader)),
+    ...t.unavailableSystems.map(unavailableLine),
+    ...t.noAccountSystems.map(noAccountLine),
   ];
-  const acts = holders.length ? `Acts as ${holders.join(' and ')}` : 'Acts as nobody yet';
-  const payer = preview.payer.principalId === reader ? 'you' : (preview.payer.name ?? 'its payer');
-  const pays = preview.payer.state === 'REFUSED' ? `${payer} cannot pay` : `paid by ${payer}`;
-  const runs = preview.hosts.runnable ? 'can run' : 'cannot run now';
-  return `${acts} · ${pays} · ${runs}`;
+}
+
+/** "2 open conversations keep the accounts they started with."; null when none does. */
+export function keptWords(
+  preview: Pick<TriggerPreview, 'openConversationsKeepingAccounts'>,
+): string | null {
+  const kept = preview.openConversationsKeepingAccounts ?? 0;
+  if (!kept) return null;
+  return kept === 1
+    ? '1 open conversation keeps the accounts it started with.'
+    : `${kept} open conversations keep the accounts they started with.`;
 }

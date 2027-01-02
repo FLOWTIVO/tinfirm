@@ -40,7 +40,7 @@ Two switches, each saved at once.
 
 ### Their own MCP servers
 
-Whether members may add MCP servers of their own under **Accounts** and use their tools in their own conversations. Only they see such a server, and only their conversations use it.
+Whether members may add MCP servers of their own on their page **You** and use their tools in their own conversations. Only they see such a server, and only their conversations use it.
 
 Switching it off asks **Turn off members' own MCP servers?** first. The servers members added stay, but no conversation uses them, and nobody can add one until you turn it on again. It is a kill switch, listed on [Kill switches](kill-switches.md#turn-members-own-mcp-servers-off). [MCP servers](mcp-servers.md) says more.
 

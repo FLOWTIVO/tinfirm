@@ -23,7 +23,7 @@ Under a Pro licence, Owners, Admins and Members each hold a [seat](#seats); View
 | Connect your own accounts, add a personal runner host | Yes | Yes | Yes | No |
 | Add your own MCP servers, when the company allows it | Yes | Yes | Yes | No |
 | See and edit every agent and trigger | Yes | Yes | Only their own; agents shared with them, to use; triggers whose team they are in, to see, run and pause | No; reads the conversations and results shared with their groups |
-| Register systems, add and lend their credentials | Yes | Yes | No | No |
+| Add systems, and add and lend the company's accounts on them | Yes | Yes | No | No |
 | Manage service accounts and groups | Yes | Yes | No | No |
 | Set the model gateway and budgets | Yes | Yes | No | No |
 | Confirm where models run, set the [security level](security-levels.md) of the company's systems | Yes | Yes | Their own MCP servers' level only | No |

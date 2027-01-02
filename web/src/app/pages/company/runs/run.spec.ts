@@ -192,7 +192,7 @@ describe('RunPage', () => {
     );
     expect(text('run-queue-reason')).toBe('Runner host office is offline. Runner hosts');
     expect(el.querySelector('[data-testid=run-queue-reason] a')?.getAttribute('href')).toBe(
-      '/c/c1/runner-hosts#host-h-office',
+      '/c/c1/runner-hosts/h-office',
     );
   });
 

@@ -9,7 +9,12 @@ import {
   type UrlSegment,
 } from '@angular/router';
 import { adminGuard, authGuard, guestGuard } from './core/auth.guard';
-import { companyAdminGuard, companySpendGuard, companyWorkerGuard } from './core/company-guards';
+import {
+  companyAdminGuard,
+  companySpendGuard,
+  companySystemsGuard,
+  companyWorkerGuard,
+} from './core/company-guards';
 import { phoneGuard } from './core/media-query';
 import { homeRedirectGuard } from './pages/home/home-redirect.guard';
 import { chatLinkGuard } from './pages/link/chat-link-token';
@@ -212,27 +217,17 @@ export const companyRoutes: Routes = [
     ],
   },
   {
-    path: 'triggers',
-    title: 'Triggers',
-    loadComponent: () => import('./pages/company/triggers/triggers').then((m) => m.Triggers),
-  },
-  {
     path: 'triggers/new',
     title: 'New trigger',
     canActivate: [companyWorkerGuard],
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () =>
       import('./pages/company/triggers/trigger-editor').then((m) => m.TriggerEditor),
   },
   {
-    path: 'triggers/:triggerId',
-    title: 'Trigger',
-    loadComponent: () => import('./pages/company/triggers/trigger-page').then((m) => m.TriggerPage),
-  },
-  {
     path: 'triggers/:triggerId/edit',
     title: 'Edit trigger',
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () =>
       import('./pages/company/triggers/trigger-editor').then((m) => m.TriggerEditor),
   },
@@ -244,42 +239,74 @@ export const companyRoutes: Routes = [
     loadComponent: () => import('./pages/company/spend/my-spend').then((m) => m.MySpend),
   },
   {
+    path: 'triggers',
+    title: 'Triggers',
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/triggers/triggers').then((m) => m.Triggers),
+    children: [
+      {
+        path: ':triggerId',
+        title: 'Trigger',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/triggers/trigger-page').then((m) => m.TriggerPage),
+      },
+    ],
+  },
+  {
     path: 'accounts',
     title: 'Accounts',
+    data: { screen: 'list' },
     canActivate: [companyWorkerGuard],
     loadComponent: () => import('./pages/company/accounts/accounts').then((m) => m.Accounts),
   },
 
   // --- Company: OWNER and ADMIN ------------------------------------------------------------
   {
-    path: 'systems',
-    title: 'Systems',
+    path: 'systems/new',
+    title: 'Add a system',
     canActivate: [companyAdminGuard],
-    loadComponent: () => import('./pages/company/systems/systems').then((m) => m.Systems),
+    data: { screen: 'page' },
+    loadComponent: () => import('./pages/company/systems/new-system').then((m) => m.NewSystem),
   },
   // A member reaches their own MCP server's page from Accounts; the server answers 404 otherwise.
   {
-    path: 'systems/:systemId',
-    title: 'System',
-    loadComponent: () => import('./pages/company/systems/system-page').then((m) => m.SystemPage),
+    path: 'systems',
+    title: 'Systems',
+    canActivate: [companySystemsGuard],
+    runGuardsAndResolvers: 'always',
+    data: { screen: 'list' },
+    loadComponent: () => import('./pages/company/systems/systems').then((m) => m.Systems),
+    children: [
+      {
+        path: ':systemId',
+        title: 'System',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/systems/system-page').then((m) => m.SystemPage),
+      },
+    ],
   },
   {
     path: 'service-identities',
     title: 'Service accounts',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/service-identities/service-identities').then(
         (m) => m.ServiceIdentities,
       ),
-  },
-  {
-    path: 'service-identities/:principalId',
-    title: 'Service account',
-    canActivate: [companyAdminGuard],
-    loadComponent: () =>
-      import('./pages/company/service-identities/service-identity-page').then(
-        (m) => m.ServiceIdentityPage,
-      ),
+    children: [
+      {
+        path: ':principalId',
+        title: 'Service account',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/service-identities/service-identity-page').then(
+            (m) => m.ServiceIdentityPage,
+          ),
+      },
+    ],
   },
   // The company's spend; everyone else has `accounts/spend` (ADR-0146).
   {
@@ -316,8 +343,18 @@ export const companyRoutes: Routes = [
     path: 'runner-hosts',
     title: 'Runner hosts',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/runner-hosts/runner-hosts').then((m) => m.RunnerHosts),
+    children: [
+      {
+        path: ':hostId',
+        title: 'Runner host',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/runner-hosts/runner-host-page').then((m) => m.RunnerHostPage),
+      },
+    ],
   },
   // Before ADR-0146 the groups were a tab of Members, and who left had a page under it.
   {

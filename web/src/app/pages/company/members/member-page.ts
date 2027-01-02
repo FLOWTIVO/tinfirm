@@ -35,7 +35,7 @@ import { ActionsMenu, type MenuAction } from '../../../shared/place/actions-menu
 import { Notice } from '../../../shared/place/notice';
 import { ROWS } from '../../../shared/place/rows';
 import { THING } from '../../../shared/place/thing-page';
-import { SYSTEM_KIND_ICONS, systemKindIcon } from '../systems/system-kinds';
+import { SYSTEM_ICON, SYSTEM_ICON_SET, SYSTEM_KIND_ICONS } from '../../../shared/system-icons';
 import { MemberGroupsPanel } from './member-groups-panel';
 import { MemberRolePanel } from './member-role-panel';
 import { MembersData } from './members-data';
@@ -70,7 +70,7 @@ import { UnlinkChat } from './unlink-chat';
   ],
   providers: [
     provideIcons({
-      ...SYSTEM_KIND_ICONS,
+      ...SYSTEM_ICON_SET,
       lucideCirclePause,
       lucideCirclePlay,
       lucideUserCog,
@@ -232,7 +232,7 @@ import { UnlinkChat } from './unlink-chat';
                         >
                           <app-tile
                             settingLead
-                            [icon]="account.systemKind ? iconOf(account.systemKind) : 'lucidePlug'"
+                            [icon]="account.systemKind ? icons[account.systemKind] : otherIcon"
                           />
                           <span settingValue class="text-muted-foreground">
                             @if (status.tone === 'muted') {
@@ -345,7 +345,8 @@ export class MemberPage {
   protected readonly added = addedOn;
   protected readonly statusOf = accountStatus;
   protected readonly isChat = isChatAccount;
-  protected readonly iconOf = systemKindIcon;
+  protected readonly icons = SYSTEM_KIND_ICONS;
+  protected readonly otherIcon = SYSTEM_ICON;
 
   protected readonly member = computed<Member | null>(
     () => this.data.members.items().find((m) => m.userId === this.userId()) ?? null,

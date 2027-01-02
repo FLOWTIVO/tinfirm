@@ -37,7 +37,7 @@ export class SettingsData {
   private readonly current = inject(CurrentCompany);
 
   /** The list and the open section beside each other, or one over the other. */
-  readonly at = listAndPage('', LIST_AND_ITEM);
+  readonly at = listAndPage('', { room: LIST_AND_ITEM });
   /** The open section; a page of a section counts as it: `sign-in/scim`. */
   readonly section = computed(() => this.at.openId()?.split('/')[0] as SectionId | undefined);
   /** The address of the list, which every section leads back to. */

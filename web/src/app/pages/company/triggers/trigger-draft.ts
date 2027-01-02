@@ -291,8 +291,9 @@ function row(
   return holderPrincipalId ? { systemId, accountId, holderPrincipalId } : { systemId, accountId };
 }
 
-function conditionsOf(draft: TriggerDraft): TriggerConditionGroup[] {
-  return draft.conditions
+/** The groups of conditions as the API takes them; one that asks nothing is left out. */
+export function conditionsOf(groups: readonly DraftConditionGroup[]): TriggerConditionGroup[] {
+  return groups
     .map((g) => ({
       statuses: parseList(g.statuses),
       notStatuses: parseList(g.notStatuses),
@@ -319,7 +320,8 @@ export function delivered(source: TriggerSource): boolean {
   return source === 'WEBHOOK' || source === 'FEED';
 }
 
-function eventsOf(draft: TriggerDraft) {
+/** The events a draft fires on, as the server takes them. */
+export function eventsOf(draft: TriggerDraft) {
   if (draft.source === 'SCHEDULE') return [];
   if (draft.source === 'CHANNEL') return [{ event: 'MENTIONED' as const, value: null }];
   // A feed's one event: each new item, which its conditions choose among.
@@ -382,7 +384,7 @@ export function createRequest(draft: TriggerDraft): TriggerCreateRequest {
     events: eventsOf(draft),
     subject: tracker ? draft.subject : 'ANY',
     scope: tracker ? draft.scope.trim() || null : null,
-    conditions: tracker ? conditionsOf(draft) : [],
+    conditions: tracker ? conditionsOf(draft.conditions) : [],
     repeat: tracker ? draft.repeat : 'EVERY_TIME',
     hears: tracker
       ? { triggerIds: draft.hears.triggers.map((t) => t.id), maxRounds: draft.hears.maxRounds }
@@ -668,6 +670,11 @@ export function draftErrors(draft: TriggerDraft, kind?: SystemKind | null): Draf
 export function previewable(draft: TriggerDraft, kind?: SystemKind | null): boolean {
   const errors = draftErrors(draft, kind);
   return !errors.name && !errors.when && !errors.agent && !errors.payer;
+}
+
+/** Another start: a system and its channels belong to one kind of start, so neither stays. */
+export function withSource(draft: TriggerDraft, source: TriggerSource): TriggerDraft {
+  return source === draft.source ? draft : { ...draft, source, systemId: null, channels: [] };
 }
 
 /** The subject kinds a source's system has, keeping the draft's when it is one of them. */

@@ -10,7 +10,7 @@ A host is a company host or a personal host, chosen when it is registered and ne
 
 | | Company host | Personal host |
 |---|---|---|
-| Registered by | An Owner or Admin, on **Runner hosts**, **Register a runner host** | Any member, for themselves, on **Accounts**, **Runner hosts** |
+| Added by | An Owner or Admin, under **Systems**, **Runner hosts**, **Add a runner host** | Any member, for themselves, on their page **You** |
 | Companies | The one it was registered in | Every company its owner belongs to on this Tinfirm, over one connection: one registration serves them all, with shared slots, and follows the owner's memberships |
 | Runs | Any member's turns paid by a budget, through the server's model relay | Only its owner's turns: those paid by a subscription on this host, and those paid by the owner's budget when every account the conversation uses is the owner's own |
 | Credentials on the machine | None. A credential it reports is refused and not stored. | The owner's subscriptions (Claude, ChatGPT) and API keys, which serve only the owner's work |

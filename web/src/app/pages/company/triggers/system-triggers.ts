@@ -11,7 +11,7 @@ import {
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideZap } from '@ng-icons/lucide';
+import { lucideRefreshCw, lucideZap } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { Api } from '../../../api/generated/api';
 import { listSystemPolls, listTriggers } from '../../../api/generated/functions';
@@ -19,8 +19,10 @@ import type { TriggerPoll } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { ListSkeleton } from '../../../shared/list-skeleton';
+import { ROWS } from '../../../shared/place/rows';
 import { Time } from '../../../shared/time';
-import { TriggerStateChips } from './trigger-state-chips';
+import { plural } from '../../../shared/words';
+import { TriggerRow } from './trigger-row';
 
 const POLL_STATUS: Record<TriggerPoll['status'], string> = {
   ACTIVE: 'Read',
@@ -48,132 +50,83 @@ export function pollWith(poll: Pick<TriggerPoll, 'credentialName' | 'holderName'
  */
 @Component({
   selector: 'app-system-triggers',
-  imports: [RouterLink, NgIcon, HlmButton, ListSkeleton, Time, TriggerStateChips],
-  providers: [provideIcons({ lucideZap })],
+  imports: [RouterLink, NgIcon, HlmButton, ListSkeleton, Time, TriggerRow, ...ROWS],
+  providers: [provideIcons({ lucideRefreshCw, lucideZap })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: { class: '@container block', 'data-testid': 'system-triggers' },
   template: `
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="system-triggers-title"
-      data-testid="system-triggers"
-    >
-      <div class="flex flex-col gap-0.5 px-4 py-4 sm:px-5 sm:pt-5">
-        <h2 id="system-triggers-title" class="text-base font-bold">Triggers</h2>
-        <p class="text-muted-foreground text-sm text-pretty">
+    @if (triggers.isLoading() && !triggers.hasValue()) {
+      <app-list-skeleton class="block p-4" [rows]="2" />
+    } @else if (triggers.error()) {
+      <p class="text-muted-foreground p-4 text-sm" role="alert">{{ triggersError() }}</p>
+    } @else if (list().length === 0) {
+      <div class="flex flex-col items-center gap-3 px-6 py-10 text-center">
+        <ng-icon name="lucideZap" size="22" class="text-faint" aria-hidden="true" />
+        <p
+          class="text-muted-foreground max-w-sm text-sm text-pretty"
+          data-testid="system-triggers-empty"
+        >
           @switch (source()) {
             @case ('webhook') {
-              The webhook triggers its deliveries fire, each picking them by event and conditions.
+              No webhook trigger uses {{ name() }}, so a delivery fires nothing yet.
             }
             @case ('feed') {
-              The feed triggers its new items start, each picking them by its conditions. Tinfirm
-              reads {{ name() }} only while one of them is active.
+              No feed trigger reads {{ name() }}, so Tinfirm does not read it yet.
             }
             @case ('chat') {
-              The channel triggers that answer mentions of the bot in {{ name() }}’s channels.
+              No channel trigger answers in {{ name() }} yet.
             }
             @default {
-              The triggers that watch {{ name() }}, and how it is read for them. Each reads it with
-              its own account, never more than that account sees.
+              No trigger watches {{ name() }}, so nothing reads it for changes yet.
             }
           }
         </p>
-      </div>
-      @if (triggers.isLoading() && !triggers.hasValue()) {
-        <div class="px-4 pb-4 sm:px-5"><app-list-skeleton [rows]="1" /></div>
-      } @else if (triggers.error()) {
-        <p class="text-muted-foreground border-t px-4 py-4 text-sm sm:px-5" role="alert">
-          {{ triggersError() }}
-        </p>
-      } @else if (list().length === 0) {
-        <div
-          class="mx-4 mb-4 flex flex-col items-center gap-2.5 rounded-lg border border-dashed px-4 py-6 text-center sm:mx-5 sm:mb-5"
+        <a
+          hlmBtn
+          variant="outline"
+          data-testid="system-new-trigger"
+          [routerLink]="['/c', companyId(), 'triggers', 'new']"
+          >New trigger</a
         >
-          <ng-icon name="lucideZap" size="20" class="text-faint" aria-hidden="true" />
-          <p class="text-muted-foreground text-sm" data-testid="system-triggers-empty">
-            @switch (source()) {
-              @case ('webhook') {
-                No webhook trigger uses {{ name() }}, so a delivery fires nothing yet.
-              }
-              @case ('feed') {
-                No feed trigger reads {{ name() }}, so Tinfirm does not read it yet.
-              }
-              @case ('chat') {
-                No channel trigger answers in {{ name() }} yet.
-              }
-              @default {
-                No trigger watches {{ name() }}, so nothing reads it for changes yet.
-              }
-            }
-          </p>
-          <a
-            hlmBtn
-            variant="outline"
-            size="sm"
-            class="max-sm:h-11"
-            data-testid="system-new-trigger"
-            [routerLink]="['/c', companyId(), 'triggers', 'new']"
-            >New trigger</a
-          >
-        </div>
-      } @else {
-        <ul aria-labelledby="system-triggers-title">
-          @for (t of list(); track t.id) {
-            <li
-              class="flex min-w-0 flex-col gap-1 border-t px-4 py-3 text-sm sm:px-5"
-              [attr.data-trigger]="t.id"
-            >
-              <span class="flex min-w-0 flex-wrap items-center gap-2">
-                <a
-                  class="font-semibold break-words underline-offset-2 hover:underline"
-                  [routerLink]="['/c', companyId(), 'triggers', t.id]"
-                  >{{ t.name }}</a
-                >
-                <app-trigger-state-chips
-                  [status]="t.status"
-                  [pausedReason]="t.pausedReason ?? null"
-                  [waitingReason]="t.waitingReason ?? null"
-                  [shadow]="t.shadow ?? false"
-                />
-              </span>
-              <span class="text-muted-foreground text-xs break-words">{{ t.sentence }}</span>
-            </li>
-          }
-        </ul>
-      }
+      </div>
+    } @else {
+      <app-row-group [count]="list().length" heading="Triggers">
+        @for (t of list(); track t.id) {
+          <li [attr.data-trigger]="t.id">
+            <app-trigger-row [companyId]="companyId()" [trigger]="t" />
+          </li>
+        }
+      </app-row-group>
+    }
 
-      @if (polls().length) {
-        <div class="flex flex-col gap-1.5 border-t px-4 py-4 sm:px-5" data-testid="system-polls">
-          <h3 class="text-sm font-semibold">How it is read</h3>
-          <ul class="flex flex-col gap-2">
-            @for (p of polls(); track p.id) {
-              <li class="flex min-w-0 flex-col gap-0.5 text-xs" [attr.data-poll]="p.id">
-                <span class="text-sm">
-                  {{ pollWith(p) }} · {{ pollStatus[p.status] }} · {{ p.triggerIds.length }}
-                  {{ p.triggerIds.length === 1 ? 'trigger' : 'triggers' }}
-                </span>
-                <span class="text-muted-foreground">
-                  @if (p.lastPolledAt) {
-                    Last read <app-time [value]="p.lastPolledAt" />
-                  } @else {
-                    Not read yet
-                  }
-                  @if (p.rateRemaining !== null && p.rateRemaining !== undefined && p.rateLimit) {
-                    · {{ p.rateRemaining }} of {{ p.rateLimit }} requests left
-                  }
-                  @if (p.backoffUntil) {
-                    · backing off until <app-time [value]="p.backoffUntil" mode="clock" />
-                  }
-                </span>
-                @if (p.lastError) {
-                  <span class="text-destructive break-words">{{ p.lastError }}</span>
+    @if (polls().length) {
+      <app-row-group heading="How it is read" data-testid="system-polls">
+        @for (p of polls(); track p.id) {
+          <li [attr.data-poll]="p.id">
+            <div app-setting wrap [opens]="false" [name]="pollWith(p)">
+              <app-tile settingLead icon="lucideRefreshCw" [off]="p.status !== 'ACTIVE'" />
+              <ng-container settingValue>
+                {{ pollStatus[p.status] }} · {{ plural(p.triggerIds.length, 'trigger') }}
+                @if (p.lastPolledAt) {
+                  · last read <app-time [value]="p.lastPolledAt" />
+                } @else {
+                  · not read yet
                 }
-              </li>
-            }
-          </ul>
-        </div>
-      }
-    </section>
+                @if (p.rateRemaining !== null && p.rateRemaining !== undefined && p.rateLimit) {
+                  · {{ p.rateRemaining }} of {{ p.rateLimit }} requests left
+                }
+                @if (p.backoffUntil) {
+                  · backing off until <app-time [value]="p.backoffUntil" mode="clock" />
+                }
+                @if (p.lastError) {
+                  <span class="text-destructive block wrap-anywhere">{{ p.lastError }}</span>
+                }
+              </ng-container>
+            </div>
+          </li>
+        }
+      </app-row-group>
+    }
   `,
 })
 export class SystemTriggers {
@@ -191,6 +144,7 @@ export class SystemTriggers {
 
   protected readonly pollStatus = POLL_STATUS;
   protected readonly pollWith = pollWith;
+  protected readonly plural = plural;
 
   protected readonly triggers = resource({
     params: () => ({ companyId: this.companyId(), systemId: this.systemId() }),

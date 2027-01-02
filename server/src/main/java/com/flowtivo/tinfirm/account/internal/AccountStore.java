@@ -79,6 +79,11 @@ class AccountStore {
             Instant createdAt, Instant updatedAt) {
     }
 
+    /** What a service account borrows on a system, with the credential's state. */
+    record BorrowedRow(UUID servicePrincipalId, UUID systemId, UUID accountId, AccountInfo.Status status,
+            boolean enabled) {
+    }
+
     // ---- Accounts --------------------------------------------------------------------------------------------------
 
     void insert(AccountRow account, @Nullable UUID connectedBy) {
@@ -337,6 +342,23 @@ class AccountStore {
                 + " FROM service_account_credential WHERE company_id = ? AND principal_id = ? ORDER BY system_id")
             .params(companyId, servicePrincipalId)
             .query(AccountStore::lending)
+            .list();
+    }
+
+    /** What each of the service accounts borrows, with the state of each credential. */
+    List<BorrowedRow> borrowedBy(UUID companyId, Collection<UUID> servicePrincipalIds) {
+        if (servicePrincipalIds.isEmpty()) {
+            return List.of();
+        }
+        return jdbc.sql("""
+                SELECT l.principal_id, l.system_id, l.account_id, a.status, a.enabled
+                  FROM service_account_credential l JOIN account a ON a.id = l.account_id
+                 WHERE l.company_id = :companyId AND l.principal_id IN (:ids)""")
+            .param("companyId", companyId)
+            .param("ids", servicePrincipalIds)
+            .query((rs, row) -> new BorrowedRow(rs.getObject("principal_id", UUID.class),
+                    rs.getObject("system_id", UUID.class), rs.getObject("account_id", UUID.class),
+                    AccountInfo.Status.valueOf(rs.getString("status")), rs.getBoolean("enabled")))
             .list();
     }
 

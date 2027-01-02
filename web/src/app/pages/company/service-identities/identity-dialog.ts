@@ -11,8 +11,6 @@ import {
 } from '@angular/core';
 import { form, FormField, maxLength, required, submit } from '@angular/forms/signals';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
@@ -21,9 +19,10 @@ import type { ServiceIdentity, ServiceIdentityUpdateRequest } from '../../../api
 import { mapSubmissionError } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { ErrorAlert } from '../../../shared/error-alert';
-import { firstError } from '../../../shared/forms';
-
-const FORBIDDEN = { 'status:403': 'Only owners and admins can manage service accounts.' };
+import { shownError } from '../../../shared/forms';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
+import { IDENTITY_MESSAGES } from './identity-labels';
 
 /** What a change sends: only what differs. */
 export function identityChanges(
@@ -38,84 +37,76 @@ export function identityChanges(
 }
 
 /**
- * Create a service account, or rename and describe one (the web plan §5, Service identities). A
- * new one is active and usable by the Owner alone until groups are given it.
+ * Creates a service account, or changes its name and what it is for (the web plan §5, Service
+ * identities). A new one is active and usable by the Owner alone until groups are given it.
  */
 @Component({
   selector: 'app-identity-dialog',
-  imports: [
-    FormField,
-    HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
-    HlmInput,
-    HlmSpinner,
-    ErrorAlert,
-  ],
+  imports: [FormField, HlmButton, HlmInput, HlmSpinner, ErrorAlert, ...FIELDS, ...PANEL],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content
-        *hlmDialogPortal="let ctx"
-        class="sm:max-w-md"
-        data-testid="identity-dialog"
-      >
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>
-            {{ identity() ? 'Change ' + identity()!.name : 'New service account' }}
-          </h2>
-          <p hlmDialogDescription>
-            @if (identity()) {
-              What it borrows, who may use it and its budget stay as they are.
-            } @else {
-              An account of the company rather than a person. It never signs in to Tinfirm: it acts
-              only with the credentials systems lend it, which you lend on each system’s page, and
-              pays with its own budget.
-            }
+    <app-panel
+      testId="identity-dialog"
+      width="narrow"
+      [heading]="identity() ? 'Change ' + identity()!.name : 'New service account'"
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form id="identity-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+        <app-error-alert [message]="formError()" />
+        <app-field name="Name" for="identity-name" [error]="shownError(identityForm.name)">
+          <input
+            hlmInput
+            id="identity-name"
+            autocomplete="off"
+            placeholder="Support robot"
+            [formField]="identityForm.name"
+          />
+        </app-field>
+        <app-field
+          name="What it is for"
+          for="identity-description"
+          [error]="shownError(identityForm.description)"
+        >
+          <input
+            hlmInput
+            id="identity-description"
+            autocomplete="off"
+            placeholder="Sorts the bugs of HELP"
+            [formField]="identityForm.description"
+          />
+        </app-field>
+        @if (!identity()) {
+          <p class="text-muted-foreground text-[0.8125rem] text-pretty">
+            Next you lend it an account on each system it acts in.
           </p>
-        </hlm-dialog-header>
-        <form id="identity-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
-          <app-error-alert [message]="formError()" />
-          <div hlmField>
-            <label hlmFieldLabel for="identity-name">Name</label>
-            <input
-              hlmInput
-              id="identity-name"
-              autocomplete="off"
-              placeholder="svc-support"
-              [formField]="identityForm.name"
-            />
-            <hlm-field-error>{{ firstError(identityForm.name) }}</hlm-field-error>
-          </div>
-          <div hlmField>
-            <label hlmFieldLabel for="identity-description">Description</label>
-            <input
-              hlmInput
-              id="identity-description"
-              autocomplete="off"
-              placeholder="What it is for"
-              [formField]="identityForm.description"
-            />
-            <hlm-field-error>{{ firstError(identityForm.description) }}</hlm-field-error>
-          </div>
-        </form>
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="identity-form"
-            data-testid="identity-save"
-            [disabled]="identityForm().submitting()"
-          >
-            @if (identityForm().submitting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            {{ identity() ? 'Save' : 'Create' }}
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+        }
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="open.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="identity-form"
+        class="max-md:flex-1"
+        data-testid="identity-save"
+        [disabled]="identityForm().submitting()"
+      >
+        @if (identityForm().submitting()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        {{ identity() ? 'Save' : 'Create' }}
+      </button>
+    </app-panel>
   `,
 })
 export class IdentityDialog {
@@ -123,11 +114,11 @@ export class IdentityDialog {
   private readonly current = inject(CurrentCompany);
 
   readonly open = model(false);
-  /** The identity to change; null creates one. */
+  /** The service account to change; null creates one. */
   readonly identity = input<ServiceIdentity | null>(null);
   readonly saved = output<ServiceIdentity>();
 
-  protected readonly firstError = firstError;
+  protected readonly shownError = shownError;
   protected readonly model = signal({ name: '', description: '' });
   protected readonly formError = signal<string | null>(null);
   protected readonly identityForm = form(this.model, (path) => {
@@ -176,7 +167,7 @@ export class IdentityDialog {
       } catch (error) {
         const failure = mapSubmissionError(this.identityForm, error, {
           codeFields: { DUPLICATE_SERVICE_IDENTITY_NAME: 'name' },
-          overrides: FORBIDDEN,
+          overrides: IDENTITY_MESSAGES,
         });
         this.formError.set(failure.message);
         return failure.fieldErrors;

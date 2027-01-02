@@ -17,6 +17,7 @@ const REPOSITORIES = `/api/companies/c1/systems/${IDS.github}/repositories`;
 describe('SystemRepositories', () => {
   let fixture: ComponentFixture<SystemRepositories>;
   let http: HttpTestingController;
+  let counts: string[];
 
   async function create(canManage = true, system: ExternalSystem = aSystem()) {
     TestBed.configureTestingModule({
@@ -28,6 +29,8 @@ describe('SystemRepositories', () => {
     fixture.componentRef.setInput('companyId', 'c1');
     fixture.componentRef.setInput('system', system);
     fixture.componentRef.setInput('canManage', canManage);
+    counts = [];
+    fixture.componentInstance.count.subscribe((n) => counts.push(n));
     await settle();
     http.expectOne((r) => r.url === REPOSITORIES).flush({ items: [aSystemRepository()] });
     await settle();
@@ -46,14 +49,14 @@ describe('SystemRepositories', () => {
   it('lists the repositories, with their address and default branch', async () => {
     await create();
     expect(text(el().querySelector('[data-testid="repository-acme/shop"]'))).toContain(
-      'https://github.com/acme/shop · main',
+      'main · https://github.com/acme/shop',
     );
+    expect(counts).toEqual(['1']);
     expect(el().querySelector('button[aria-label="Remove acme/shop"]')).not.toBeNull();
   });
 
   it('is read-only for whoever cannot change it', async () => {
     await create(false);
-    expect(el().querySelector('[data-testid=add-repository]')).toBeNull();
     expect(el().querySelector('button[aria-label="Remove acme/shop"]')).toBeNull();
   });
 
@@ -64,7 +67,7 @@ describe('SystemRepositories', () => {
     ${''}                                     | ${'Enter the repository’s address.'}
   `('refuses "$url" before sending it', async ({ url, error }) => {
     await create();
-    el().querySelector<HTMLButtonElement>('[data-testid=add-repository]')!.click();
+    fixture.componentInstance.openAdd();
     await settle();
     typeInto(overlay().querySelector('#repository-url'), url);
     submitForm(overlay().querySelector('#repository-form'));
@@ -75,7 +78,7 @@ describe('SystemRepositories', () => {
 
   it('adds a repository, and puts a duplicate on its field', async () => {
     await create();
-    el().querySelector<HTMLButtonElement>('[data-testid=add-repository]')!.click();
+    fixture.componentInstance.openAdd();
     await settle();
     typeInto(overlay().querySelector('#repository-url'), 'https://github.com/acme/shop');
     submitForm(overlay().querySelector('#repository-form'));
@@ -84,7 +87,7 @@ describe('SystemRepositories', () => {
       .expectOne((r) => r.url === REPOSITORIES && r.method === 'POST')
       .flush(problem(409, 'DUPLICATE_REPOSITORY'), { status: 409, statusText: 'Conflict' });
     await settle();
-    expect(text(overlay().querySelector('#repository-url')!.closest('[hlmField]'))).toContain(
+    expect(text(overlay().querySelector('#repository-url')!.closest('app-field'))).toContain(
       'This system already lists this repository.',
     );
 
@@ -121,8 +124,6 @@ describe('SystemRepositories', () => {
     http.expectOne(`${REPOSITORIES}/${IDS.shopRepo}`).flush(null);
     await settle();
     fixture.detectChanges();
-    expect(text(el().querySelector('[data-testid=repositories-empty]'))).toBe(
-      'No repositories yet.',
-    );
+    expect(text(el().querySelector('[data-testid=repositories-empty]'))).toBe('No repository yet.');
   });
 });

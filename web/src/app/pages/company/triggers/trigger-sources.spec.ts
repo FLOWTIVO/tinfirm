@@ -225,7 +225,7 @@ describe('channel and webhook triggers (package 5b)', () => {
     let fixture: ComponentFixture<TriggerPage>;
     let http: HttpTestingController;
 
-    async function open(trigger: Trigger) {
+    async function open(trigger: Trigger, tab?: string) {
       TestBed.configureTestingModule({
         imports: [TriggerPage],
         providers: [
@@ -238,8 +238,10 @@ describe('channel and webhook triggers (package 5b)', () => {
       http = TestBed.inject(HttpTestingController);
       fixture = TestBed.createComponent(TriggerPage);
       fixture.componentRef.setInput('triggerId', trigger.id);
+      fixture.componentRef.setInput('tab', tab);
       await serve(http, {
         [`GET /api/companies/c1/triggers/${trigger.id}`]: trigger,
+        [`GET /api/companies/c1/triggers/${trigger.id}/settings`]: anAgentSettings(),
         [`GET /api/companies/c1/triggers/${trigger.id}/firings`]: { items: [] },
         [`GET /api/companies/c1/triggers/${trigger.id}/memory`]: someMemoryNotes({
           inEffect: false,
@@ -254,22 +256,22 @@ describe('channel and webhook triggers (package 5b)', () => {
     afterEach(() => http.verify());
 
     it('shows a channel trigger’s channels, and no run now: a mention fires it', async () => {
-      const el = await open(aChannelTrigger());
-      expect(words(el.querySelector('[data-testid=trigger-meta]'))).toContain('Slack channels');
-      expect(words(el.querySelector('[data-channel=C1]'))).toBe('#support · its default');
-      expect(words(el.querySelector('[data-channel=C2]'))).toContain('the bot cannot use it now');
+      const el = await open(aChannelTrigger(), 'rule');
+      expect(words(el.querySelector('[data-testid=rule-channels]'))).toBe(
+        'Channels #support (its default), #sales (the bot cannot use it now)',
+      );
       expect(el.querySelector('[data-testid=run-now]')).toBeNull();
-      expect(words(el.querySelector('[data-testid=trigger-results]'))).toContain(
-        'Each answer is posted in its thread by the chat’s bot.',
+      expect(words(el.querySelector('[data-testid=rule-results]'))).toBe(
+        'Results Answers in the thread.',
       );
     });
 
     it('shows a webhook trigger’s events and conditions, and no run now', async () => {
-      const el = await open(aWebhookTrigger());
-      expect(words(el.querySelector('[data-testid=trigger-webhook-events]'))).toBe(
-        'CRM hooks delivers issue.created, issue.updated',
+      const el = await open(aWebhookTrigger(), 'rule');
+      expect(words(el.querySelector('[data-testid=rule-when]'))).toBe(
+        'When CRM hooks delivers issue.created or issue.updated',
       );
-      expect(words(el.querySelector('[data-testid=trigger-rule]'))).toContain(
+      expect(words(el.querySelector('[data-testid=rule-only-when]'))).toContain(
         '/issue/priority is one of High, Highest',
       );
       expect(el.querySelector('[data-testid=run-now]')).toBeNull();
@@ -281,15 +283,17 @@ describe('channel and webhook triggers (package 5b)', () => {
           source: 'FEED',
           systemName: 'CVEs',
           events: [{ event: 'DELIVERED', value: null }],
-          webhookConditions: [{ pointer: '/category', op: 'IN', values: ['critical', 'high'] }],
+          webhookConditions: [
+            { pointer: '/category', op: 'IN', values: ['critical', 'high'] },
+            { pointer: '/link', op: 'PRESENT' },
+          ],
         }),
+        'rule',
       );
-      expect(words(el.querySelector('[data-testid=trigger-feed-items]'))).toBe(
-        'CVEs has a new item',
-      );
-      expect(el.querySelector('[data-testid=trigger-webhook-events]')).toBeNull();
-      expect(words(el.querySelector('[data-testid=trigger-rule]'))).toContain(
-        '/category is one of critical, high',
+      expect(words(el.querySelector('[data-testid=rule-when]'))).toBe('When CVEs has a new item');
+      expect(words(el.querySelector('[data-testid=rule-only-when]'))).toContain(
+        // A delivery meets every condition, where one of an issue's groups is enough.
+        '/category is one of critical, high, and /link',
       );
       expect(el.querySelector('[data-testid=run-now]')).toBeNull();
     });

@@ -27,6 +27,7 @@ import {
   submitForm,
   typeInto,
 } from '../../../testing/test-helpers';
+import { words } from '../../../testing/words';
 import {
   asksForCredential,
   newAtRefresh,
@@ -69,20 +70,20 @@ describe('refreshSummary', () => {
 
   it.each`
     case                        | refresh                                                                    | summary
-    ${'nothing new'}            | ${result({})}                                                              | ${'Read the tools again. Nothing was added or removed.'}
-    ${'added and removed'}      | ${result({ added: ['a', 'b'], removed: ['c'] })}                           | ${'Read the tools again. 2 tools added, 1 tool removed.'}
-    ${'a confirmation lost'}    | ${result({ unconfirmed: ['search_notes'] })}                               | ${'Read the tools again. Nothing was added or removed. search_notes changed (description, schema or hints), so its effect needs confirming again.'}
-    ${'two confirmations lost'} | ${result({ unconfirmed: ['a', 'b'] })}                                     | ${'Read the tools again. Nothing was added or removed. a, b changed (description, schema or hints), so their effects need confirming again.'}
-    ${'an unreadable server'}   | ${result({ ok: false, message: 'The server answered 502 to tools/list' })} | ${"Couldn't read the server's tools: The server answered 502 to tools/list. The catalogue stays as it was."}
+    ${'nothing new'}            | ${result({})}                                                              | ${'Nothing was added or removed.'}
+    ${'added and removed'}      | ${result({ added: ['a', 'b'], removed: ['c'] })}                           | ${'2 tools added, 1 tool removed.'}
+    ${'a confirmation lost'}    | ${result({ unconfirmed: ['search_notes'] })}                               | ${'Nothing was added or removed. search_notes changed (description, schema or hints), so its effect needs confirming again.'}
+    ${'two confirmations lost'} | ${result({ unconfirmed: ['a', 'b'] })}                                     | ${'Nothing was added or removed. a, b changed (description, schema or hints), so their effects need confirming again.'}
+    ${'an unreadable server'}   | ${result({ ok: false, message: 'The server answered 502 to tools/list' })} | ${"Couldn't read the server's tools: The server answered 502 to tools/list. The tools stay as they were."}
   `('says $case', ({ refresh, summary }) => {
     expect(refreshSummary(refresh)).toBe(summary);
   });
 
-  it('says the server asks for a credential none was given for, and a refused one', () => {
+  it('says the server asks for an account there was none for, and a refused one', () => {
     const asks = result({ ok: false, credentialRequired: true, message: '401' });
     expect(asksForCredential(asks)).toBe(true);
     expect(refreshSummary(asks)).toBe(
-      'The server asks for a credential, and none was given: you hold no account of your own on it, and it has no working credential to read it with. The catalogue stays as it was.',
+      'The server asks for an account, and there was none: you have none of your own on it, and the company has none that works. The tools stay as they were.',
     );
     const refused = result({
       ok: false,
@@ -92,18 +93,18 @@ describe('refreshSummary', () => {
     });
     expect(asksForCredential(refused)).toBe(false);
     expect(refreshSummary(refused)).toBe(
-      'The server refused the account it was read with: The server answered 401 to initialize. Sign it in again, or store a new token. The catalogue stays as it was.',
+      'The server refused the account it was read with: The server answered 401 to initialize. Sign it in again, or store a new token. The tools stay as they were.',
     );
   });
 
-  it('says what the tools were read with, the credential by the name the server gives', () => {
+  it('says what the tools were read with, the account by the name the server gives', () => {
     expect(
       readWith(
         result({ withAccount: true, credentialId: 'cred-1', credentialName: 'Server token' }),
       ),
-    ).toBe('Read with the credential Server token.');
+    ).toBe('Read with the account Server token.');
     expect(readWith(result({ withAccount: true, credentialId: 'cred-2' }))).toBe(
-      'Read with one of its credentials.',
+      'Read with one of the company’s accounts.',
     );
     expect(readWith(result({ withAccount: true }))).toBe('Read with your own account.');
     expect(readWith(result({}))).toBe('Read without an account.');
@@ -205,91 +206,98 @@ describe('SystemTools', () => {
   }
 
   const el = () => fixture.nativeElement as HTMLElement;
-  const tool = (name: string) => el().querySelector<HTMLElement>(`[data-testid="tool-${name}"]`)!;
-  const text = (node: Element | null | undefined) => node?.textContent?.replace(/\s+/g, ' ').trim();
-
+  const q = (testId: string) => el().querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+  const tool = (name: string) => q(`tool-${name}`)!;
+  const inTool = (name: string, testId: string) =>
+    tool(name).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
   const overlay = () => document.querySelector('.cdk-overlay-container') as HTMLElement;
+  const over = (testId: string) =>
+    document.querySelector<HTMLButtonElement>(`.cdk-overlay-container [data-testid="${testId}"]`);
+  const shownTools = () =>
+    Array.from(el().querySelectorAll('[data-effect]')).map((li) => li.getAttribute('data-testid'));
+
+  /** Opens a tool of the list. */
+  async function openTool(name: string): Promise<void> {
+    inTool(name, 'open-tool')!.click();
+    await settle();
+  }
+
+  /** Reads the server's tools now, as the panel does. */
+  async function readNow(): Promise<void> {
+    if (!over('read-tools')) q('refresh-tools')!.click();
+    await settle();
+    over('read-tools')!.click();
+    await settle();
+  }
 
   afterEach(() => {
     http.verify();
     overlay()?.replaceChildren();
   });
 
-  it('shows a tracker’s fixed tools with their effect and nothing to change', async () => {
+  it('shows a tracker’s fixed tools by what they do, with nothing to change', async () => {
     await create(aSystem(), [
       aSystemTool({ name: 'get_issue', effect: 'READ' }),
-      aSystemTool({ name: 'create_pull_request', effect: 'WRITE' }),
+      aSystemTool({
+        name: 'create_pull_request',
+        effect: 'WRITE',
+        description: 'Opens a pull request from a branch.',
+      }),
     ]);
-    expect(text(tool('get_issue').querySelector('[data-testid=tool-effect]'))).toBe('Reads');
-    expect(text(tool('create_pull_request').querySelector('[data-testid=tool-effect]'))).toBe(
-      'Writes',
-    );
-    expect(text(el().querySelector('[data-testid=tools-handle]'))).toBe('github_…');
-    expect(el().querySelector('[data-testid=refresh-tools]')).toBeNull();
+    expect([...el().querySelectorAll('app-row-group h2')].map((h) => words(h))).toEqual([
+      '1 read',
+      '1 write',
+    ]);
+    expect(words(inTool('get_issue', 'tool-effect'))).toBe('Reads');
+    expect(words(inTool('create_pull_request', 'tool-effect'))).toBe('Writes');
+    expect(q('refresh-tools')).toBeNull();
     expect(el().querySelector('[data-testid^=confirm-]')).toBeNull();
     expect(el().querySelector('hlm-switch')).toBeNull();
+    // It opens with its description and the name a run calls it by.
+    await openTool('create_pull_request');
+    expect(words(over('tool-dialog'))).toContain('Opens a pull request from a branch.');
+    expect(words(over('tool-run-name'))).toBe('github_create_pull_request');
+    expect(over('tool-save')).toBeNull();
   });
 
-  it('shows a tool’s description on expand', async () => {
-    await create(aSystem(), [aSystemTool({ description: 'Opens a pull request from a branch.' })]);
-    const row = tool('create_pull_request').querySelector<HTMLButtonElement>(
-      '#tool-row-create_pull_request',
-    )!;
-    expect(row.getAttribute('aria-expanded')).toBe('false');
-    expect(text(el())).not.toContain('Opens a pull request from a branch.');
-    row.click();
-    await settle();
-    fixture.detectChanges();
-    expect(row.getAttribute('aria-expanded')).toBe('true');
-    expect(text(el().querySelector('#tool-details-create_pull_request'))).toBe(
-      'Opens a pull request from a branch.',
-    );
-  });
-
-  it('lists the MCP tools to confirm first, in orange for whoever manages it, with their hint', async () => {
+  it('lists the MCP tools to confirm first, in orange for whoever manages it', async () => {
     await create(NOTES, CATALOGUE);
-    expect(text(el().querySelector('[data-testid=tools-to-confirm]'))).toBe('2 to confirm');
-    expect(el().querySelector('[data-testid=tools-to-confirm]')?.classList).toContain('text-human');
-    expect(
-      Array.from(el().querySelectorAll('[data-effect]')).map((li) =>
-        li.getAttribute('data-testid'),
-      ),
-    ).toEqual(['tool-search_notes', 'tool-create_note', 'tool-archive_note']);
-    expect(text(el().querySelector('#tools-pending-title'))).toBe('To confirm 2');
-    const search = tool('search_notes');
-    expect(text(search.querySelector('[data-testid=tool-effect]'))).toBe(
-      'Counts as a write until you say',
-    );
-    expect(search.querySelector('[data-testid=tool-effect]')?.classList).toContain('text-human');
-    expect(text(search.querySelector('[data-testid=tool-suggestion]'))).toBe(
-      'Its hints say it only reads.',
-    );
-    const ask = search.querySelector<HTMLButtonElement>('[data-testid=confirm-effect]')!;
-    expect(text(ask)).toBe('Reads or writes?');
-    expect(ask.className).toContain('text-human');
-    // The two choices, the one the hints suggest marked.
-    ask.click();
-    await settle();
-    fixture.detectChanges();
-    expect(ask.getAttribute('aria-expanded')).toBe('true');
-    expect(text(search.querySelector('[data-testid=confirm-READ]'))).toContain(
-      'It only reads Its hints say so',
-    );
-    expect(text(search.querySelector('[data-testid=confirm-WRITE]'))).not.toContain(
-      'Its hints say so',
-    );
-    // A confirmed tool is no longer orange, and one switched off says so.
-    const archive = tool('archive_note');
-    expect(archive.querySelector('[data-testid=tool-effect]')?.classList).not.toContain(
+    expect(shownTools()).toEqual(['tool-search_notes', 'tool-create_note', 'tool-archive_note']);
+    expect(words(q('tools-pending')?.querySelector('h2'))).toBe('2 to confirm');
+    expect(q('tools-pending')?.querySelector('h2')?.parentElement?.className).toContain(
       'text-human',
     );
-    archive.querySelector<HTMLButtonElement>('#tool-row-archive_note')!.click();
+    expect(words(q('tools-pending-note'))).toBe('Until then they count as writes');
+    expect(words(inTool('search_notes', 'confirm-READ'))).toBe('Only reads');
+    expect(words(inTool('search_notes', 'confirm-WRITE'))).toBe('Writes');
+    // A confirmed tool is no longer orange, and one switched off says so.
+    expect(words(q('tools-confirmed')?.querySelector('h2'))).toBe('1 confirmed');
+    expect(
+      tool('archive_note').querySelector('button[role=switch]')?.getAttribute('aria-checked'),
+    ).toBe('false');
+  });
+
+  it('shows three to confirm, and the rest when asked', async () => {
+    const many = ['a', 'b', 'c', 'd', 'e'].map((name) => mcpTool({ name }));
+    await create(NOTES, many);
+    expect(shownTools()).toHaveLength(3);
+    expect(words(q('tools-pending-more'))).toBe('2 more');
+    q('tools-pending-more')!.click();
     await settle();
-    fixture.detectChanges();
-    expect(archive.querySelector('[data-testid=confirm-WRITE]')?.getAttribute('aria-pressed')).toBe(
-      'true',
+    expect(shownTools()).toHaveLength(5);
+  });
+
+  it('finds a tool, among more than ten', async () => {
+    const many = Array.from({ length: 11 }, (_, i) =>
+      mcpTool({ name: `tool_${i}`, effect: 'READ' }),
     );
-    expect(text(archive.querySelector('label[for="tool-enabled-archive_note"]'))).toContain('Off');
+    await create(NOTES, many);
+    typeInto(q('tools-find'), 'tool_7');
+    await settle();
+    expect(shownTools()).toEqual(['tool-tool_7']);
+    typeInto(q('tools-find'), 'nothing');
+    await settle();
+    expect(words(q('tools-none-found'))).toBe('No tool has “nothing” in it.');
   });
 
   it('puts a tool that changed on the server first, and says when it changed', async () => {
@@ -298,60 +306,66 @@ describe('SystemTools', () => {
       confirmationLostAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
     };
     await create(NOTES, [CATALOGUE[0], changed]);
-    expect(
-      Array.from(el().querySelectorAll('[data-effect]')).map((li) =>
-        li.getAttribute('data-testid'),
-      ),
-    ).toEqual(['tool-create_note', 'tool-search_notes']);
-    expect(text(tool('create_note').querySelector('[data-testid=tool-changed]'))).toBe(
-      'Changed on the server 3 hours ago, so it needs confirming again',
-    );
-    expect(tool('search_notes').querySelector('[data-testid=tool-changed]')).toBeNull();
-  });
-
-  it('says when every tool’s effect is confirmed', async () => {
-    await create(NOTES, [CATALOGUE[2]]);
-    expect(el().querySelector('[data-testid=tools-all-confirmed]')).not.toBeNull();
-    expect(el().querySelector('[data-testid=tools-to-confirm]')).toBeNull();
+    expect(shownTools()).toEqual(['tool-create_note', 'tool-search_notes']);
+    expect(words(inTool('create_note', 'tool-changed'))).toBe('Changed on the server 3 hours ago.');
+    expect(inTool('search_notes', 'tool-changed')).toBeNull();
   });
 
   it('keeps an unconfirmed tool neutral for someone who cannot confirm it', async () => {
     await create(NOTES, CATALOGUE, false);
     expect(el().querySelector('.text-human')).toBeNull();
     expect(el().querySelector('[data-testid^=confirm-]')).toBeNull();
-    expect(el().querySelector('[data-testid=refresh-tools]')).toBeNull();
+    expect(q('refresh-tools')).toBeNull();
+    expect(words(q('tools-all')?.querySelector('h2'))).toBe('3 tools');
+    expect(words(inTool('search_notes', 'tool-effect'))).toBe('Counts as a write');
   });
 
-  it.each`
-    choice     | effect
-    ${'READ'}  | ${'READ'}
-    ${'WRITE'} | ${'WRITE'}
-  `('confirms a tool as $choice', async ({ choice, effect }) => {
+  it.each(['READ', 'WRITE'] as const)('confirms a tool as %s on its row', async (effect) => {
     await create(NOTES, CATALOGUE);
-    tool('search_notes').querySelector<HTMLButtonElement>('[data-testid=confirm-effect]')!.click();
-    await settle();
-    fixture.detectChanges();
-    tool('search_notes')
-      .querySelector<HTMLButtonElement>(`[data-testid=confirm-${choice}]`)!
-      .click();
+    inTool('search_notes', `confirm-${effect}`)!.click();
     await settle();
     const req = http.expectOne(`${TOOLS}/search_notes`);
     expect(req.request.method).toBe('PATCH');
     expect(req.request.body).toEqual({ effect });
     req.flush({ ...CATALOGUE[0], effect });
     await settle();
-    fixture.detectChanges();
     expect(tool('search_notes').getAttribute('data-effect')).toBe(effect);
-    expect(text(el().querySelector('[data-testid=tools-to-confirm]'))).toBe('1 to confirm');
+    expect(words(q('tools-pending')?.querySelector('h2'))).toBe('1 to confirm');
     expect(notify.success).toHaveBeenCalled();
     // It joins the confirmed ones; the focus goes on to the next tool to confirm.
-    expect(tool('search_notes').querySelector('[data-testid=confirm-effect]')).toBeNull();
+    expect(inTool('search_notes', 'confirm-READ')).toBeNull();
     await settle();
-    expect(document.activeElement?.id).toBe('tool-ask-create_note');
+    expect(document.activeElement?.id).toBe('tool-ask-READ-create_note');
+  });
+
+  it('opens a tool with its hints, and saves what it does and whether agents get it', async () => {
+    await create(NOTES, CATALOGUE);
+    await openTool('search_notes');
+    expect(words(over('tool-effect-READ')?.closest('app-option'))).toContain(
+      'Its own hints say this.',
+    );
+    expect(words(over('tool-effect-WRITE')?.closest('app-option'))).not.toContain('Its own hints');
+    overlay().querySelector<HTMLInputElement>('input#tool-effect-READ')!.click();
+    overlay().querySelector<HTMLButtonElement>('#tool-offered')!.click();
+    await settle();
+    over('tool-save')!.click();
+    await settle();
+    const req = http.expectOne(`${TOOLS}/search_notes`);
+    expect(req.request.body).toEqual({ effect: 'READ', enabled: false });
+    req.flush({ ...CATALOGUE[0], effect: 'READ', enabled: false });
+    await settle();
+    expect(tool('search_notes').getAttribute('data-enabled')).toBe('false');
+  });
+
+  it('says when a tool sends no hints, which the server calls unknown', async () => {
+    await create(NOTES, [mcpTool({ name: 'summarise_note', suggestedEffect: 'UNKNOWN' })]);
+    await openTool('summarise_note');
+    expect(words(over('tool-suggestion'))).toBe('It sends no hints.');
+    expect(words(over('tool-dialog'))).not.toContain('Its own hints say this.');
   });
 
   it('switches a tool off, and back when the server refuses', async () => {
-    await create(NOTES, CATALOGUE);
+    await create(NOTES, [mcpTool({ name: 'create_note', effect: 'WRITE' })]);
     const toggle = () =>
       tool('create_note').querySelector<HTMLButtonElement>('button[role=switch]')!;
     toggle().click();
@@ -360,7 +374,6 @@ describe('SystemTools', () => {
       .expectOne(`${TOOLS}/create_note`)
       .flush(problem(403), { status: 403, statusText: 'Forbidden' });
     await settle();
-    fixture.detectChanges();
     expect(toggle().getAttribute('aria-checked')).toBe('true');
     expect(notify.error).toHaveBeenCalled();
 
@@ -368,17 +381,15 @@ describe('SystemTools', () => {
     await settle();
     const req = http.expectOne(`${TOOLS}/create_note`);
     expect(req.request.body).toEqual({ enabled: false });
-    req.flush({ ...CATALOGUE[1], enabled: false });
+    req.flush(mcpTool({ name: 'create_note', effect: 'WRITE', enabled: false }));
     await settle();
-    fixture.detectChanges();
     expect(tool('create_note').getAttribute('data-enabled')).toBe('false');
   });
 
-  it('reads the catalogue again, says what changed and shows the new one', async () => {
+  it('reads the tools again, says what changed and shows them', async () => {
     await create(NOTES, [], true, [], { readAt: null });
-    expect(text(el().querySelector('[data-testid=tools-empty]'))).toContain('No tools read yet');
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
+    expect(words(q('tools-empty'))).toContain('No tools read yet');
+    await readNow();
     http
       .expectOne((r) => r.url === `${TOOLS}/refresh` && r.method === 'POST')
       .flush({
@@ -392,21 +403,17 @@ describe('SystemTools', () => {
     await settle();
     http.expectOne(TOOLS).flush(aCatalogue(CATALOGUE));
     await settle();
-    fixture.detectChanges();
-    expect(text(el().querySelector('[data-testid=refresh-result]'))).toBe(
-      'Read the tools again. 3 tools added. Read without an account.',
-    );
-    expect(el().querySelectorAll('[data-effect]')).toHaveLength(3);
-    // One credential or none: the server chooses, so there is nothing to pick.
-    expect(el().querySelector('#tools-credential')).toBeNull();
+    expect(words(over('refresh-result'))).toBe('3 tools added. Read without an account.');
+    expect(shownTools()).toHaveLength(3);
+    // One account or none: the server chooses, so there is nothing to pick.
+    expect(overlay().querySelector('#tools-credential')).toBeNull();
   });
 
-  it('asks for a credential the server wants, adds one in place and reads the tools with it', async () => {
+  it('asks for an account the server wants, adds one in place and reads the tools with it', async () => {
     await create(NOTES, []);
     const added: SystemCredential[] = [];
     fixture.componentInstance.credentialAdded.subscribe((c) => added.push(c));
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
+    await readNow();
     http.expectOne(`${TOOLS}/refresh`).flush({
       ok: false,
       message: 'The server answered 401 to initialize',
@@ -421,16 +428,10 @@ describe('SystemTools', () => {
     await settle();
     http.expectOne(MINE).flush({ items: [] });
     await settle();
-    fixture.detectChanges();
-    expect(text(el().querySelector('[data-testid=refresh-result]'))).toContain(
-      'The server asks for a credential, and none was given',
-    );
-    // One button to add it, beside the answer.
-    expect(el().querySelectorAll('[data-testid=add-credential-for-tools]')).toHaveLength(1);
-    // The same dialog as the credentials section's, right here.
-    el().querySelector<HTMLButtonElement>('[data-testid=add-credential-for-tools]')!.click();
+    expect(words(over('refresh-result'))).toContain('The server asks for an account');
+    // The same dialog as the accounts' own, right here.
+    over('add-credential-for-tools')!.click();
     await settle();
-    fixture.detectChanges();
     typeInto(overlay().querySelector('#credential-name'), 'Server token');
     typeInto(overlay().querySelector('#credential-token'), 'tok-notes');
     submitForm(overlay().querySelector('#credential-form'));
@@ -450,7 +451,7 @@ describe('SystemTools', () => {
     await settle();
     expect(added.map((c) => c.id)).toEqual(['cred-notes']);
     // Tinfirm does not read it by itself here (the operator switched that off): it is read again at
-    // once, with the new credential.
+    // once, with the new account.
     http.expectOne(TOOLS).flush(aCatalogue([], { readAt: null, nextReadAt: null }));
     await settle();
     const again = http.expectOne((r) => r.url === `${TOOLS}/refresh`);
@@ -468,29 +469,26 @@ describe('SystemTools', () => {
     await settle();
     http.expectOne(TOOLS).flush(aCatalogue([CATALOGUE[0]]));
     await settle();
-    fixture.detectChanges();
-    expect(text(el().querySelector('[data-testid=refresh-result]'))).toBe(
-      'Read the tools again. 1 tool added. Read with the credential Server token.',
-    );
-    expect(el().querySelector('[data-testid=tools-credential-required]')).toBeNull();
+    expect(words(q('refresh-result'))).toBe('1 tool added. Read with the account Server token.');
+    expect(q('tools-credential-required')).toBeNull();
   });
 
-  it('reads the tools with the credential picked, when the system holds several', async () => {
+  it('reads the tools with the account picked, when the system holds several', async () => {
     await create(NOTES, CATALOGUE, true, [
       aSystemCredential({ id: 'cred-a', systemId: NOTES.id, name: 'Read token' }),
       aSystemCredential({ id: 'cred-b', systemId: NOTES.id, name: 'Write token', enabled: false }),
     ]);
-    const select = el().querySelector<HTMLSelectElement>('select#tools-credential')!;
-    expect(Array.from(select.options).map((o) => text(o))).toEqual([
-      'With the usual account',
-      'With Read token',
-      'With Write token (disabled)',
+    q('refresh-tools')!.click();
+    await settle();
+    const select = overlay().querySelector<HTMLSelectElement>('select#tools-credential')!;
+    expect(Array.from(select.options).map((o) => words(o))).toEqual([
+      'The usual account',
+      'Read token',
+      'Write token (disabled)',
     ]);
     select.value = 'cred-a';
     select.dispatchEvent(new Event('change'));
-    await settle();
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
+    await readNow();
     const req = http.expectOne((r) => r.url === `${TOOLS}/refresh`);
     expect(req.request.params.get('credentialId')).toBe('cred-a');
     req.flush({
@@ -506,17 +504,16 @@ describe('SystemTools', () => {
     await settle();
     http.expectOne(TOOLS).flush(aCatalogue(CATALOGUE));
     await settle();
-    fixture.detectChanges();
-    expect(text(el().querySelector('[data-testid=refresh-result]'))).toBe(
-      'Read the tools again. Nothing was added or removed. Read with the credential Read token.',
+    expect(words(over('refresh-result'))).toBe(
+      'Nothing was added or removed. Read with the account Read token.',
     );
   });
 
   it('sends a member to their own account when their own server asks for one', async () => {
-    await create(aPersonalMcpServer(), []);
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
-    http.expectOne(`/api/companies/c1/systems/${aPersonalMcpServer().id}/tools/refresh`).flush({
+    const mine = aPersonalMcpServer();
+    await create(mine, []);
+    await readNow();
+    http.expectOne(`/api/companies/c1/systems/${mine.id}/tools/refresh`).flush({
       ok: false,
       withAccount: false,
       credentialRequired: true,
@@ -526,39 +523,34 @@ describe('SystemTools', () => {
     });
     await settle();
     http
-      .expectOne(`/api/companies/c1/systems/${aPersonalMcpServer().id}/tools`)
+      .expectOne(`/api/companies/c1/systems/${mine.id}/tools`)
       .flush(aCatalogue([], { readAt: null, nextReadAt: null }));
     await settle();
     http.expectOne(MINE).flush({ items: [] });
     await settle();
-    fixture.detectChanges();
-    const asks = el().querySelector('[data-testid=tools-credential-required]');
-    expect(text(asks)).toBe(
-      'Connect your own account on it under Accounts: the tools are then read with it.',
-    );
-    expect(asks?.querySelector('a')?.getAttribute('href')).toBe(
-      `/c/c1/accounts?tab=systems#system-${aPersonalMcpServer().id}`,
-    );
-    expect(el().querySelector('[data-testid=add-credential-for-tools]')).toBeNull();
+    const asks = over('tools-credential-required');
+    expect(words(asks)).toBe('Connect your own account on it: the tools are then read with it.');
+    expect(asks?.querySelector('a')?.getAttribute('href')).toBe(`/c/c1/accounts#system-${mine.id}`);
+    expect(over('add-credential-for-tools')).toBeNull();
   });
 
-  const readLine = () => text(el().querySelector('[data-testid=tools-read]'));
+  const readLine = () => words(q('tools-read'));
 
   it('says when the tools were read, and when Tinfirm reads them again by itself (ADR-0134)', async () => {
     await create(NOTES, CATALOGUE);
     expect(readLine()).toBe('Last read 1 hour ago. Tinfirm reads them again by itself in 5 hours.');
-    expect(el().querySelector('[data-testid=tools-read-error]')).toBeNull();
+    expect(q('tools-read-error')).toBeNull();
   });
 
   it('says why the last read failed, to whoever manages the server alone', async () => {
     const failed = { readError: 'Notes refused the credential: The server answered 401' };
     await create(NOTES, CATALOGUE, true, [], failed);
-    expect(text(el().querySelector('[data-testid=tools-read-error]'))).toBe(
+    expect(words(q('tools-read-error'))).toBe(
       'Tinfirm couldn’t read the tools at its last try, so they stay as they were. Notes refused the credential: The server answered 401.',
     );
     fixture.componentRef.setInput('canManage', false);
     await settle();
-    expect(el().querySelector('[data-testid=tools-read-error]')).toBeNull();
+    expect(q('tools-read-error')).toBeNull();
   });
 
   it('follows a read that is due until the tools are there', async () => {
@@ -569,9 +561,7 @@ describe('SystemTools', () => {
       let read = 0;
       fixture.componentInstance.catalogueRead.subscribe(() => read++);
       expect(readLine()).toBe('Tinfirm is reading the tools from the server…');
-      expect(text(el().querySelector('[data-testid=tools-empty]'))).toBe(
-        'Its tools appear here in a moment.',
-      );
+      expect(words(q('tools-empty'))).toBe('Its tools appear here in a moment.');
       vi.advanceTimersByTime(3000);
       await settle();
       http.expectOne(TOOLS).flush(aCatalogue([], due));
@@ -639,11 +629,11 @@ describe('SystemTools', () => {
     http.expectOne(MINE).flush({ items: [] });
     await settle();
     fixture.detectChanges();
-    expect(readLine()).toBe('');
-    expect(text(el().querySelector('[data-testid=tools-empty]'))).toBe(
-      'No tools read yet. Notes asks for an account. With a credential of the company’s, Tinfirm reads its tools by itself; with your own account, when you open them here. Add a credential',
+    expect(readLine() ?? '').toBe('');
+    expect(words(q('tools-empty'))).toBe(
+      'No tools read yet. Notes asks for an account. With one of the company’s, Tinfirm reads its tools by itself; with your own account, when you open them here. Add an account Read them now',
     );
-    el().querySelector<HTMLButtonElement>('[data-testid=add-credential-for-tools]')!.click();
+    q('add-credential-for-tools')!.click();
     await settle();
     fixture.detectChanges();
     typeInto(overlay().querySelector('#credential-name'), 'Server token');
@@ -673,13 +663,13 @@ describe('SystemTools', () => {
     http.expectOne(MINE).flush({ items: [] });
     await settle();
     fixture.detectChanges();
-    const empty = el().querySelector('[data-testid=tools-empty]');
-    expect(text(empty)).toBe(
+    const empty = q('tools-empty');
+    expect(words(empty)).toContain(
       'No tools read yet. Connect your account on it, and Tinfirm reads them with it by itself.',
     );
     expect(
       empty?.querySelector('[data-testid=connect-account-for-tools]')?.getAttribute('href'),
-    ).toBe(`/c/c1/accounts?tab=systems#system-${aPersonalMcpServer().id}`);
+    ).toBe(`/c/c1/accounts#system-${aPersonalMcpServer().id}`);
   });
 
   describe('of a company’s server only the reader has an account on', () => {
@@ -719,11 +709,9 @@ describe('SystemTools', () => {
       http.match(MINE).forEach((again) => again.flush(own));
       await settle();
       fixture.detectChanges();
-      expect(text(el().querySelector('[data-testid=refresh-result]'))).toBe(
-        'Read the tools again. 1 tool added. Read with your own account.',
-      );
+      expect(words(q('refresh-result'))).toBe('1 tool added. Read with your own account.');
       expect(readLine()).toBe(
-        'Last read 1 hour ago. Notes has no working credential to read them with, so your own account reads them when you open them here, once a day.',
+        'Last read 1 hour ago. The company has no working account on Notes to read them with, so your own reads them when you open them here, once a day.',
       );
       http.expectNone(`${TOOLS}/refresh`);
     });
@@ -751,8 +739,7 @@ describe('SystemTools', () => {
 
   it('says how long to wait when the tools were read within the minute', async () => {
     await create(NOTES, CATALOGUE);
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
+    await readNow();
     http
       .expectOne(`${TOOLS}/refresh`)
       .flush(
@@ -768,8 +755,7 @@ describe('SystemTools', () => {
 
   it('says a refused refresh in words', async () => {
     await create(NOTES, CATALOGUE);
-    el().querySelector<HTMLButtonElement>('[data-testid=refresh-tools]')!.click();
-    await settle();
+    await readNow();
     http
       .expectOne(`${TOOLS}/refresh`)
       .flush(problem(409, 'SYSTEM_PAUSED'), { status: 409, statusText: 'Conflict' });

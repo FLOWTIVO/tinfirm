@@ -1,114 +1,176 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  computed,
+  effect,
+  inject,
+  resource,
+  signal,
+  untracked,
+} from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideIdCard, lucidePlus } from '@ng-icons/lucide';
+import { lucideIdCard, lucidePlus } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
 import { Api } from '../../../api/generated/api';
 import { listServiceIdentities } from '../../../api/generated/functions';
 import type { ServiceIdentity } from '../../../api/generated/models';
+import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
-import { Notify } from '../../../core/notify';
-import { pagedResource } from '../../../core/paged-resource';
+import { listAndPage } from '../../../core/list-and-page';
+import { ListChanges } from '../../../core/list-changes';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { LoadMore } from '../../../shared/load-more';
-import { PageHeader } from '../../../shared/page-header';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
 import { IdentityDialog } from './identity-dialog';
-import { identityUsers } from './identity-labels';
-import { IdentityStatusChip } from './identity-status-chip';
+import { actsInLine, type IdentityStanding, identityState, identityUsers } from './identity-labels';
 
 const PAGE_SIZE = 200;
 
+const HEADINGS: readonly { readonly standing: IdentityStanding; readonly heading: string }[] = [
+  { standing: 'NEEDS_YOU', heading: 'Needs you' },
+  { standing: 'ACTIVE', heading: 'Active' },
+  { standing: 'SUSPENDED', heading: 'Suspended' },
+];
+
 /**
  * The company's service accounts, as the web app calls service identities (the web plan §3 and §5;
- * ADR-0072): accounts of the company rather than a person, which act with the credentials systems
- * lend them and pay with their own budget, and who may use each. Each opens its page. Lending a
- * credential is done on each system's page, under Credentials.
+ * ADR-0072, ADR-0146), for OWNER and ADMIN: accounts of the company rather than a person, which act
+ * with what systems lend them and pay with their own budget. Those that borrow an account to sign in
+ * again come first. The page is the parent of a service account's page, which opens beside it from
+ * 90rem.
  */
 @Component({
   selector: 'app-service-identities',
   imports: [
     RouterLink,
+    RouterOutlet,
     NgIcon,
     HlmButton,
     HlmEmptyImports,
     ErrorState,
     IdentityDialog,
-    IdentityStatusChip,
+    ListAndPageFrame,
     ListSkeleton,
-    LoadMore,
-    PageHeader,
+    PlacePage,
+    ...ROWS,
   ],
-  providers: [provideIcons({ lucideChevronRight, lucideIdCard, lucidePlus })],
+  providers: [provideIcons({ lucideIdCard, lucidePlus })],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex flex-col gap-5' },
+  host: { class: 'flex min-h-0 flex-1 flex-col' },
   template: `
-    <app-page-header
-      title="Service accounts"
-      description="Accounts of the company rather than a person: they act with the credentials systems lend them, in the triggers of whoever may use them, and pay with their own budget. Credentials are lent on each system’s page."
-    >
-      <button hlmBtn type="button" data-testid="new-identity" (click)="dialogOpen.set(true)">
-        <ng-icon name="lucidePlus" aria-hidden="true" />
-        New service account
-      </button>
-    </app-page-header>
+    @let companyId = current.id() ?? '';
+    @let beside = at.beside() && !!at.openId();
+    @let small = phone() || beside;
+    <app-list-and-page [at]="at">
+      <app-place-page
+        list
+        id="systems"
+        [beside]="beside"
+        [heading]="beside ? 'Service accounts' : undefined"
+      >
+        <button
+          hlmBtn
+          pageActions
+          type="button"
+          data-testid="new-identity"
+          [variant]="small ? 'ghost' : 'default'"
+          [size]="small ? 'icon' : 'default'"
+          [class]="small ? 'text-primary text-xl' : ''"
+          [attr.aria-label]="small ? 'New service account' : null"
+          (click)="dialogOpen.set(true)"
+        >
+          <ng-icon name="lucidePlus" aria-hidden="true" />
+          @if (!small) {
+            New service account
+          }
+        </button>
 
-    @if (identities.firstLoad()) {
-      <app-list-skeleton [rows]="3" />
-    } @else if (identities.failed()) {
-      <app-error-state
-        [error]="identities.error()"
-        heading="Couldn't load the service accounts"
-        (retry)="identities.retry()"
-      />
-    } @else if (identities.empty()) {
-      <div hlmEmpty class="bg-card rounded-xl border border-dashed" data-testid="identities-empty">
-        <div hlmEmptyHeader>
-          <div hlmEmptyMedia variant="icon">
-            <ng-icon name="lucideIdCard" aria-hidden="true" />
+        @if (identities.isLoading() && !identities.hasValue()) {
+          <app-list-skeleton class="max-md:p-4" [rows]="4" />
+        } @else if (identities.error(); as error) {
+          <app-error-state
+            class="block max-md:p-4"
+            heading="Couldn't load the service accounts"
+            [error]="error"
+            (retry)="identities.reload()"
+          />
+        } @else if (groups().length === 0) {
+          <div hlmEmpty data-testid="identities-empty">
+            <div hlmEmptyHeader>
+              <div hlmEmptyMedia variant="icon">
+                <ng-icon name="lucideIdCard" aria-hidden="true" />
+              </div>
+              <div hlmEmptyTitle>No service account yet</div>
+              <p hlmEmptyDescription>
+                It acts and pays for the company, so that a trigger does not depend on one person’s
+                account.
+              </p>
+            </div>
+            <div hlmEmptyContent>
+              <button hlmBtn type="button" (click)="dialogOpen.set(true)">
+                <ng-icon name="lucidePlus" aria-hidden="true" />
+                New service account
+              </button>
+            </div>
           </div>
-          <div hlmEmptyTitle>No service accounts yet</div>
-          <p hlmEmptyDescription>
-            Create one, lend it a credential on the page of each system it acts on, then let groups
-            use it for their triggers.
-          </p>
-        </div>
-      </div>
-    } @else {
-      <ul class="bg-card divide-y rounded-xl border" aria-label="Service accounts">
-        @for (identity of identities.items(); track identity.id) {
-          <li>
-            <a
-              class="hover:bg-accent/60 focus-visible:ring-ring/50 flex items-center gap-3 rounded-xl px-4 py-3 outline-none focus-visible:ring-3"
-              [routerLink]="['/c', companyId(), 'service-identities', identity.id]"
-              [attr.data-testid]="'identity-row-' + identity.name"
-            >
-              <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span class="flex min-w-0 flex-wrap items-center gap-2">
-                  <span class="truncate font-semibold">{{ identity.name }}</span>
-                  <app-identity-status-chip [status]="identity.status" />
-                </span>
-                @if (identity.description) {
-                  <span class="text-muted-foreground truncate text-xs">{{
-                    identity.description
-                  }}</span>
+        } @else {
+          <app-sheet>
+            @for (group of groups(); track group.standing) {
+              <app-row-group
+                [heading]="group.heading"
+                [count]="group.listed.length"
+                [attr.data-testid]="'identities-' + group.standing"
+              >
+                @for (item of group.listed; track item.identity.id) {
+                  @let si = item.identity;
+                  @let st = item.state;
+                  <li class="[--row-meta:11rem] [--row-note:20rem]">
+                    <a
+                      app-row
+                      queryParamsHandling="merge"
+                      [attr.data-testid]="'identity-row-' + si.name"
+                      [heading]="si.name"
+                      [off]="st.standing === 'SUSPENDED'"
+                      [selected]="at.openId() === si.id"
+                      [routerLink]="['/c', companyId, 'service-identities', si.id]"
+                    >
+                      <app-tile
+                        rowLead
+                        icon="lucideIdCard"
+                        [off]="st.standing === 'SUSPENDED'"
+                        [tone]="st.tone === 'human' ? 'human' : undefined"
+                      />
+                      <span rowOver>{{ si.description }}</span>
+                      <ng-container rowNote>
+                        @if (st.standing === 'ACTIVE') {
+                          <span data-testid="identity-note" [title]="item.acts">{{
+                            item.acts
+                          }}</span>
+                        } @else {
+                          <app-state data-testid="identity-state" [tone]="st.tone">{{
+                            st.word
+                          }}</app-state>
+                          <span data-testid="identity-note" [title]="st.text">{{ st.text }}</span>
+                        }
+                      </ng-container>
+                      <span rowMeta data-testid="identity-users" [title]="item.users">{{
+                        item.users
+                      }}</span>
+                    </a>
+                  </li>
                 }
-                <span class="text-muted-foreground text-xs">Used by {{ usersOf(identity) }}</span>
-              </span>
-              <ng-icon
-                name="lucideChevronRight"
-                class="text-muted-foreground shrink-0"
-                aria-hidden="true"
-              />
-            </a>
-          </li>
+              </app-row-group>
+            }
+          </app-sheet>
         }
-      </ul>
-      @if (identities.hasMore()) {
-        <app-load-more [list]="identities" buttonClass="self-center" />
-      }
-    }
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
 
     <app-identity-dialog [(open)]="dialogOpen" (saved)="onCreated($event)" />
   `,
@@ -116,27 +178,46 @@ const PAGE_SIZE = 200;
 export class ServiceIdentities {
   private readonly api = inject(Api);
   private readonly router = inject(Router);
-  private readonly notify = inject(Notify);
-  private readonly current = inject(CurrentCompany);
+  protected readonly current = inject(CurrentCompany);
+  protected readonly at = listAndPage('principalId');
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
 
-  protected readonly companyId = this.current.id;
   protected readonly dialogOpen = signal(false);
 
-  protected readonly identities = pagedResource<ServiceIdentity, string>({
-    params: () => this.current.id(),
-    load: (companyId, cursor) =>
-      this.api.invoke(listServiceIdentities, { companyId, limit: PAGE_SIZE, cursor }),
+  protected readonly identities = resource({
+    params: () => (this.at.seen() ? this.current.id() : undefined),
+    loader: ({ params: companyId }) =>
+      loadAll((cursor) =>
+        this.api.invoke(listServiceIdentities, { companyId, limit: PAGE_SIZE, cursor }),
+      ),
   });
 
-  protected usersOf(identity: ServiceIdentity): string {
-    return identityUsers(identity);
+  protected readonly groups = computed(() => {
+    const listed = (this.identities.hasValue() ? this.identities.value() : []).map((identity) => ({
+      identity,
+      state: identityState(identity),
+      acts: actsInLine(identity.actsIn),
+      users: identity.userGroups?.length
+        ? `Used by ${identityUsers(identity)}`
+        : 'Used by the Owner only',
+    }));
+    return HEADINGS.map((h) => ({
+      ...h,
+      listed: listed.filter((l) => l.state.standing === h.standing),
+    })).filter((group) => group.listed.length > 0);
+  });
+
+  constructor() {
+    const changes = inject(ListChanges);
+    effect(() => {
+      if (!changes.count('service-accounts')) return;
+      untracked(() => this.identities.reload());
+    });
   }
 
+  /** Its page opens: what it acts with comes next. */
   protected onCreated(identity: ServiceIdentity): void {
-    this.notify.success(
-      `${identity.name} is created`,
-      'Lend it a credential on the page of each system it acts on.',
-    );
-    void this.router.navigate(['/c', this.companyId(), 'service-identities', identity.id]);
+    this.identities.reload();
+    void this.router.navigate(['/c', this.current.id(), 'service-identities', identity.id]);
   }
 }

@@ -9,16 +9,14 @@ import {
   resource,
   untracked,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideChevronRight, lucideZap } from '@ng-icons/lucide';
 import { Api } from '../../../api/generated/api';
 import { listTriggers } from '../../../api/generated/functions';
 import type { TriggerSummary } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { loadAll } from '../../../core/company-data';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { TriggerStateChips } from './trigger-state-chips';
+import { ROWS } from '../../../shared/place/rows';
+import { TriggerRow } from './trigger-row';
 
 /** A trigger that names a service account, and how. */
 export interface IdentityTrigger {
@@ -40,68 +38,33 @@ export interface IdentityTrigger {
  */
 @Component({
   selector: 'app-identity-triggers',
-  imports: [RouterLink, NgIcon, ListSkeleton, TriggerStateChips],
-  providers: [provideIcons({ lucideChevronRight, lucideZap })],
+  imports: [ListSkeleton, TriggerRow, ...ROWS],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'block' },
+  host: { class: '@container block', 'data-testid': 'identity-triggers' },
   template: `
-    <section
-      class="bg-card flex flex-col gap-3 rounded-xl border p-4 sm:p-5"
-      aria-labelledby="identity-triggers-title"
-      data-testid="identity-triggers"
-    >
-      <div class="flex items-center gap-2">
-        <ng-icon name="lucideZap" class="text-muted-foreground shrink-0" aria-hidden="true" />
-        <h2 id="identity-triggers-title" class="text-base font-bold">Triggers that use it</h2>
-        @if (items().length) {
-          <span class="text-muted-foreground font-mono text-xs tabular-nums">{{
-            items().length
-          }}</span>
-        }
-      </div>
-      @if (found.isLoading() && !found.hasValue()) {
-        <app-list-skeleton [rows]="1" />
-      } @else if (found.error()) {
-        <p class="text-muted-foreground text-sm" role="alert">{{ error() }}</p>
-      } @else if (items().length === 0) {
-        <p class="text-muted-foreground text-sm" data-testid="identity-triggers-empty">
-          No trigger acts through {{ name() }} or pays with its budget.
-        </p>
-      } @else {
-        <ul class="-mx-2 flex flex-col gap-0.5">
-          @for (i of items(); track i.trigger.id) {
-            <li [attr.data-trigger]="i.trigger.id">
-              <a
-                class="hover:bg-accent focus-visible:ring-ring/50 flex min-w-0 items-center gap-2 rounded-[10px] px-2 py-2 text-sm outline-none focus-visible:ring-3"
-                [routerLink]="['/c', companyId(), 'triggers', i.trigger.id]"
-              >
-                <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span class="flex min-w-0 flex-wrap items-center gap-2">
-                    <span class="font-semibold break-words">{{ i.trigger.name }}</span>
-                    <app-trigger-state-chips
-                      [status]="i.trigger.status"
-                      [pausedReason]="i.trigger.pausedReason ?? null"
-                      [waitingReason]="i.trigger.waitingReason ?? null"
-                      [shadow]="i.trigger.shadow ?? false"
-                    />
-                  </span>
-                  <span class="text-muted-foreground text-xs">{{ how(i) }}</span>
-                </span>
-                <ng-icon
-                  name="lucideChevronRight"
-                  class="text-muted-foreground shrink-0"
-                  aria-hidden="true"
-                />
-              </a>
+    @if (found.isLoading() && !found.hasValue()) {
+      <app-list-skeleton class="block p-4" [rows]="2" />
+    } @else if (found.error()) {
+      <p class="text-muted-foreground p-4 text-sm" role="alert">{{ error() }}</p>
+    } @else if (items().length === 0) {
+      <p class="text-muted-foreground p-4 text-sm" data-testid="identity-triggers-empty">
+        No trigger acts through {{ name() }} or pays with its budget.
+      </p>
+    } @else {
+      @for (group of groups(); track group.heading) {
+        <app-row-group [heading]="group.heading" [count]="group.triggers.length">
+          @for (t of group.triggers; track t.id) {
+            <li [attr.data-trigger]="t.id">
+              <app-trigger-row [companyId]="companyId()" [trigger]="t" />
             </li>
           }
-        </ul>
+        </app-row-group>
       }
-      <p class="text-muted-foreground border-t pt-3 text-xs text-pretty">
-        Withdrawing a credential it borrows, or lending it another on that system, pauses these; it
-        cannot be deleted while any is live.
+      <p class="text-muted-foreground border-t px-4 py-3 text-xs text-pretty">
+        Taking back an account it borrows, or lending it another on that system, pauses those that
+        act with it. It cannot be deleted while any is on.
       </p>
-    </section>
+    }
   `,
 })
 export class IdentityTriggers {
@@ -143,6 +106,21 @@ export class IdentityTriggers {
   protected readonly items = computed(() =>
     this.found.hasValue() ? (this.found.value() ?? []) : [],
   );
+  /** By how they use it. */
+  protected readonly groups = computed(() =>
+    [
+      { heading: 'Act and pay with it', fits: (i: IdentityTrigger) => i.acts && i.pays },
+      { heading: 'Act with what it borrows', fits: (i: IdentityTrigger) => i.acts && !i.pays },
+      { heading: 'Paid by its budget', fits: (i: IdentityTrigger) => !i.acts },
+    ]
+      .map(({ heading, fits }) => ({
+        heading,
+        triggers: this.items()
+          .filter(fits)
+          .map((i) => i.trigger),
+      }))
+      .filter((group) => group.triggers.length > 0),
+  );
   protected readonly error = computed(() => problemMessage(this.found.error()));
 
   constructor() {
@@ -151,13 +129,5 @@ export class IdentityTriggers {
       const count = this.items().length;
       untracked(() => this.count.emit(count));
     });
-  }
-
-  protected how(i: IdentityTrigger): string {
-    const parts: string[] = [];
-    if (i.acts) parts.push('acts with what it borrows');
-    if (i.pays) parts.push('paid by its budget');
-    const by = i.trigger.authorName ? ` · by ${i.trigger.authorName}` : '';
-    return `${parts.join(', ')}${by}`.replace(/^./, (c) => c.toUpperCase());
   }
 }

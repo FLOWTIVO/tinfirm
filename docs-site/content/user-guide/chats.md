@@ -38,7 +38,7 @@ Both sides are told. The bot writes **Linked to** your name **in Tinfirm**, with
 | **This link has expired** | Send the bot a direct message again for a new one |
 | **This link was already used** | The same, if your chat account is not linked yet |
 | **This chat user is someone else's** | Another member is linked to it. Nothing was linked |
-| **You are linked to another chat user** | Unlink the other one under **Accounts**, then ask the bot for a new link |
+| **You are linked to another chat user** | Unlink the other one on your page **You**, then ask the bot for a new link |
 | **This link is not for this account** | Sign in as yourself, in the company the link is for |
 | **This link is incomplete** | Open it again from the bot's direct message, in the same browser tab you sign in with |
 
@@ -46,7 +46,7 @@ Confirming uses the link up, whatever the outcome.
 
 ### See and remove your links
 
-On **Accounts**, the **Systems** tab has a **Chats** section with each Slack and Teams system of the company. Each row says **Not linked**, **Linked**, **Linked, not working**, **Signed in** (Slack, after [Sign in to Slack](#let-agents-read-slack-channels-as-you)) or **Sign in again**, with when you linked and your last message.
+Your page **You** has a part **Chats** with each Slack and Teams system of the company. Each line says **Not linked**, **Linked**, **Linked, not working**, **Signed in** (Slack, after [Sign in to Slack](#let-agents-read-slack-channels-as-you)) or **Sign in again**, and opens with when you linked and your last message.
 
 **Unlink** removes the link. The bot refuses your direct messages until you link again; your direct-message conversations stay, readable in Tinfirm. An Owner or Admin can also remove your link, for a chat account that is no longer yours or was taken over. When you leave the company, your links go with your other accounts.
 
@@ -59,7 +59,7 @@ A direct message to the bot is a personal conversation, exactly like one you sta
 When a message starts a conversation, Tinfirm picks the agent in this order:
 
 1. **A handle at the start.** `@dev why does the build fail?` goes to the agent whose handle is `dev`. The handle is taken off the message.
-2. **Your default.** Under **Accounts**, **Systems**, **Chats**, once you are linked, **Your direct messages go to** names one of the agents you use, or **Ask me each time**.
+2. **Your default.** On your page **You**, under **Chats**, once you are linked, **Your direct messages go to** names one of the agents you use, or **Ask me each time**.
 3. **The bot asks.** **Which agent should answer this?** with a button for each agent you use (at most 10), and **Always @…**, which also makes that agent your default. Your message waits an hour for your choice; only you can choose. At most 5 messages wait at once.
 
 If the handle names no agent, an agent you may not use, or a paused one, the bot says so: **No agent is called @dev.**, **You may not use @dev.** or **… is paused.** If you use no agent at all: **You use no agent in Tinfirm yet: ask an admin to share one with you.**
@@ -131,7 +131,7 @@ A button approves for this conversation only. Choices that need more, such as al
 
 A Slack system offers agents one tool, `history`: it reads a channel's latest messages, or a thread's. It never reads with the bot. In your own conversations it reads with your own Slack account, so it sees only what you may see in Slack.
 
-To give agents that account, choose **Sign in to Slack** in the **Chats** section of **Accounts**. Your company's Owners and Admins must have set up Slack's sign-in app first; without it, the button is not there. Signing in also links your chat user, so you need no sign-in link. A sign-in as another Slack user than the one you are linked to is refused.
+To give agents that account, open the Slack system under **Chats** on your page **You** and choose **Sign in to Slack**. Your company's Owners and Admins must have set up Slack's sign-in app first; without it, the button is not there. Signing in also links your chat user, so you need no sign-in link. A sign-in as another Slack user than the one you are linked to is refused.
 
 The agent must also have the Slack system and its `history` tool allowed, like any other tool: [Make and share an agent](agents.md). In a channel trigger's conversation, `history` reads only the thread the agent was asked in, since anyone in the channel can ask.
 

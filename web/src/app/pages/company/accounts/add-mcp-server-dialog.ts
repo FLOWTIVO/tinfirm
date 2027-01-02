@@ -10,19 +10,17 @@ import {
   untracked,
 } from '@angular/core';
 import { form, FormField, maxLength, pattern, required, submit } from '@angular/forms/signals';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmDialogImports } from '@spartan-ng/helm/dialog';
-import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmInput } from '@spartan-ng/helm/input';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import { createSystem } from '../../../api/generated/functions';
 import type { ExternalSystem, SystemCreateRequest } from '../../../api/generated/models';
 import { mapSubmissionError, toProblem } from '../../../api/problem';
-import { firstError } from '../../../shared/forms';
+import { ErrorAlert } from '../../../shared/error-alert';
+import { shownError } from '../../../shared/forms';
+import { FIELDS } from '../../../shared/place/fields';
+import { PANEL } from '../../../shared/place/panel';
 import { credentialRequiredMessage, NoAccountField } from '../systems/no-account-field';
 
 interface ServerModel {
@@ -59,111 +57,108 @@ function addressRefusal(error: unknown): string {
 @Component({
   selector: 'app-add-mcp-server-dialog',
   imports: [
+    ErrorAlert,
     FormField,
-    NgIcon,
-    NoAccountField,
-    HlmAlertImports,
     HlmButton,
-    HlmDialogImports,
-    HlmFieldImports,
     HlmInput,
     HlmSpinner,
+    NoAccountField,
+    ...FIELDS,
+    ...PANEL,
   ],
-  providers: [provideIcons({ lucideCircleAlert })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="open.set(false)">
-      <hlm-dialog-content *hlmDialogPortal="let ctx" class="sm:max-w-lg">
-        <hlm-dialog-header>
-          <h2 hlmDialogTitle>Add your MCP server</h2>
-          <p hlmDialogDescription>
-            Only you see it, and only your own conversations use it. Tinfirm calls it from the
-            server, so its address must be public.
-          </p>
-        </hlm-dialog-header>
-
-        <form
-          id="mcp-server-form"
-          class="flex flex-col gap-4"
-          novalidate
-          (submit)="onSubmit($event)"
+    <app-panel
+      testId="mcp-server-dialog"
+      width="narrow"
+      heading="Add your MCP server"
+      description="Only you see it, and only your own conversations use it."
+      [open]="open()"
+      (closed)="open.set(false)"
+    >
+      <form id="mcp-server-form" class="flex flex-col gap-4" novalidate (submit)="onSubmit($event)">
+        <app-error-alert testId="mcp-server-error" [message]="formError()" />
+        <app-field
+          name="Address"
+          for="mcp-server-url"
+          hint="It must be reachable from the internet, over https."
+          hintId="mcp-server-url-hint"
+          [error]="shownError(serverForm.baseUrl)"
         >
-          @if (formError(); as message) {
-            <div hlmAlert variant="destructive" data-testid="mcp-server-error">
-              <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-              <p hlmAlertDescription class="break-words">{{ message }}</p>
-            </div>
-          }
-          <div hlmField>
-            <label hlmFieldLabel for="mcp-server-name">Name</label>
+          <input
+            hlmInput
+            id="mcp-server-url"
+            type="url"
+            class="font-mono max-md:h-11"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://mcp.example.com/mcp"
+            aria-describedby="mcp-server-url-hint"
+            [formField]="serverForm.baseUrl"
+          />
+        </app-field>
+        <app-field name="Name" for="mcp-server-name" [error]="shownError(serverForm.name)">
+          <input
+            hlmInput
+            id="mcp-server-name"
+            class="max-md:h-11"
+            autocomplete="off"
+            placeholder="My notes"
+            [formField]="serverForm.name"
+          />
+        </app-field>
+        <app-no-account-field
+          fieldId="mcp-server-no-account"
+          [personal]="true"
+          [noAccount]="model().noAccount"
+          (noAccountChange)="setNoAccount($event)"
+        />
+        @if (!model().noAccount) {
+          <app-field
+            name="Header for your token"
+            for="mcp-server-header"
+            hint="You may leave this empty: your token goes as “Authorization: Bearer”."
+            hintId="mcp-server-header-hint"
+            [error]="shownError(serverForm.authHeader)"
+          >
             <input
               hlmInput
-              id="mcp-server-name"
-              autocomplete="off"
-              placeholder="My notes"
-              [formField]="serverForm.name"
-            />
-            <hlm-field-error>{{ firstError(serverForm.name) }}</hlm-field-error>
-          </div>
-          <div hlmField>
-            <label hlmFieldLabel for="mcp-server-url">Address</label>
-            <input
-              hlmInput
-              id="mcp-server-url"
-              type="url"
-              class="font-mono"
+              id="mcp-server-header"
+              class="font-mono max-md:h-11"
               autocomplete="off"
               spellcheck="false"
-              placeholder="https://mcp.example.com/mcp"
-              [formField]="serverForm.baseUrl"
+              placeholder="Authorization"
+              aria-describedby="mcp-server-header-hint"
+              [formField]="serverForm.authHeader"
             />
-            <p hlmFieldDescription>The server’s MCP endpoint (streamable HTTP), over https.</p>
-            <hlm-field-error>{{ firstError(serverForm.baseUrl) }}</hlm-field-error>
-          </div>
-          <app-no-account-field
-            fieldId="mcp-server-no-account"
-            [personal]="true"
-            [noAccount]="model().noAccount"
-            (noAccountChange)="setNoAccount($event)"
-          />
-          @if (!model().noAccount) {
-            <div hlmField>
-              <label hlmFieldLabel for="mcp-server-header">Header for your token (optional)</label>
-              <input
-                hlmInput
-                id="mcp-server-header"
-                class="font-mono"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="Authorization"
-                [formField]="serverForm.authHeader"
-              />
-              <p hlmFieldDescription>
-                Empty: your token goes as <code class="font-mono">Authorization: Bearer</code>. Name
-                another header if the server wants the token there.
-              </p>
-              <hlm-field-error>{{ firstError(serverForm.authHeader) }}</hlm-field-error>
-            </div>
-          }
-        </form>
-
-        <hlm-dialog-footer>
-          <button hlmBtn variant="outline" type="button" hlmDialogClose>Cancel</button>
-          <button
-            hlmBtn
-            type="submit"
-            form="mcp-server-form"
-            data-testid="save-mcp-server"
-            [disabled]="serverForm().submitting()"
-          >
-            @if (serverForm().submitting()) {
-              <hlm-spinner aria-hidden="true" />
-            }
-            Add server
-          </button>
-        </hlm-dialog-footer>
-      </hlm-dialog-content>
-    </hlm-dialog>
+          </app-field>
+        }
+      </form>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        (click)="open.set(false)"
+      >
+        Cancel
+      </button>
+      <button
+        panelFoot
+        hlmBtn
+        type="submit"
+        form="mcp-server-form"
+        class="max-md:flex-1"
+        data-testid="save-mcp-server"
+        [disabled]="serverForm().submitting()"
+      >
+        @if (serverForm().submitting()) {
+          <hlm-spinner aria-hidden="true" />
+        }
+        Add
+      </button>
+    </app-panel>
   `,
 })
 export class AddMcpServerDialog {
@@ -173,7 +168,7 @@ export class AddMcpServerDialog {
   readonly companyId = input.required<string>();
   readonly created = output<ExternalSystem>();
 
-  protected readonly firstError = firstError;
+  protected readonly shownError = shownError;
   protected readonly model = signal<ServerModel>({ ...EMPTY });
   protected readonly serverForm = form(this.model, (path) => {
     required(path.name, { message: 'Name the server.' });
