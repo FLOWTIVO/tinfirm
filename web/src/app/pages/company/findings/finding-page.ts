@@ -4,16 +4,21 @@ import {
   computed,
   inject,
   input,
-  linkedSignal,
   resource,
   signal,
 } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideArrowLeft, lucideScrollText } from '@ng-icons/lucide';
+import { Router, RouterLink } from '@angular/router';
+import { provideIcons } from '@ng-icons/core';
+import {
+  lucideBot,
+  lucideList,
+  lucideMessagesSquare,
+  lucideScrollText,
+  lucideUser,
+  lucideZap,
+} from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmFieldImports } from '@spartan-ng/helm/field';
-import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { HlmTextarea } from '@spartan-ng/helm/textarea';
@@ -21,354 +26,429 @@ import { Api } from '../../../api/generated/api';
 import {
   getRunFinding,
   listRunReviewRules,
+  listSystems,
   setRunFindingStatus,
 } from '../../../api/generated/functions';
-import type { RunFindingStatus } from '../../../api/generated/models';
+import type { AuditEvent, RunFindingStatus } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
+import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { InboxCounts } from '../../../core/inbox-counts';
 import { LicenceState } from '../../../core/licence';
+import { mediaQuery, THREE_COLUMNS } from '../../../core/media-query';
 import { Notify } from '../../../core/notify';
 import { can } from '../../../core/permissions';
-import { actorView, longTime, targetView } from '../../../shared/audit-event-view';
-import { EditionBadge } from '../../../shared/edition-badge';
+import { AuditEntry, type AuditQuickFilter } from '../../../shared/audit-entry';
+import { longTime, shortId, targetView } from '../../../shared/audit-event-view';
+import { auditSentence } from '../../../shared/audit-words';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
-import { formatAbsolute } from '../../../shared/time';
+import { Folded } from '../../../shared/place/folded';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { Fact, ROWS } from '../../../shared/place/rows';
+import { THING } from '../../../shared/place/thing-page';
+import { formatAbsolute, Time } from '../../../shared/time';
+import { FindingDecisions } from './finding-decisions';
+import { factRows, namesSystem } from './finding-facts';
 import {
   agentLabel,
-  factRows,
+  RULE_GLYPHS,
+  ruleIcon,
   SEVERITY_LABELS,
   SEVERITY_TONES,
   STATUS_LABELS,
-  STATUS_TONES,
-  STATUSES,
 } from './findings-view';
-
-const CHIP =
-  'inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-xs font-semibold whitespace-nowrap';
 
 const NOTE_MAX = 500;
 
+/** What the panel asks before a finding is decided, or its note is changed. */
+type Asked = RunFindingStatus | 'NOTE';
+
+const ASKED: Record<Asked, { heading: string; text: string; action: string }> = {
+  CONFIRMED: {
+    heading: 'Confirm the finding',
+    text: 'Confirmed means that it was a real problem. Say what you did about it, if you like.',
+    action: 'Confirm',
+  },
+  FALSE_POSITIVE: {
+    heading: 'Not a problem?',
+    text: 'The finding leaves the open ones. Its rule still checks every run.',
+    action: 'Not a problem',
+  },
+  OPEN: {
+    heading: 'Open it again?',
+    text: 'The finding goes back to the open ones.',
+    action: 'Open it again',
+  },
+  NOTE: { heading: 'Change the note', text: 'The decision stays as it is.', action: 'Save' },
+};
+
 /**
- * One finding of the security review of runs (ADR-0125): the rule that matched and why, the run
- * with its agent, trigger and conversation, the facts the rule kept, the audit events it rests on,
- * and its status with a note. The conversation and its run are links only when the server named
- * the conversation's key: the reader may open them. Otherwise they are ids, as the audit log shows
- * them, and no link.
+ * One finding of the security review of runs (ADR-0125), beside the list from 90rem: what the rule
+ * looks for, the run with its agent and trigger, the facts the rule kept, and the audit entries it
+ * rests on. At its foot it is confirmed or set aside, with a note. The conversation's run is a link
+ * only when the server named the conversation's key: the reader may open it.
  */
 @Component({
   selector: 'app-finding-page',
   imports: [
     RouterLink,
-    NgIcon,
     HlmButton,
     HlmFieldImports,
-    HlmNativeSelectImports,
     HlmSkeleton,
     HlmSpinner,
     HlmTextarea,
-    EditionBadge,
+    AuditEntry,
     ErrorAlert,
     ErrorState,
+    Fact,
+    Folded,
+    Notice,
+    PANEL,
+    ROWS,
+    THING,
+    Time,
   ],
-  providers: [provideIcons({ lucideArrowLeft, lucideScrollText })],
+  providers: [
+    provideIcons({
+      ...RULE_GLYPHS,
+      lucideBot,
+      lucideList,
+      lucideMessagesSquare,
+      lucideScrollText,
+      lucideUser,
+      lucideZap,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
   template: `
-    <div class="flex flex-col gap-4">
-      <a
-        class="text-muted-foreground hover:text-foreground inline-flex min-h-11 items-center gap-1.5 self-start text-sm underline-offset-4 hover:underline sm:min-h-0"
-        [routerLink]="['/c', companyId(), 'findings']"
-      >
-        <ng-icon name="lucideArrowLeft" size="14" aria-hidden="true" />
-        Findings
-      </a>
+    @let company = ['/c', companyId()];
+    <app-thing-page
+      backLabel="the findings"
+      [heading]="view()?.finding?.ruleTitle ?? 'Finding'"
+      [back]="[...company, 'findings']"
+      [beside]="beside()"
+    >
+      @if (view(); as v) {
+        <app-tile thingLead [icon]="v.icon" [tone]="v.tone" />
+      }
+      @if (view(); as v) {
+        <ng-container thingState>
+          <span class="truncate" data-testid="finding-agent">{{ v.agent }}</span>
+          · <app-time mode="short" [value]="v.finding.runEndedAt" />
+        </ng-container>
+      }
 
-      @if (!licensed()) {
-        <h1 class="text-2xl font-bold tracking-tight">Finding</h1>
-        <p
-          class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-pretty"
-          data-testid="findings-edition"
-        >
-          <app-edition-badge feature="RUN_REVIEW" />
-          <span class="min-w-0 flex-1">The findings need a Pro licence.</span>
-        </p>
-      } @else if (finding.isLoading() && !view()) {
-        <div class="flex flex-col gap-3" aria-busy="true">
-          <span class="sr-only" role="status">Loading the finding…</span>
-          <hlm-skeleton class="h-8 w-2/3 max-w-96" />
-          <hlm-skeleton class="h-40 w-full rounded-xl" />
-        </div>
-      } @else if (finding.error()) {
-        <app-error-state
-          [error]="finding.error()"
-          heading="Couldn't load the finding"
-          [messages]="{
-            'status:403': 'Only owners and admins can see the findings.',
-            'status:404': 'There is no such finding in this company.',
-          }"
-          (retry)="finding.reload()"
-        />
-      } @else if (view(); as v) {
-        @let f = v.finding;
-        <header class="flex flex-col gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span [class]="v.severityTone" data-testid="finding-severity"
-              >{{ v.severity }} severity</span
-            >
-            <span [class]="v.statusTone" data-testid="finding-status">{{ v.status }}</span>
-          </div>
-          <h1 class="text-2xl font-bold tracking-tight text-balance">{{ f.ruleTitle }}</h1>
-          <p class="text-muted-foreground m-0 text-sm" data-testid="finding-rule">
-            Rule <span class="font-mono">{{ f.ruleId }}</span> · version {{ f.ruleVersion }}
+      <div class="mx-auto flex w-full max-w-[42.5rem] flex-col gap-5 p-4 md:px-5 md:py-5">
+        @if (!licensed()) {
+          <p class="text-muted-foreground text-sm" data-testid="findings-edition">
+            Findings need a Pro licence.
           </p>
-          @if (v.ruleDescription; as description) {
-            <p class="m-0 max-w-prose text-sm text-pretty" data-testid="finding-rule-description">
-              {{ description }}
-            </p>
-          }
-        </header>
-
-        <section class="bg-card rounded-xl border" aria-labelledby="finding-run-title">
-          <h2 class="px-4 pt-4 pb-3 text-base font-bold sm:px-5" id="finding-run-title">The run</h2>
-          <dl
-            class="grid grid-cols-1 gap-x-4 gap-y-1 border-t px-4 py-4 text-sm sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-y-2.5 sm:px-5"
-          >
-            <dt class="text-muted-foreground">Run</dt>
-            <dd class="m-0 mb-1.5 min-w-0 sm:mb-0" data-testid="finding-run">
-              @if (f.conversationKey) {
-                <a
-                  class="font-mono text-[0.8125rem] break-all underline underline-offset-4"
-                  [routerLink]="['/c', companyId(), 'runs', f.runId]"
-                  >{{ f.runId }}</a
-                >
-              } @else {
-                <span class="font-mono text-[0.8125rem] break-all">{{ f.runId }}</span>
-              }
-              <span class="text-muted-foreground block text-[0.8125rem]"
-                >Ended {{ v.ended }} · found {{ v.detected
-                }}{{ f.jobId ? ', by a rule run over past runs' : '' }}</span
-              >
-            </dd>
-            <dt class="text-muted-foreground">Agent</dt>
-            <dd class="m-0 mb-1.5 min-w-0 sm:mb-0" data-testid="finding-agent">
-              <a
-                class="underline underline-offset-4"
-                [routerLink]="['/c', companyId(), 'agents', f.agentId]"
-                >{{ v.agent }}</a
-              >
-            </dd>
-            <dt class="text-muted-foreground">Trigger</dt>
-            <dd class="m-0 mb-1.5 min-w-0 sm:mb-0" data-testid="finding-trigger">
-              @if (f.triggerId) {
-                <a
-                  class="underline underline-offset-4"
-                  [routerLink]="['/c', companyId(), 'triggers', f.triggerId]"
-                  >{{ f.triggerName || 'Trigger ' + f.triggerId.slice(0, 8) }}</a
-                >
-              } @else {
-                <span class="text-muted-foreground">None: a personal conversation</span>
-              }
-            </dd>
-            <dt class="text-muted-foreground">Conversation</dt>
-            <dd class="m-0 min-w-0" data-testid="finding-conversation">
-              @if (f.conversationKey) {
-                <a
-                  class="font-mono font-semibold underline underline-offset-4"
-                  [routerLink]="['/c', companyId(), 'conversations', f.conversationId]"
-                  >{{ f.conversationKey }}</a
-                >
-              } @else {
-                <span class="font-mono text-[0.8125rem] break-all">{{ f.conversationId }}</span>
-                <span class="text-muted-foreground block text-[0.8125rem] text-pretty"
-                  >You cannot open this conversation or its run. The finding shows nothing of their
-                  content.</span
-                >
-              }
-            </dd>
-          </dl>
-        </section>
-
-        <section class="bg-card rounded-xl border" aria-labelledby="finding-facts-title">
-          <h2 class="px-4 pt-4 pb-3 text-base font-bold sm:px-5" id="finding-facts-title">
-            What the rule found
-          </h2>
-          @if (v.facts.length === 0) {
-            <p class="text-muted-foreground m-0 border-t px-4 py-4 text-sm sm:px-5">
-              The rule kept no facts.
-            </p>
-          } @else {
-            <dl
-              class="grid grid-cols-1 gap-x-4 gap-y-1 border-t px-4 py-4 text-sm sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-y-2.5 sm:px-5"
-              data-testid="finding-facts"
+        } @else if (finding.isLoading() && !view()) {
+          <div class="flex flex-col gap-3" aria-busy="true">
+            <span class="sr-only" role="status">Loading the finding…</span>
+            <hlm-skeleton class="h-14 w-full rounded-[14px]" />
+            <hlm-skeleton class="h-40 w-full rounded-[14px]" />
+          </div>
+        } @else if (finding.error()) {
+          <app-error-state
+            [error]="finding.error()"
+            heading="Couldn't load the finding"
+            [messages]="{
+              'status:403': 'Only owners and admins can see the findings.',
+              'status:404': 'There is no such finding in this company.',
+            }"
+            (retry)="finding.reload()"
+          />
+        } @else if (view(); as v) {
+          @let f = v.finding;
+          @if (v.decided; as decided) {
+            <app-notice
+              data-testid="finding-decided"
+              [tone]="f.status === 'CONFIRMED' ? 'good' : 'muted'"
+              [heading]="decided"
             >
-              @for (fact of v.facts; track fact.key) {
-                <dt class="text-muted-foreground">{{ fact.label }}</dt>
-                <dd class="m-0 mb-1.5 min-w-0 break-words sm:mb-0" [attr.data-fact]="fact.key">
-                  @if (fact.items; as items) {
-                    @if (items.length === 0) {
-                      —
-                    } @else {
-                      <ul class="m-0 list-none p-0">
-                        @for (item of items; track $index) {
-                          <li>{{ item }}</li>
-                        }
-                      </ul>
-                    }
+              @if (f.note) {
+                <span class="wrap-anywhere whitespace-pre-line">{{ f.note }}</span>
+              }
+              <button
+                noticeAction
+                hlmBtn
+                variant="link"
+                size="sm"
+                type="button"
+                class="h-auto! p-0! max-md:-my-3 max-md:min-h-11"
+                data-testid="change-note"
+                (click)="ask('NOTE')"
+              >
+                {{ f.note ? 'Change the note' : 'Add a note' }}
+              </button>
+            </app-notice>
+          }
+          <app-notice data-testid="finding-severity" [tone]="v.tone">
+            <strong class="font-semibold">{{ v.severity }}.</strong> {{ v.about }}
+          </app-notice>
+
+          <section class="flex flex-col gap-2" aria-labelledby="finding-run-title">
+            <h2 id="finding-run-title" [class]="sectionTitle">The run</h2>
+            <app-sheet card>
+              <ul class="divide-y">
+                <li data-testid="finding-run">
+                  @if (f.conversationKey) {
+                    <a
+                      app-setting
+                      icon="lucideMessagesSquare"
+                      [name]="f.conversationKey"
+                      [value]="v.ended"
+                      [routerLink]="[
+                        ...company,
+                        'conversations',
+                        f.conversationId,
+                        'runs',
+                        f.runId,
+                      ]"
+                    ></a>
                   } @else {
-                    {{ fact.value }}
+                    <div
+                      app-setting
+                      wrap
+                      icon="lucideMessagesSquare"
+                      value="You cannot open it or its run. The finding shows nothing of what was said."
+                      [name]="'Conversation ' + short(f.conversationId)"
+                      [opens]="false"
+                      [title]="f.conversationId"
+                    ></div>
                   }
-                </dd>
+                </li>
+                <li data-testid="finding-trigger">
+                  @if (f.triggerId) {
+                    <a
+                      app-setting
+                      icon="lucideZap"
+                      name="Started by a trigger"
+                      [value]="f.triggerName || 'Trigger ' + short(f.triggerId)"
+                      [routerLink]="[...company, 'triggers', f.triggerId]"
+                    ></a>
+                  } @else {
+                    <div
+                      app-setting
+                      icon="lucideUser"
+                      name="Started by a person"
+                      value="In a conversation of their own"
+                      [opens]="false"
+                    ></div>
+                  }
+                </li>
+                <li>
+                  <a
+                    app-setting
+                    icon="lucideBot"
+                    value="Pause it, or change what it may use"
+                    data-testid="finding-agent-link"
+                    [name]="v.agent"
+                    [routerLink]="[...company, 'agents', f.agentId]"
+                  ></a>
+                </li>
+              </ul>
+            </app-sheet>
+          </section>
+
+          <section class="flex flex-col gap-2" aria-labelledby="finding-facts-title">
+            <h2 id="finding-facts-title" [class]="sectionTitle">What the rule saw</h2>
+            <app-sheet card class="px-4 py-2.5">
+              @if (v.facts.length === 0) {
+                <p class="text-muted-foreground py-1 text-sm">The rule kept no facts.</p>
+              } @else {
+                <dl data-testid="finding-facts">
+                  @for (fact of v.facts; track fact.key) {
+                    <div app-fact [name]="fact.label" [attr.data-fact]="fact.key">
+                      @if (fact.items; as items) {
+                        @if (items.length === 0) {
+                          —
+                        } @else {
+                          <ul>
+                            @for (item of items; track $index) {
+                              <li>{{ item }}</li>
+                            }
+                          </ul>
+                        }
+                      } @else {
+                        {{ fact.value }}
+                      }
+                    </div>
+                  }
+                </dl>
+              }
+            </app-sheet>
+          </section>
+
+          <section class="flex flex-col gap-2" aria-labelledby="finding-evidence-title">
+            <h2 id="finding-evidence-title" [class]="sectionTitle">In the audit log</h2>
+            <app-sheet card>
+              <ul class="divide-y">
+                @for (row of v.events; track row.event.id) {
+                  <li data-testid="evidence-event">
+                    <button
+                      app-setting
+                      type="button"
+                      icon="lucideScrollText"
+                      aria-haspopup="dialog"
+                      [name]="row.sentence"
+                      [value]="row.time"
+                      (click)="entry.set(row.event)"
+                    ></button>
+                  </li>
+                } @empty {
+                  <li class="text-muted-foreground px-4 py-3 text-sm" data-testid="no-evidence">
+                    {{ f.evidenceEventIds.length }}
+                    {{ f.evidenceEventIds.length === 1 ? 'entry is' : 'entries are' }} named, and
+                    none can be shown here.
+                  </li>
+                }
+                <li>
+                  <a
+                    app-setting
+                    icon="lucideList"
+                    name="Every entry of this run"
+                    data-testid="finding-audit-link"
+                    [routerLink]="[...company, 'audit']"
+                    [queryParams]="{ targetType: 'run', targetId: f.runId }"
+                  ></a>
+                </li>
+              </ul>
+            </app-sheet>
+          </section>
+
+          <app-folded
+            data-testid="finding-rule"
+            [heading]="'About the rule: version ' + f.ruleVersion"
+          >
+            <dl class="ps-6">
+              <div app-fact name="Rule">
+                <span class="font-mono text-[0.8125rem]">{{ f.ruleId }}</span>
+              </div>
+              @for (fact of v.thresholds; track fact.key) {
+                <div app-fact [name]="fact.label">{{ fact.items?.join(', ') ?? fact.value }}</div>
+              }
+              <div app-fact name="Found">
+                {{ v.detected
+                }}{{ f.jobId ? ', by a check of past runs' : ', after the run ended' }}
+              </div>
+              @if (v.ruleNow; as version) {
+                <div app-fact name="Since then">The rule is now version {{ version }}.</div>
               }
             </dl>
-          }
-        </section>
+          </app-folded>
+        }
+      </div>
 
-        <section
-          class="bg-card overflow-clip rounded-xl border"
-          aria-labelledby="finding-evidence-title"
-        >
-          <div class="flex flex-col gap-3 px-4 pt-4 pb-3.5 sm:flex-row sm:items-start sm:px-5">
-            <div class="min-w-0 flex-1">
-              <h2 class="text-base font-bold" id="finding-evidence-title">Audit entries</h2>
-              <p class="text-muted-foreground mt-0.5 text-sm text-pretty">
-                The entries of the audit log the finding rests on, oldest first.
-              </p>
-            </div>
-            <a
+      @if (view(); as v) {
+        <ng-container thingFoot>
+          <span class="text-muted-foreground flex-1 text-[0.8125rem] max-md:hidden">
+            Everyone who sees findings sees your decision.
+          </span>
+          @for (to of v.decisions; track to; let last = $last) {
+            <button
               hlmBtn
-              variant="outline"
-              size="sm"
-              class="self-start max-sm:h-11"
-              data-testid="finding-audit-link"
-              [routerLink]="['/c', companyId(), 'audit']"
-              [queryParams]="{ targetType: 'run', targetId: f.runId }"
+              type="button"
+              class="max-md:h-[46px] max-md:flex-1"
+              [variant]="last && v.open ? 'default' : 'outline'"
+              [attr.data-testid]="'decide-' + to"
+              (click)="ask(to)"
             >
-              <ng-icon name="lucideScrollText" aria-hidden="true" />
-              All entries of this run
-            </a>
-          </div>
-          @if (v.events.length === 0) {
-            <p
-              class="text-muted-foreground m-0 border-t px-4 py-4 text-sm sm:px-5"
-              data-testid="no-evidence"
-            >
-              {{ f.evidenceEventIds.length }}
-              {{ f.evidenceEventIds.length === 1 ? 'entry is' : 'entries are' }} named, and none can
-              be shown here.
-            </p>
-          } @else {
-            <ul class="m-0 list-none divide-y border-t p-0">
-              @for (row of v.events; track row.event.id) {
-                <li
-                  class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3.5 gap-y-0.5 px-4 py-2.5 text-sm sm:px-5 md:grid-cols-[13rem_minmax(0,1fr)_minmax(0,1.4fr)_auto]"
-                  data-testid="evidence-event"
-                >
-                  <time
-                    class="text-muted-foreground font-mono text-[0.78125rem] tabular-nums max-md:col-span-2"
-                    [attr.datetime]="row.event.occurredAt"
-                    >{{ row.time }}</time
-                  >
-                  <span class="min-w-0 truncate font-mono text-[0.78125rem]">{{
-                    row.event.action
-                  }}</span>
-                  <span
-                    class="text-muted-foreground min-w-0 truncate text-[0.8125rem] max-md:col-span-2 max-md:row-start-3"
-                    >{{ row.actor }}{{ row.detail ? ' · ' + row.detail : '' }}</span
-                  >
-                  <a
-                    class="text-muted-foreground text-end font-mono text-[0.78125rem] tabular-nums underline-offset-4 hover:underline"
-                    [routerLink]="['/c', companyId(), 'audit']"
-                    [queryParams]="{
-                      targetType: row.event.targetType,
-                      targetId: row.event.targetId,
-                    }"
-                    [attr.aria-label]="'Entry ' + row.event.seq + ' in the audit log'"
-                    >#{{ row.event.seq }}</a
-                  >
-                </li>
-              }
-            </ul>
+              {{ asked[to].action }}
+            </button>
           }
-        </section>
-
-        <section class="bg-card rounded-xl border" aria-labelledby="finding-status-title">
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <h2 class="text-base font-bold" id="finding-status-title">Status</h2>
-            <p class="text-muted-foreground mt-0.5 text-sm text-pretty" data-testid="status-set">
-              {{ v.statusLine }}
-            </p>
-          </div>
-          <form
-            class="flex flex-col gap-4 border-t px-4 py-4 sm:px-5"
-            data-testid="status-form"
-            (submit)="$event.preventDefault(); save()"
-          >
-            <div hlmField class="max-w-xs">
-              <label hlmFieldLabel for="finding-status-select">Status</label>
-              <hlm-native-select
-                selectId="finding-status-select"
-                [value]="status()"
-                (valueChange)="setStatus($event)"
-              >
-                @for (option of statuses; track option) {
-                  <option [value]="option" [selected]="status() === option">
-                    {{ statusLabels[option] }}
-                  </option>
-                }
-              </hlm-native-select>
-            </div>
-            <div hlmField>
-              <label hlmFieldLabel for="finding-note">Note</label>
-              <textarea
-                hlmTextarea
-                rows="3"
-                class="min-h-20"
-                id="finding-note"
-                aria-describedby="finding-note-hint"
-                [attr.maxlength]="noteMax"
-                [value]="note()"
-                (input)="note.set($any($event.target).value)"
-              ></textarea>
-              <p hlmFieldDescription id="finding-note-hint">
-                Optional, up to {{ noteMax }} characters. Kept on the finding, never in the audit
-                log. Write nothing of the conversation’s content here.
-              </p>
-            </div>
-            <app-error-alert [message]="saveError()" testId="status-error" />
-            <div>
-              <button
-                hlmBtn
-                type="submit"
-                class="max-sm:h-11 max-sm:w-full"
-                data-testid="save-status"
-                [disabled]="saving() || !changed()"
-              >
-                @if (saving()) {
-                  <hlm-spinner aria-hidden="true" />
-                }
-                Save
-              </button>
-            </div>
-          </form>
-        </section>
+        </ng-container>
       }
-    </div>
+    </app-thing-page>
+    <app-audit-entry
+      filterable
+      [event]="entry()"
+      (filterBy)="showOnly($event)"
+      (closed)="entry.set(null)"
+    />
+
+    @let question = asked[asking() ?? last];
+    <app-panel
+      width="narrow"
+      testId="decide-finding"
+      [open]="asking() !== null"
+      [heading]="question.heading"
+      [description]="question.text"
+      (closed)="asking.set(null)"
+    >
+      <form
+        id="decide-finding-form"
+        class="flex flex-col gap-3"
+        (submit)="$event.preventDefault(); save()"
+      >
+        <div hlmField>
+          <label hlmFieldLabel for="finding-note">Note</label>
+          <textarea
+            hlmTextarea
+            rows="3"
+            class="min-h-20 max-md:text-base"
+            id="finding-note"
+            aria-describedby="finding-note-hint"
+            [attr.maxlength]="noteMax"
+            [value]="note()"
+            (input)="note.set($any($event.target).value)"
+          ></textarea>
+          <p hlmFieldDescription id="finding-note-hint">
+            Optional. It stays with the finding, so write nothing of what was said in the
+            conversation.
+          </p>
+        </div>
+        <app-error-alert [message]="saveError()" testId="status-error" />
+      </form>
+      <ng-container panelFoot>
+        <button
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="max-md:flex-1"
+          (click)="asking.set(null)"
+        >
+          Cancel
+        </button>
+        <button
+          hlmBtn
+          type="submit"
+          form="decide-finding-form"
+          class="max-md:flex-1"
+          data-testid="save-status"
+          [disabled]="saving()"
+        >
+          @if (saving()) {
+            <hlm-spinner aria-hidden="true" />
+          }
+          {{ question.action }}
+        </button>
+      </ng-container>
+    </app-panel>
   `,
 })
 export class FindingPage {
   private readonly api = inject(Api);
+  private readonly router = inject(Router);
   private readonly current = inject(CurrentCompany);
   private readonly licence = inject(LicenceState);
   private readonly notify = inject(Notify);
   private readonly inbox = inject(InboxCounts);
+  private readonly list = inject(FindingDecisions, { optional: true });
 
   /** From the route. */
   readonly findingId = input.required<string>();
 
-  protected readonly statuses = STATUSES;
-  protected readonly statusLabels = STATUS_LABELS;
   protected readonly noteMax = NOTE_MAX;
+  protected readonly asked = ASKED;
+  protected readonly short = shortId;
+  protected readonly beside = mediaQuery(THREE_COLUMNS);
+  protected readonly sectionTitle =
+    'text-muted-foreground text-[0.8125rem] leading-[1.125rem] font-semibold';
 
   protected readonly companyId = this.current.id;
   protected readonly licensed = computed(() => this.licence.has('RUN_REVIEW'));
@@ -384,89 +464,134 @@ export class FindingPage {
     loader: ({ params }) => this.api.invoke(getRunFinding, params),
   });
 
-  /** The rules, for the description of the finding's rule as it is now. */
+  /** The rules, for what the finding's rule looks for. */
   private readonly ruleList = resource({
     params: () => this.scope(),
     loader: ({ params: companyId }) => this.api.invoke(listRunReviewRules, { companyId }),
   });
 
+  /** The systems' names, only for a finding whose facts name one by its id. */
+  private readonly systemList = resource({
+    params: () =>
+      this.finding.hasValue() && namesSystem(this.finding.value()?.facts)
+        ? this.scope()
+        : undefined,
+    loader: ({ params: companyId }) =>
+      loadAll((cursor) => this.api.invoke(listSystems, { companyId, limit: 100, cursor })),
+  });
+  private readonly systems = computed(
+    () =>
+      new Map(
+        (this.systemList.hasValue() ? (this.systemList.value() ?? []) : []).map((s) => [
+          s.id,
+          s.name,
+        ]),
+      ),
+  );
+
   protected readonly view = computed(() => {
     const finding = this.finding.hasValue() ? this.finding.value() : undefined;
     if (!finding) return null;
     const rules = this.ruleList.hasValue() ? (this.ruleList.value() ?? []) : [];
+    const rule = rules.find(({ id }) => id === finding.ruleId);
     const who = finding.statusByName ?? (finding.statusBy ? 'someone who is gone' : null);
+    const others: Record<RunFindingStatus, readonly RunFindingStatus[]> = {
+      OPEN: ['FALSE_POSITIVE', 'CONFIRMED'],
+      CONFIRMED: ['FALSE_POSITIVE', 'OPEN'],
+      FALSE_POSITIVE: ['OPEN', 'CONFIRMED'],
+    };
     return {
       finding,
+      icon: ruleIcon(finding.ruleId),
       severity: SEVERITY_LABELS[finding.severity],
-      severityTone: `${CHIP} ${SEVERITY_TONES[finding.severity]}`,
-      status: STATUS_LABELS[finding.status],
-      statusTone: `${CHIP} ${STATUS_TONES[finding.status]}`,
-      ruleDescription: rules.find((rule) => rule.id === finding.ruleId)?.description ?? null,
+      tone: SEVERITY_TONES[finding.severity],
+      about: rule?.description ?? 'The rule that found it is gone.',
       agent: agentLabel(finding),
-      ended: formatAbsolute(finding.runEndedAt),
+      ended: `Its run ended ${formatAbsolute(finding.runEndedAt)}`,
       detected: formatAbsolute(finding.detectedAt),
-      facts: factRows(finding.facts),
-      events: (finding.evidenceEvents ?? []).map((event) => {
-        const target = targetView(event);
-        const tool = event.details?.['tool'];
-        return {
-          event,
-          time: longTime(event.occurredAt),
-          actor: actorView(event.actor).name,
-          detail:
-            typeof tool === 'string' && tool
-              ? tool
-              : target
-                ? `${target.noun}${target.name ? ' ' + target.name : ''}`
-                : '',
-        };
-      }),
-      statusLine:
-        finding.statusAt && who
-          ? `${STATUS_LABELS[finding.status]}, set by ${who} on ${formatAbsolute(finding.statusAt)}.`
-          : 'Open: nobody has looked at it yet.',
+      facts: factRows(finding.facts, (id) => this.systems().get(id) ?? null),
+      thresholds: factRows(rule?.thresholds),
+      ruleNow: rule && rule.version !== finding.ruleVersion ? rule.version : null,
+      events: (finding.evidenceEvents ?? []).map((event) => ({
+        event,
+        sentence: auditSentence(event, targetView(event)),
+        time: longTime(event.occurredAt),
+      })),
+      open: finding.status === 'OPEN',
+      decisions: others[finding.status],
+      decided:
+        finding.status === 'OPEN'
+          ? null
+          : `${STATUS_LABELS[finding.status]}${who ? `, says ${who}` : ''}${
+              finding.statusAt ? `, ${formatAbsolute(finding.statusAt)}` : ''
+            }`,
     };
   });
 
-  /** The form starts from the finding as it is, again each time it is read. */
-  protected readonly status = linkedSignal<RunFindingStatus>(
-    () => this.view()?.finding.status ?? 'OPEN',
-  );
-  protected readonly note = linkedSignal(() => this.view()?.finding.note ?? '');
-  protected readonly changed = computed(() => {
-    const finding = this.view()?.finding;
-    return (
-      !!finding && (this.status() !== finding.status || this.note().trim() !== (finding.note ?? ''))
-    );
-  });
+  // --- What the audit log holds ----------------------------------------------------------------------
+
+  /** The entry open in a panel. */
+  protected readonly entry = signal<AuditEvent | null>(null);
+
+  /** "Show only" on an entry: the log itself, filtered so. */
+  protected showOnly(filter: AuditQuickFilter): void {
+    void this.router.navigate(['/c', this.companyId(), 'audit'], { queryParams: filter });
+  }
+
+  // --- Deciding -----------------------------------------------------------------------------------
+
+  /** What the panel asks; `last` keeps its words while it closes. */
+  protected readonly asking = signal<Asked | null>(null);
+  protected last: Asked = 'CONFIRMED';
+  protected readonly note = signal('');
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
 
-  protected setStatus(value: string | null | undefined): void {
-    const status = STATUSES.find((s) => s === value);
-    if (status) this.status.set(status);
+  protected ask(asked: Asked): void {
+    this.last = asked;
+    this.note.set(this.view()?.finding.note ?? '');
+    this.saveError.set(null);
+    this.asking.set(asked);
   }
 
   protected async save(): Promise<void> {
     const companyId = this.scope();
-    if (!companyId || this.saving() || !this.changed()) return;
+    const asked = this.asking();
+    const before = this.view()?.finding;
+    if (!companyId || !asked || !before || this.saving()) return;
+    const status = asked === 'NOTE' ? before.status : asked;
     this.saving.set(true);
     this.saveError.set(null);
     try {
       const saved = await this.api.invoke(setRunFindingStatus, {
         companyId,
-        findingId: this.findingId(),
-        body: { status: this.status(), note: this.note().trim() || null },
+        findingId: before.id,
+        body: { status, note: this.note().trim() || null },
       });
       // The answer may leave the audit entries out: keep those already read.
-      const before = this.finding.hasValue() ? this.finding.value() : undefined;
       this.finding.set({
         ...saved,
-        evidenceEvents: saved.evidenceEvents ?? before?.evidenceEvents,
+        evidenceEvents: saved.evidenceEvents ?? before.evidenceEvents,
       });
+      this.asking.set(null);
       // An open serious finding is in the inbox: its count follows the status.
       if (saved.severity === 'HIGH') this.inbox.refresh();
-      this.notify.success(`The finding is ${STATUS_LABELS[saved.status].toLowerCase()}`);
+      this.list?.made.update((n) => n + 1);
+      this.notify.success(
+        asked === 'NOTE'
+          ? 'The note is saved'
+          : {
+              OPEN: 'The finding is open again',
+              CONFIRMED: 'Confirmed',
+              FALSE_POSITIVE: 'Set aside',
+            }[asked],
+      );
+      // Decided over the list, the finding gives way to the next one there.
+      if (before.status === 'OPEN' && status !== 'OPEN' && !this.beside()) {
+        void this.router.navigate(['/c', companyId, 'findings'], {
+          queryParamsHandling: 'preserve',
+        });
+      }
     } catch (error) {
       this.saveError.set(
         problemMessage(error, {

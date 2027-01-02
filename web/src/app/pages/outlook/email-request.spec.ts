@@ -38,6 +38,7 @@ describe('the request about an email', () => {
   it('asks an investigation not to change code', () => {
     expect(instructionOf('INVESTIGATE')).toContain('Do not change any code');
     expect(instructionOf('DRAFT_REPLY')).toContain('Write only the text of the reply');
+    expect(instructionOf('ISSUE')).toContain('Look first whether there already is one for it');
   });
 
   it('cuts a long body to fit one message and says so', () => {
@@ -61,7 +62,7 @@ describe('the request about an email', () => {
 
   it('shows a first message again as its action or the person’s words, without the email', () => {
     expect(describeRequest(emailRequest('INVESTIGATE', EMAIL))).toEqual({
-      text: 'Investigate',
+      text: 'Find the cause in our code',
       aboutEmail: true,
     });
     expect(describeRequest(emailRequest('ASK', EMAIL, 'Which customer is this?'))).toEqual({
@@ -90,7 +91,7 @@ describe('the request about an email', () => {
       '\nAttachments (files of this conversation): invoice.pdf; invoice (2).pdf\n' +
         'Attachments left out: keys.env (it holds a credential)\nHello,',
     );
-    expect(describeRequest(request)).toEqual({ text: 'Summarise', aboutEmail: true });
+    expect(describeRequest(request)).toEqual({ text: 'Summarise it', aboutEmail: true });
     expect(emailRequest('SUMMARISE', EMAIL)).not.toContain('Attachments');
   });
 

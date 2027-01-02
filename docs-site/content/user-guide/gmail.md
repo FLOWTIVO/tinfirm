@@ -20,8 +20,8 @@ The first time, the add-on links the Google account you use in Gmail to your Tin
 
 1. Open an email and choose the Tinfirm icon in Gmail's side panel, on the right. Google first asks you to allow the add-on what it needs (see [What the add-on may do in Gmail](#what-the-add-on-may-do-in-gmail)).
 2. The card names the Google account to link. Choose **Sign in to Tinfirm**. A window opens on Tinfirm: sign in as you always do.
-3. The page asks **Link your Google account to Tinfirm?** It names the Google account, as Google gave its email, and when the link was asked for. Choose **Link to my account** only if you just chose **Sign in to Tinfirm** in Gmail yourself. **It wasn't me** links nothing.
-4. Close the window. The side panel reloads, signed in.
+3. The page asks **Is this you on Gmail?** It names the Google account, as Google gave its email, who you are signed in as, and when the link was asked for. Choose **Yes, link it** only if you just chose **Sign in to Tinfirm** in Gmail yourself. **It wasn't me** links nothing.
+4. The page says **Gmail is linked**. Close the window. The side panel reloads, signed in.
 
 The sign-in link works once, for 10 minutes. Each link is for one company: a Google account is linked to at most one member of a company.
 

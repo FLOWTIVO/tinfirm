@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import {
   afterNextRender,
   ChangeDetectionStrategy,
@@ -17,13 +18,11 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
   lucideBell,
-  lucideBot,
   lucideCheck,
   lucideCircleAlert,
   lucideEyeOff,
   lucideInbox,
   lucideListChecks,
-  lucideMessagesSquare,
   lucideX,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
@@ -42,16 +41,20 @@ import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { InboxCounts } from '../../../core/inbox-counts';
 import { without } from '../../../core/maps';
-import { isBreakGlass, isViewer, managesCompany } from '../../../core/permissions';
+import { LIST_AND_ITEM, mediaQuery } from '../../../core/media-query';
+import { isBreakGlass, isViewer, managesCompany, mayWork } from '../../../core/permissions';
 import { pollWhileVisible } from '../../../core/polling';
 import { ErrorState } from '../../../shared/error-state';
 import { ListSkeleton } from '../../../shared/list-skeleton';
-import { PageHeader } from '../../../shared/page-header';
+import { PANEL } from '../../../shared/place/panel';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { Segmented, type SegmentedOption } from '../../../shared/segmented';
+import { ShadowBadge } from '../../../shared/shadow-badge';
 import { ViewerNotice } from '../../../shared/viewer-notice';
 import { signInReturn } from '../../../shared/sign-in-result';
-import { InboxTriggerItem } from '../triggers/inbox-trigger-item';
-import { InboxNeed } from './inbox-need';
-import { InboxNotice, NOTICE_LINK } from './inbox-notice';
+import { inboxLine } from './inbox-line';
+import { InboxOpen } from './inbox-open';
 import { InboxRow } from './inbox-row';
 import {
   INBOX_GROUPS,
@@ -63,6 +66,7 @@ import {
   inboxGroupOf,
   inboxItemKey,
   inboxRowView,
+  sinceText,
   unlisted,
 } from './inbox-words';
 
@@ -91,365 +95,62 @@ interface DismissedNotice {
   readonly error: string | null;
 }
 
-/** One pill of the row above the groups: all of them, or one group alone. */
-interface InboxPill {
-  readonly group: InboxGroup | null;
-  readonly label: string;
-  readonly count: number | null;
-  readonly human: boolean;
-}
-
-const COUNT =
-  'inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 font-mono text-[0.6875rem] font-medium tabular-nums';
-const COUNT_NEUTRAL = `${COUNT} bg-secondary text-foreground`;
-const COUNT_HUMAN = `${COUNT} bg-human-soft text-human`;
+/** Whether it waits for the reader, and was not settled on this visit. */
+const needsReader = ({ item, done }: InboxEntry) =>
+  !done && INBOX_KIND_GROUPS[item.kind] === 'needs';
 
 /**
- * The inbox, `/c/:companyId/inbox`, every member's home (plan §5): what needs the reader now,
- * longest waiting first, then the turns that stopped, then notices. A row of pills shows all of
- * them or one group alone, with their counts (kept in `?show=`). What needs the reader is one
- * compact orange row each (`InboxNeed`), answered in the row or opened in place as the whole card,
- * one at a time: questions and approvals, accounts to connect, and for admins a service account's
- * account to sign in again or the audit log's failed check. The stopped turns are neutral rows
- * (`InboxRow`: Retry, Continue, why a turn waits and until when); the notices quiet lines
- * (`InboxNotice`, `InboxTriggerItem`). Between them, only while there is one, the calls that need
- * two approvers which the reader approved and may still take back (`APPROVAL_GIVEN`, ADR-0124): grey
- * rows of their own group, "You approved", in no count of what needs the reader. A row the reader settles here collapses to a muted line of
- * what was done, in its place, while the inbox and the sidebar's badge are read again. A notice
- * that only informs is dismissed for the reader alone: it collapses at once to a line with Undo,
- * and the server hides it until its condition changes. Back from a sign-in a Connect card
- * started, the waiting bindings of that system are continued.
+ * The inbox, `/c/:companyId/inbox`, every member's home (plan §5, ADR-0146): what needs the reader
+ * now, longest waiting first, then the turns that stopped, then notices. A row of pills shows all of
+ * them or one group alone, with their counts (kept in `?show=`). Each item is a row (`InboxRow`):
+ * what is answered or read here opens beside the list, where what waits longest is open already, or
+ * over the list on a smaller screen (`InboxOpen`); any other row leads to the page that deals with
+ * it. Between them, only while there is one, the calls that need two approvers which the reader
+ * approved and may still take back (`APPROVAL_GIVEN`, ADR-0124), in no count of what needs them.
+ *
+ * An item the reader settles here collapses to a muted line of what was done, in its place, while the
+ * inbox and the menu's badge are read again; beside the list it says so, and the reader goes on to
+ * the next one themselves, so that no second click lands on an item they have not read. A notice
+ * that only informs is dismissed for the reader alone: it collapses at once to a line with Undo, and
+ * the server hides it until its condition changes. Back from a sign-in a Connect card started, the
+ * waiting bindings of that system are continued.
  */
 @Component({
   selector: 'app-inbox',
   imports: [
+    NgTemplateOutlet,
     RouterLink,
     NgIcon,
     HlmButton,
     HlmEmptyImports,
     ErrorState,
-    InboxNeed,
-    InboxNotice,
+    InboxOpen,
     InboxRow,
-    InboxTriggerItem,
     ListSkeleton,
-    PageHeader,
+    PANEL,
+    PlacePage,
+    ROWS,
+    Segmented,
+    ShadowBadge,
     ViewerNotice,
   ],
   providers: [
     provideIcons({
       lucideBell,
-      lucideBot,
       lucideCheck,
       lucideCircleAlert,
       lucideEyeOff,
       lucideInbox,
       lucideListChecks,
-      lucideMessagesSquare,
       lucideX,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'flex max-w-[66rem] flex-col gap-6' },
-  template: `
-    @let companyId = current.id() ?? '';
-    <div class="flex flex-col gap-4">
-      <app-page-header
-        title="Inbox"
-        description="What needs you comes first: questions, approvals, drafts to review and accounts to connect. Then the turns that stopped, and notices."
-      >
-        <a
-          hlmBtn
-          variant="ghost"
-          size="sm"
-          class="text-muted-foreground max-sm:-ms-3 max-sm:h-10"
-          data-testid="inbox-notifications"
-          [routerLink]="['/c', companyId, 'notifications']"
-        >
-          <ng-icon name="lucideBell" aria-hidden="true" />
-          Notifications
-        </a>
-        @if (!viewer()) {
-          <a
-            hlmBtn
-            variant="ghost"
-            size="sm"
-            class="text-muted-foreground max-sm:h-10"
-            data-testid="inbox-drafts"
-            [routerLink]="['/c', companyId, 'drafts']"
-          >
-            <ng-icon name="lucideListChecks" aria-hidden="true" />
-            All drafts
-          </a>
-        }
-      </app-page-header>
-      @if (viewer()) {
-        <app-viewer-notice place="inbox" />
-      }
-      @if (!empty() && inbox.hasValue()) {
-        <div
-          class="-mx-4 flex gap-1 overflow-x-auto px-4 pt-0.5 pb-1 [scrollbar-width:none] md:mx-0 md:px-0"
-          role="group"
-          aria-label="Show"
-          data-testid="inbox-filters"
-        >
-          @for (pill of pills(); track pill.label) {
-            <button
-              type="button"
-              class="text-muted-foreground hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-ring/50 aria-pressed:border-border aria-pressed:bg-card aria-pressed:text-foreground inline-flex h-9 flex-none items-center gap-2 rounded-full border border-transparent px-3.5 text-sm font-semibold outline-none focus-visible:ring-3 aria-pressed:shadow-[0_1px_3px_rgb(0_0_0/0.08)] max-md:h-11"
-              [attr.aria-pressed]="filter() === pill.group"
-              [attr.data-filter]="pill.group ?? 'all'"
-              (click)="pick(pill.group)"
-            >
-              {{ pill.label }}
-              @if (pill.count !== null) {
-                <span [class]="pill.human ? countHuman : countNeutral">{{ pill.count }}</span>
-              }
-            </button>
-          }
-        </div>
-      }
-    </div>
-
-    @if (returned(); as r) {
-      <div
-        class="bg-card flex items-center gap-2.5 rounded-[14px] border py-2 ps-4 pe-2 text-sm"
-        role="status"
-        data-testid="inbox-sign-in-result"
-        [class.border-destructive]="!r.connected"
-      >
-        <ng-icon
-          class="shrink-0"
-          aria-hidden="true"
-          [name]="r.connected ? 'lucideCheck' : 'lucideCircleAlert'"
-          [class]="r.connected ? 'text-success' : 'text-destructive'"
-        />
-        <p class="min-w-0 flex-1">{{ r.message }}</p>
-        <button
-          hlmBtn
-          variant="ghost"
-          size="icon-sm"
-          type="button"
-          class="text-muted-foreground max-md:size-11"
-          aria-label="Dismiss"
-          (click)="signIn.dismiss()"
-        >
-          <ng-icon name="lucideX" aria-hidden="true" />
-        </button>
-      </div>
-    }
-
-    @if (inbox.isLoading() && !inbox.hasValue()) {
-      <app-list-skeleton [rows]="3" />
-    } @else if (inbox.error() && !inbox.hasValue()) {
-      <app-error-state
-        [error]="inbox.error()"
-        heading="Couldn't load the inbox"
-        (retry)="inbox.reload()"
-      />
-    } @else if (empty()) {
-      <div hlmEmpty class="border border-dashed" data-testid="inbox-empty">
-        <div hlmEmptyHeader>
-          <div hlmEmptyMedia variant="icon">
-            <ng-icon name="lucideInbox" aria-hidden="true" />
-          </div>
-          <h2 hlmEmptyTitle>Nothing needs you</h2>
-          <p hlmEmptyDescription>
-            Your agents are working or done. When one asks you something, wants your approval or
-            needs an account of yours, it shows up here, and so do the turns that stop.
-          </p>
-        </div>
-        <div hlmEmptyContent>
-          <div class="flex flex-wrap justify-center gap-2">
-            <a
-              hlmBtn
-              variant="outline"
-              class="max-md:h-11"
-              data-testid="inbox-empty-conversations"
-              [routerLink]="['/c', companyId, 'conversations']"
-            >
-              <ng-icon
-                name="lucideMessagesSquare"
-                class="text-muted-foreground"
-                aria-hidden="true"
-              />
-              Your conversations
-            </a>
-            <a
-              hlmBtn
-              variant="outline"
-              class="max-md:h-11"
-              data-testid="inbox-empty-agents"
-              [routerLink]="['/c', companyId, 'agents']"
-            >
-              <ng-icon name="lucideBot" class="text-muted-foreground" aria-hidden="true" />
-              Agents
-            </a>
-          </div>
-        </div>
-      </div>
-    } @else if (inbox.hasValue()) {
-      @for (group of sections(); track group.key) {
-        <section
-          class="flex scroll-mt-20 flex-col gap-2.5"
-          [id]="'inbox-group-' + group.key"
-          [attr.aria-labelledby]="'inbox-' + group.key"
-          [attr.data-testid]="'inbox-' + group.key"
-        >
-          <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-            <h2 class="text-base font-bold" [id]="'inbox-' + group.key">{{ group.title }}</h2>
-            <span
-              [class]="group.key === 'needs' && counts()[group.key] > 0 ? countHuman : countNeutral"
-              data-testid="inbox-group-count"
-              >{{ counts()[group.key] }}</span
-            >
-            <p class="text-muted-foreground ms-auto hidden text-[0.8125rem] md:block">
-              {{ group.hint }}
-            </p>
-          </div>
-          <ul
-            class="bg-card divide-y overflow-hidden rounded-[14px] border"
-            [attr.aria-labelledby]="'inbox-' + group.key"
-          >
-            @for (entry of entries()[group.key]; track entry.key) {
-              <li [attr.data-entry]="entry.key">
-                @if (entry.done; as done) {
-                  <div
-                    class="text-muted-foreground bg-muted/70 focus-visible:ring-ring/50 flex min-h-11 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-2 text-[0.8125rem] outline-none focus-visible:ring-3 focus-visible:ring-inset md:grid md:grid-cols-[8rem_minmax(0,1fr)_auto] md:gap-x-3.5"
-                    role="status"
-                    tabindex="-1"
-                    data-testid="inbox-done"
-                    [attr.data-kind]="entry.item.kind"
-                  >
-                    <span class="inline-flex items-center gap-1.5 font-semibold"
-                      ><ng-icon
-                        name="lucideCheck"
-                        size="14"
-                        class="text-success"
-                        aria-hidden="true"
-                      />{{ done.label }}</span
-                    >{{ ' ' }}
-                    <span class="min-w-0 break-words">
-                      @if (done.detail) {
-                        <b class="text-foreground font-semibold">{{ done.detail }}</b> ·
-                      }
-                      {{ done.after }}
-                    </span>
-                    @if (entry.item.conversation; as c) {
-                      <a
-                        class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm font-mono text-xs underline-offset-2 outline-none hover:underline focus-visible:ring-3"
-                        [routerLink]="['/c', companyId, 'conversations', c.id]"
-                        >{{ c.key }}</a
-                      >
-                    }
-                  </div>
-                } @else if (entry.dismissed; as d) {
-                  <div
-                    class="text-muted-foreground bg-muted/70 flex min-h-11 flex-wrap items-center gap-x-2 gap-y-0.5 px-4 py-1.5 text-[0.8125rem] md:grid md:grid-cols-[8rem_minmax(0,1fr)_auto] md:gap-x-3.5"
-                    role="status"
-                    data-testid="inbox-dismissed"
-                    [attr.data-kind]="entry.item.kind"
-                  >
-                    <span class="inline-flex items-center gap-1.5 font-semibold"
-                      ><ng-icon name="lucideEyeOff" size="14" aria-hidden="true" />Dismissed</span
-                    >{{ ' ' }}
-                    <span class="min-w-0 break-words"
-                      ><b class="text-foreground font-semibold">{{ d.title }}</b> · It comes back if
-                      it changes.</span
-                    >
-                    <button
-                      type="button"
-                      data-testid="inbox-dismissed-undo"
-                      [class]="noticeLink"
-                      [attr.aria-label]="'Undo dismissing ' + d.title"
-                      [attr.aria-disabled]="d.state === 'dismissing' || null"
-                      (click)="restore(entry)"
-                    >
-                      Undo
-                    </button>
-                    @if (d.error; as message) {
-                      <p
-                        class="text-destructive basis-full text-xs md:col-span-2 md:col-start-2"
-                        role="alert"
-                        data-testid="inbox-dismissed-error"
-                      >
-                        {{ message }}
-                      </p>
-                    }
-                  </div>
-                } @else {
-                  @switch (group.key) {
-                    @case ('needs') {
-                      <app-inbox-need
-                        [item]="entry.item"
-                        [companyId]="companyId"
-                        [reader]="reader()"
-                        [open]="openKey() === entry.key"
-                        [agentEditable]="agentEditable(entry.item.decision)"
-                        [binding]="bindingOf(entry.item)"
-                        [signInAvailable]="signInAvailable(entry.item)"
-                        (toggled)="openKey.set($event ? entry.key : null)"
-                        (done)="settle(entry, $event)"
-                        (changed)="refresh()"
-                      />
-                    }
-                    @case ('turns') {
-                      <app-inbox-row
-                        [item]="entry.item"
-                        [companyId]="companyId"
-                        [reader]="reader()"
-                        (done)="settle(entry, $event)"
-                      />
-                    }
-                    @case ('given') {
-                      <app-inbox-need
-                        [item]="entry.item"
-                        [companyId]="companyId"
-                        [reader]="reader()"
-                        [open]="openKey() === entry.key"
-                        (toggled)="openKey.set($event ? entry.key : null)"
-                        (done)="settle(entry, $event)"
-                        (changed)="refresh()"
-                      />
-                    }
-                    @default {
-                      @if (entry.item.kind === 'TRIGGER' && entry.item.trigger) {
-                        <app-inbox-trigger-item
-                          [item]="entry.item"
-                          [companyId]="companyId"
-                          [dismissError]="dismissErrors().get(entry.key) ?? null"
-                          (changed)="refresh()"
-                          (dismiss)="dismiss(entry)"
-                        />
-                      } @else {
-                        <app-inbox-notice
-                          [item]="entry.item"
-                          [companyId]="companyId"
-                          [reader]="reader()"
-                          [dismissError]="dismissErrors().get(entry.key) ?? null"
-                          (changed)="refresh()"
-                          (dismiss)="dismiss(entry)"
-                        />
-                      }
-                    }
-                  }
-                }
-              </li>
-            } @empty {
-              <li class="text-muted-foreground px-4 py-3.5 text-[0.8125rem]">
-                {{ group.empty }}
-              </li>
-            }
-          </ul>
-        </section>
-      }
-      @if (truncated()) {
-        <p class="text-muted-foreground text-xs" data-testid="inbox-truncated">
-          The inbox shows at most 100 of each kind, longest waiting first; the rest follow.
-        </p>
-      }
-    }
-  `,
+  host: {
+    class: 'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+    '[class]': "beside() ? 'grid-cols-[22.5rem_minmax(0,1fr)]' : 'grid-cols-[minmax(0,1fr)]'",
+  },
+  templateUrl: './inbox.html',
 })
 export class Inbox {
   private readonly api = inject(Api);
@@ -464,10 +165,6 @@ export class Inbox {
   /** `?show=`: the group the pills show alone (`needs`, `stopped`, `notices`); all without it. */
   readonly show = input<string | undefined>(undefined);
 
-  protected readonly countNeutral = COUNT_NEUTRAL;
-  protected readonly countHuman = COUNT_HUMAN;
-  protected readonly noticeLink = NOTICE_LINK;
-
   protected readonly inbox = resource({
     params: () => this.current.id(),
     loader: ({ params: companyId }) => this.api.invoke(getInbox, { companyId }),
@@ -479,8 +176,9 @@ export class Inbox {
 
   /** The group shown alone, from the URL and then the pills. */
   protected readonly filter = linkedSignal(() => inboxGroupOf(this.show()));
-  /** The key of the item open in place; one at a time. */
-  protected readonly openKey = signal<string | null>(null);
+  protected readonly roomy = mediaQuery(LIST_AND_ITEM);
+  /** The key of the item the reader opened; one at a time. */
+  private readonly openKey = signal<string | null>(null);
   /** What the reader settled here, by key: its row stays collapsed in its place. */
   private readonly done = signal<ReadonlyMap<string, { item: InboxItem; view: InboxDoneView }>>(
     new Map(),
@@ -532,6 +230,7 @@ export class Inbox {
     },
   });
 
+  protected readonly works = computed(() => mayWork(this.current.access()));
   /** A Viewer sees their inbox but answers and decides nothing (ADR-0077). */
   protected readonly viewer = computed(() => isViewer(this.current.access()));
 
@@ -600,19 +299,14 @@ export class Inbox {
     };
   });
 
-  protected readonly pills = computed<InboxPill[]>(() => {
+  protected readonly pills = computed<SegmentedOption[]>(() => {
     const counts = this.counts();
     return [
-      { group: null, label: 'All', count: null, human: false },
+      { value: 'all', label: 'All' },
       // The reader's own approvals have a pill only while there is one, or theirs is the group shown.
       ...INBOX_GROUPS.filter(
         (g) => !g.rare || this.entries()[g.key].length > 0 || this.filter() === g.key,
-      ).map((g) => ({
-        group: g.key,
-        label: g.title,
-        count: counts[g.key],
-        human: g.key === 'needs' && counts[g.key] > 0,
-      })),
+      ).map((g) => ({ value: g.key, label: g.title, count: `${counts[g.key]}` })),
     ];
   });
 
@@ -621,6 +315,63 @@ export class Inbox {
     const filter = this.filter();
     const entries = this.entries();
     return INBOX_GROUPS.filter((g) => (filter ? g.key === filter : entries[g.key].length > 0));
+  });
+
+  /** What the reader answers or reads here, in the list's order. */
+  private readonly openable = computed(() =>
+    this.sections()
+      .flatMap((g) => this.entries()[g.key])
+      .filter((e) => !inboxLine(e.item, this.reader()).link),
+  );
+  /** What still needs the reader and is answered here. */
+  private readonly waiting = computed(() => this.openable().filter(needsReader));
+  /**
+   * Beside the list, the item that is open while the reader picked none: what waits longest, kept
+   * while it is there, so that a newer read of the inbox never changes what they are reading.
+   */
+  private readonly first = linkedSignal<readonly InboxEntry[], string | null>({
+    source: this.openable,
+    computation: (entries, previous) => {
+      const kept = entries.find((e) => e.key === previous?.value && !e.dismissed);
+      return (kept ?? entries.find(needsReader))?.key ?? null;
+    },
+  });
+  /** The open item: the one the reader picked, or beside the list the first. */
+  protected readonly shown = computed<InboxEntry | null>(() => {
+    const find = (key: string | null) =>
+      this.openable().find((e) => e.key === key && !e.dismissed) ?? null;
+    return find(this.openKey()) ?? (this.roomy() ? find(this.first()) : null);
+  });
+  /** The same as a list of none or one, for a component of its own for each item. */
+  protected readonly shownAlone = computed(() => {
+    const open = this.shown();
+    return open && !open.done ? [open] : [];
+  });
+  /** The open item stands beside the list. */
+  protected readonly beside = computed(() => this.roomy() && !!this.shown());
+  /** The next item that needs the reader, after the open one. */
+  protected readonly next = computed(() => {
+    const open = this.shown();
+    const waiting = this.waiting().filter((e) => e.key !== open?.key);
+    return waiting.find((e) => !!open && e.item.since >= open.item.since) ?? waiting[0] ?? null;
+  });
+  /** The head of the open item. */
+  protected readonly head = computed(() => {
+    const open = this.shown();
+    if (!open) return null;
+    const line = inboxLine(open.item, this.reader());
+    const told = open.item.kind === 'NOTIFICATION';
+    return {
+      ...line,
+      heading: (!told && line.conversation?.title) || line.title,
+      /** The title of the panel it opens in. */
+      kind: told
+        ? 'Message'
+        : open.item.kind === 'APPROVAL_GIVEN'
+          ? 'You approved'
+          : (line.state?.label ?? line.over),
+      since: sinceText(open.item),
+    };
   });
 
   /** Nothing waits, and nothing was settled or dismissed here on this visit. */
@@ -666,24 +417,26 @@ export class Inbox {
     });
   }
 
-  /** Shows one group alone, or all of them, and brings the group into view; kept in the URL. */
-  protected pick(group: InboxGroup | null): void {
-    this.filter.set(group);
-    const param = INBOX_GROUPS.find((g) => g.key === group)?.param ?? null;
+  /** Shows one group alone, or all of them; kept in the URL. */
+  protected pick(value: string): void {
+    const group = INBOX_GROUPS.find((g) => g.key === value);
+    this.filter.set(group?.key ?? null);
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { show: param },
+      queryParams: { show: group?.param ?? null },
       queryParamsHandling: 'merge',
       replaceUrl: true,
     });
-    if (!group) return;
-    afterNextRender(
-      () =>
-        this.host.nativeElement
-          .querySelector(`#inbox-group-${group}`)
-          ?.scrollIntoView({ block: 'nearest' }),
-      { injector: this.injector },
-    );
+  }
+
+  /** Opens an item; beside the list the focus goes to its head, as a panel takes it by itself. */
+  protected open(entry: InboxEntry): void {
+    this.openKey.set(entry.key);
+    if (this.roomy()) this.focusOpen();
+  }
+
+  protected close(): void {
+    this.openKey.set(null);
   }
 
   protected bindingOf(item: InboxItem) {
@@ -708,7 +461,7 @@ export class Inbox {
    * inbox and the badge are read again. The focus, when it was in the row, goes to that line.
    */
   protected settle(entry: InboxEntry, view: InboxDoneView): void {
-    const focused = this.hasFocus(entry.key);
+    const focused = this.hasFocus(entry.key) || !!this.openKey();
     this.done.update((done) => {
       const next = new Map(done).set(entry.key, { item: entry.item, view });
       // An approval taken back: the line "Approved, 1 of 2 … runs once a second person approves it"
@@ -718,8 +471,14 @@ export class Inbox {
       }
       return next;
     });
-    if (this.openKey() === entry.key) this.openKey.set(null);
     this.refresh();
+    if (this.roomy() && this.shown()?.key === entry.key) {
+      // It stays open and says what was done; the next one opens when the reader asks for it.
+      this.openKey.set(entry.key);
+      this.focusOpen();
+      return;
+    }
+    this.close();
     if (focused) this.focusIn(entry.key, '[data-testid=inbox-done]');
   }
 
@@ -738,8 +497,9 @@ export class Inbox {
     const companyId = this.current.id();
     const noticeKey = entry.item.noticeKey;
     if (!companyId || !noticeKey || this.dismissed().has(entry.key)) return;
-    const focused = this.hasFocus(entry.key);
+    const focused = this.hasFocus(entry.key) || this.openKey() === entry.key;
     const title = inboxRowView(entry.item, this.reader()).title;
+    if (this.openKey() === entry.key) this.close();
     this.dismissErrors.update((errors) => without(errors, entry.key));
     this.dismissed.update((dismissed) =>
       new Map(dismissed).set(entry.key, {
@@ -801,6 +561,14 @@ export class Inbox {
       const notice = dismissed.get(key);
       return notice ? new Map(dismissed).set(key, { ...notice, ...change }) : dismissed;
     });
+  }
+
+  /** Focuses the head of the item beside the list, once it is drawn. */
+  private focusOpen(): void {
+    afterNextRender(
+      () => this.host.nativeElement.querySelector<HTMLElement>('[data-testid=inbox-head]')?.focus(),
+      { injector: this.injector },
+    );
   }
 
   /** Whether the focus is in the entry's row, or nowhere: then it follows the row's change. */

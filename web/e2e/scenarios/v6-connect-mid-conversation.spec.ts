@@ -35,6 +35,8 @@ async function start(page: Page, path: string, message: string): Promise<string>
   await page.goto(path);
   await page.getByTestId('first-message').fill(message);
   await page.getByTestId('start-conversation').click();
+  // The button is where messages show: a pointer that rests there would keep them.
+  await page.mouse.move(0, 0);
   await expect(page).toHaveURL(/\/conversations\/[0-9a-f-]{36}$/);
   return page.url().split('/').at(-1)!;
 }

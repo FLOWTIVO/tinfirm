@@ -213,7 +213,7 @@ describe('bindingCardText (plan §4.1)', () => {
       bindingCardText(waiting({ reason: 'RECONNECT_COMPANY', credentialName: 'svc-dev' }), ctx)
         ?.body,
     ).toBe(
-      'An admin must sign the credential svc-dev in again, or store a new token for it. Admins were told.',
+      'An admin must sign the account svc-dev in again, or store a new token for it. Admins were told.',
     );
     // What the admin must do follows from the credential's state when the binding names it.
     const company = (credentialKind: 'TOKEN' | 'OAUTH', credentialEnabled: boolean) =>
@@ -227,13 +227,13 @@ describe('bindingCardText (plan §4.1)', () => {
         ctx,
       )?.body;
     expect(company('TOKEN', false)).toBe(
-      'An admin must enable the credential CI bot. Admins were told.',
+      'An admin must enable the account CI bot. Admins were told.',
     );
     expect(company('TOKEN', true)).toBe(
-      'An admin must store a new token for the credential CI bot. Admins were told.',
+      'An admin must store a new token for the account CI bot. Admins were told.',
     );
     expect(company('OAUTH', true)).toBe(
-      'An admin must sign the credential CI bot in again. Admins were told.',
+      'An admin must sign the account CI bot in again. Admins were told.',
     );
     expect(
       bindingCardText(
@@ -409,6 +409,8 @@ describe('BindingCard', () => {
     q('binding-paste-token')!.click();
     await fixture.whenStable();
     expect(document.activeElement).toBe(q('binding-token'));
+    const hint = q('binding-token')?.getAttribute('aria-describedby') ?? '';
+    expect(document.getElementById(hint)?.textContent).toContain('Tinfirm checks it with');
     typeInto(q('binding-token'), 'jira-token');
     await fixture.whenStable();
     el.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }));
@@ -447,7 +449,7 @@ describe('BindingCard', () => {
   it('picks a grant, or connects one’s own instead', async () => {
     await render(aWaitingBinding({ reason: 'PICK_GRANT', choices: [GRANT_CHOICE] }));
     const grant = q('binding-grant')!;
-    expect(grant.textContent?.trim()).toBe('Analysts: the credential svc-reader, read-only');
+    expect(grant.textContent?.trim()).toBe('Analysts: the account svc-reader, read-only');
     grant.click();
     await settle();
     const choose = http.expectOne({ method: 'POST', url: `${BASE}/choose` });
@@ -484,7 +486,7 @@ describe('BindingCard', () => {
     expect(card.classList).not.toContain('border-human');
     expect(card.querySelector('.text-human')).toBeNull();
     expect(card.querySelector('button')).toBeNull();
-    expect(card.textContent).toContain('An admin must sign the credential svc-reader in again');
+    expect(card.textContent).toContain('An admin must sign the account svc-reader in again');
   });
 
   it('shows the Owner who reads it that its person acts', async () => {

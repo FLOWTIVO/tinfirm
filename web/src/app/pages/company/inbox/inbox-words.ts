@@ -24,6 +24,7 @@ import type { QueuedRun } from '../../../shared/queue-reason';
 import { failureClassLabel, stoppedAtTimeLimit } from '../../../shared/run-status';
 import { formatDay, formatUsd } from '../../../shared/labels';
 import { EDITION_LABELS, licenceDay } from '../../../shared/licence-labels';
+import { formatRelative } from '../../../shared/time';
 import { joinWords, plural } from '../../../shared/words';
 import { inboxTriggerNeedsYou, inboxTriggerText } from '../triggers/trigger-labels';
 
@@ -65,8 +66,6 @@ export const INBOX_KIND_GROUPS: Record<InboxItemKind, InboxGroup> = {
 export interface InboxGroupView {
   readonly key: InboxGroup;
   readonly title: string;
-  /** What the group holds, beside its title. */
-  readonly hint: string;
   /** What the group says while its pill shows it alone, empty. */
   readonly empty: string;
   /** Its pill's value in the URL (`?show=`). */
@@ -79,14 +78,12 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
   {
     key: 'needs',
     title: 'Needs you',
-    hint: 'Longest waiting first. Answer in the row, or open an item for the whole card.',
     empty: 'Nothing needs you now.',
     param: 'needs',
   },
   {
     key: 'turns',
     title: 'Stopped',
-    hint: 'Turns that failed or wait. Nothing here needs a decision.',
     empty: 'No turn stopped.',
     param: 'stopped',
   },
@@ -95,7 +92,6 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
     // its second approver. None needs the reader; each is where they take their approval back.
     key: 'given',
     title: 'You approved',
-    hint: 'Waiting for a second approver. Nothing here needs you; open one to take your approval back.',
     empty: 'No approval of yours waits for a second approver.',
     param: 'approved',
     rare: true,
@@ -103,7 +99,6 @@ export const INBOX_GROUPS: readonly InboxGroupView[] = [
   {
     key: 'notices',
     title: 'Notices',
-    hint: 'For your information. Dismiss one you have read: it comes back if it changes.',
     empty: 'No notices.',
     param: 'notices',
   },
@@ -425,11 +420,11 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
         };
       }
       if (a.bot) {
-        // The chat system's bot is fixed with the bot: its token replaced under Bot.
+        // The chat system's bot is fixed with the bot: its token replaced under Setup.
         return {
           kind: 'Chat bot',
           title: `The bot of ${system} no longer works`,
-          body: `${waiting} Replace it under Bot, on ${system}’s page.`,
+          body: `${waiting} Replace it under Setup, on ${system}’s page.`,
           tone: 'human',
           link: {
             label: 'Open its bot',
@@ -443,19 +438,19 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (!c) {
         return {
           kind: 'Sign in again',
-          title: `A credential of ${system} needs signing in again`,
+          title: `An account of ${system} needs signing in again`,
           body: `${waiting} Sign it in again, or store a new token, on ${system}’s page.`,
           tone: 'human',
           link: { label: `Open ${system}`, commands: ['systems', a.systemId] },
           action: null,
         };
       }
-      const credential = `The credential ${c.name} of ${system}`;
+      const account = `The account ${c.name} of ${system}`;
       const atIt = { commands: ['systems', a.systemId], fragment: `credential-${c.id}` };
       if (!c.enabled) {
         return {
           kind: 'Disabled',
-          title: `${credential} is disabled`,
+          title: `${account} is disabled`,
           body: `${waiting} Enable it, and ${a.conversations === 1 ? 'the conversation goes' : 'they go'} on.`,
           tone: 'human',
           link: { label: `Open ${system}`, ...atIt },
@@ -465,7 +460,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'CLIENT') {
         return {
           kind: 'New client credentials',
-          title: `${credential} needs new client credentials`,
+          title: `${account} needs new client credentials`,
           body: `${waiting} Store new client credentials for it on ${system}’s page.`,
           tone: 'human',
           link: { label: 'Store new client credentials', ...atIt },
@@ -475,7 +470,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'APP') {
         return {
           kind: 'GitHub App installation',
-          title: `${credential} cannot mint tokens`,
+          title: `${account} cannot mint tokens`,
           body: `${waiting} GitHub refused the App’s installation: check the App and its installation on ${system}’s page.`,
           tone: 'human',
           link: { label: `Open ${system}`, ...atIt },
@@ -485,7 +480,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       if (c.kind === 'TOKEN') {
         return {
           kind: 'New token',
-          title: `${credential} needs a new token`,
+          title: `${account} needs a new token`,
           body: `${waiting} Store a new token for it on ${system}’s page.`,
           tone: 'human',
           link: { label: 'Store a new token', ...atIt },
@@ -494,7 +489,7 @@ export function inboxRowView(item: InboxItem, reader: InboxReader): InboxRowView
       }
       return {
         kind: 'Sign in again',
-        title: `${credential} needs signing in again`,
+        title: `${account} needs signing in again`,
         body: `${waiting} Sign it in again with ${system}.`,
         tone: 'human',
         link: { label: `Open ${system}`, ...atIt },
@@ -807,6 +802,15 @@ export function approvedText(since: string, now = Date.now()): string {
   return waited === 'waiting' ? 'approved' : `${waited.replace(/^waiting/, 'approved')} ago`;
 }
 
+/** Since when an item is there, in words: what waits for the reader, what they approved, what was told. */
+export function sinceText(item: InboxItem): string {
+  if (item.kind === 'APPROVAL_GIVEN') return approvedText(item.since);
+  if (INBOX_KIND_GROUPS[item.kind] === 'needs') return waitedText(item.since);
+  const at = new Date(item.since);
+  const ago = Number.isNaN(at.getTime()) ? '' : formatRelative(at);
+  return item.kind === 'NOTIFICATION' ? `wrote to you ${ago}`.trim() : ago;
+}
+
 /** What a row collapses to once the reader acted on it: "Answered · 2.4 · Analyst goes on". */
 export interface InboxDoneView {
   readonly label: string;
@@ -900,12 +904,12 @@ export function boundView(item: InboxItem, binding: ConversationBinding): InboxD
   };
 }
 
-/** A disabled credential the reader enabled again: what waited on it goes on. */
+/** A disabled account of the company the reader enabled again: what waited on it goes on. */
 export function enabledView(item: InboxItem): InboxDoneView {
   const a = item.account;
   return {
     label: 'Enabled',
-    detail: a?.credential?.name ?? 'The credential',
+    detail: a?.credential?.name ?? 'The account',
     after: `${plural(a?.conversations ?? 0, 'conversation')} ${a?.conversations === 1 ? 'goes' : 'go'} on`,
   };
 }

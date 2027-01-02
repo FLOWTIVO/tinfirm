@@ -59,6 +59,20 @@ const PLAN: readonly [path: string, who: 'everyone' | 'member' | 'worker' | 'adm
 
 const route = (path: string) => companyRoutes.find((r) => r.path === path);
 
+/** Every page by its whole path, one inside a list by the list's guards and its own. */
+const pages = new Map(
+  companyRoutes.flatMap((r) => [
+    [r.path, r.canActivate ?? []] as const,
+    ...(r.children ?? []).map(
+      (child) =>
+        [
+          `${r.path}/${child.path}`,
+          [...(r.canActivate ?? []), ...(child.canActivate ?? [])],
+        ] as const,
+    ),
+  ]),
+);
+
 /** What a matcher reads from a path under its list; null where the path is not of it. */
 function parts(matcher: UrlMatcher, path: string) {
   const segments = path.split('/').map((s) => new UrlSegment(s, {}));
@@ -68,9 +82,8 @@ function parts(matcher: UrlMatcher, path: string) {
 
 describe('the routes of the plan (§3 to §5)', () => {
   it.each(PLAN)('routes %s, guarded for %s', (path, who) => {
-    const r = route(path);
-    expect(r, path).toBeDefined();
-    const guards = r?.canActivate ?? [];
+    const guards = pages.get(path) ?? [];
+    expect(pages.has(path), path).toBe(true);
     expect(guards.includes(companyAdminGuard)).toBe(who === 'admin');
     expect(guards.includes(companyMemberGuard)).toBe(who === 'member');
     expect(guards.includes(companyWorkerGuard)).toBe(who === 'worker');
@@ -78,24 +91,22 @@ describe('the routes of the plan (§3 to §5)', () => {
   });
 
   it.each([
-    ['conversations', ':conversationId'],
-    ['models', 'gateway'],
-    ['members', ':userId'],
-    ['groups', ':groupId'],
-    ['left', ':principalId'],
-  ])('opens %s/%s inside the list, which stays while it is open (ADR-0145)', (path, child) => {
-    const list = route(path);
-    expect(list?.data?.['screen']).toBe('list');
-    expect(list?.children?.map((r) => r.path)).toEqual([child]);
-    expect(list?.children?.[0].data?.['screen']).toBe('page');
-    expect(list?.children?.[0].canActivate).toBeUndefined();
-  });
-
-  it('takes "New conversation" for a page of its own', () => {
-    // Before the list takes what follows it.
-    const paths = companyRoutes.map((r) => r.path);
-    expect(paths.indexOf('conversations/new')).toBeLessThan(paths.indexOf('conversations'));
-  });
+    // A new one and a run are read over the list too, the new one before the list takes its word for an id.
+    ['conversations', ['new', ':conversationId', ':conversationId/runs/:runId']],
+    ['models', ['gateway']],
+    ['members', [':userId']],
+    ['groups', [':groupId']],
+    ['left', [':principalId']],
+  ])(
+    'opens what is of %s inside the list, which stays while it is open (ADR-0145)',
+    (path, children) => {
+      const list = route(path);
+      expect(list?.data?.['screen']).toBe('list');
+      expect(list?.children?.map((r) => r.path)).toEqual(children);
+      for (const page of list?.children ?? []) expect(page.data?.['screen']).toBe('page');
+      expect(list?.children?.find((r) => r.path === children.at(-1))?.canActivate).toBeUndefined();
+    },
+  );
 
   it.each([
     ['triggers', ':triggerId', ['new', ':triggerId/edit'], []],

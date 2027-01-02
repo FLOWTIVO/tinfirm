@@ -10,11 +10,9 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideEye, lucideShieldAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { provideIcons } from '@ng-icons/core';
+import { lucideSquareTerminal } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmCardImports } from '@spartan-ng/helm/card';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { firstValueFrom, map } from 'rxjs';
@@ -22,11 +20,12 @@ import { Api } from '../../api/generated/api';
 import { getOAuthConsent } from '../../api/generated/functions';
 import type { OAuthConsentRequest, OAuthScope, OAuthScopeName } from '../../api/generated/models';
 import { problemMessage } from '../../api/problem';
-import { ErrorAlert } from '../../shared/error-alert';
-import { Logo } from '../../shared/logo';
 import { ownerNames } from '../../shared/owner-notice';
+import { Notice } from '../../shared/place/notice';
+import { Tile } from '../../shared/place/tile';
 import { BrowserNavigation } from '../../core/browser-navigation';
 import { skipAuthRedirect } from '../../core/http-context';
+import { EntryPage } from '../entry-page';
 
 /** The scopes in order: each includes the ones before it (ADR-0045). */
 export const SCOPE_ORDER: readonly OAuthScopeName[] = [
@@ -73,156 +72,149 @@ interface AuthorizationAnswer {
  */
 @Component({
   selector: 'app-authorize',
-  imports: [
-    NgIcon,
-    HlmAlertImports,
-    HlmButton,
-    HlmCardImports,
-    HlmSkeleton,
-    HlmSpinner,
-    ErrorAlert,
-    Logo,
-  ],
-  providers: [provideIcons({ lucideCircleAlert, lucideEye, lucideShieldAlert })],
+  imports: [EntryPage, HlmButton, HlmSkeleton, HlmSpinner, Notice, Tile],
+  providers: [provideIcons({ lucideSquareTerminal })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="bg-background flex min-h-svh flex-col items-center justify-center px-4 py-10">
-      <div class="w-full max-w-md">
-        <div class="mb-6 flex flex-col items-center gap-3 text-center">
-          <app-logo class="h-12" />
-          <h1 class="text-2xl font-bold tracking-tight text-balance" data-testid="consent-title">
-            @if (consent.hasValue()) {
-              Allow {{ consent.value().client.name }} to use Tinfirm as you?
-            } @else {
-              Connect an app to Tinfirm
-            }
-          </h1>
-        </div>
-
-        <section
-          hlmCard
-          class="rounded-xl shadow-[0_12px_32px_-12px_rgb(0_0_0/0.15)] [--card-spacing:--spacing(6)]"
-          aria-label="Authorize an app"
-        >
-          <div hlmCardContent class="flex flex-col gap-5">
-            @if (consent.isLoading()) {
-              <div class="flex flex-col gap-3" aria-busy="true">
-                <span class="sr-only" role="status">Loading the request…</span>
-                <hlm-skeleton class="h-4 w-2/3" />
-                <hlm-skeleton class="h-4 w-1/2" />
-                <hlm-skeleton class="h-16 w-full" />
-              </div>
-            } @else if (consent.error()) {
-              <div hlmAlert variant="destructive" data-testid="consent-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <h2 hlmAlertTitle>This request is no longer valid</h2>
-                <p hlmAlertDescription>
-                  It expired, was already answered, or belongs to another account. Start again from
-                  your app.
-                </p>
-              </div>
-            } @else if (consent.hasValue()) {
-              @let request = consent.value();
-              <dl class="grid grid-cols-[6rem_1fr] gap-x-3 gap-y-2 text-sm">
-                <dt class="text-muted-foreground">App</dt>
-                <dd data-testid="consent-client">
-                  <span class="font-medium">{{ request.client.name }}</span>
-                  @if (request.client.domain; as domain) {
-                    <span class="text-muted-foreground"> from </span>
-                    <span class="font-mono text-xs" data-testid="consent-domain">{{ domain }}</span>
-                  } @else {
-                    <span class="text-muted-foreground"> (built into Tinfirm)</span>
-                  }
-                </dd>
-                <dt class="text-muted-foreground">Company</dt>
-                <dd class="font-medium" data-testid="consent-company">{{ request.companyName }}</dd>
-              </dl>
-              <p class="text-muted-foreground text-sm">
-                The app acts as you, with your role in {{ request.companyName }}. It can never do
-                more than you can in Tinfirm. Only allow apps you started yourself.
-              </p>
-              <div hlmAlert data-testid="owner-notice">
-                <ng-icon name="lucideEye" aria-hidden="true" />
-                <h2 hlmAlertTitle>Your conversations through this app are personal</h2>
-                <p hlmAlertDescription>
-                  Conversations you start through {{ request.client.name }} are personal: agents act
-                  with your own accounts and budget. The Owners of
-                  {{ request.ownerNotice.companyName }}
-                  @if (request.ownerNotice.owners.length) {
-                    ({{ ownerNames(request.ownerNotice.owners) }})
-                  }
-                  can read them in full; each read is recorded and shown to you.
-                </p>
-              </div>
-
-              <fieldset class="flex flex-col gap-2">
-                <legend class="mb-2 text-sm font-semibold">What may it do?</legend>
-                @for (scope of request.offered; track scope.scope) {
-                  <label
-                    class="hover:bg-accent has-[:checked]:border-ring flex cursor-pointer items-start gap-3 rounded-lg border p-3"
-                    [attr.data-testid]="'level-' + scope.scope"
-                  >
-                    <input
-                      type="radio"
-                      name="level"
-                      class="mt-1"
-                      [value]="scope.scope"
-                      [checked]="level() === scope.scope"
-                      (change)="level.set(scope.scope)"
-                    />
-                    <span class="flex flex-col gap-0.5">
-                      <span class="text-sm font-medium">{{ levelLabel(scope) }}</span>
-                      <span class="text-muted-foreground text-xs">{{ scope.description }}</span>
-                    </span>
-                  </label>
-                }
-              </fieldset>
-
-              @if (level() === 'tinfirm:decide') {
-                <div hlmAlert data-testid="decide-note">
-                  <ng-icon name="lucideShieldAlert" aria-hidden="true" />
-                  <p hlmAlertDescription>
-                    Deciding lets the app answer questions and approve requests as you. Keep your
-                    app asking you before each of these calls; never allow them without asking.
-                  </p>
-                </div>
-              }
-
-              <app-error-alert [message]="submitError()" testId="submit-error" />
-
-              <div class="flex flex-wrap justify-end gap-2">
-                <button
-                  hlmBtn
-                  variant="outline"
-                  type="button"
-                  [disabled]="busy() !== null"
-                  (click)="answer(false)"
-                >
-                  @if (busy() === 'deny') {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Deny
-                </button>
-                <button
-                  hlmBtn
-                  type="button"
-                  [disabled]="busy() !== null || level() === null"
-                  (click)="answer(true)"
-                >
-                  @if (busy() === 'allow') {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Allow
-                </button>
-              </div>
-            }
+    <app-entry-page testId="consent-title" label="Authorize an app" [heading]="title()">
+      @if (consent.isLoading()) {
+        <div class="flex flex-col gap-4" aria-busy="true">
+          <span class="sr-only" role="status">Loading the request…</span>
+          <div class="flex items-center gap-3">
+            <hlm-skeleton class="size-11 rounded-[10px]" />
+            <div class="flex flex-1 flex-col gap-2">
+              <hlm-skeleton class="h-4 w-1/2" />
+              <hlm-skeleton class="h-3 w-2/3" />
+            </div>
           </div>
-        </section>
-        <p class="text-muted-foreground mt-6 text-center text-xs">
-          You can disconnect the app at any time under Profile, Connected apps.
+          <hlm-skeleton class="h-16 w-full" />
+          <hlm-skeleton class="h-16 w-full" />
+          <hlm-skeleton class="h-[46px] w-full rounded-full" />
+        </div>
+      } @else if (consent.error()) {
+        <p
+          class="text-[0.9375rem] leading-[1.375rem] text-pretty"
+          role="alert"
+          data-testid="consent-error"
+        >
+          It expired, was already answered, or belongs to another account. Start again from your
+          app.
         </p>
-      </div>
-    </div>
+      } @else if (consent.hasValue()) {
+        @let request = consent.value();
+        <div class="flex min-w-0 items-center gap-3" data-testid="consent-client">
+          <app-tile icon="lucideSquareTerminal" class="size-11!" />
+          <div class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+            <strong class="text-base leading-[1.375rem] font-semibold">{{
+              request.client.name
+            }}</strong>
+            <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">
+              @if (request.client.domain; as domain) {
+                From
+                <span class="text-foreground font-semibold" data-testid="consent-domain">{{
+                  domain
+                }}</span>,
+              } @else {
+                Built into Tinfirm,
+              }
+              for
+              <span class="text-foreground font-semibold" data-testid="consent-company">{{
+                request.companyName
+              }}</span>
+            </span>
+          </div>
+        </div>
+        <p class="text-sm leading-5 text-pretty">
+          It acts as you and can never do more than you can in Tinfirm. Allow only an app you
+          started yourself.
+        </p>
+
+        <fieldset class="flex flex-col gap-2">
+          <legend class="mb-2 text-[0.8125rem] font-semibold">What may it do?</legend>
+          @for (scope of request.offered; track scope.scope) {
+            <label
+              class="border-input has-[:checked]:border-primary has-[:focus-visible]:ring-ring/50 flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border px-3.5 py-[11px] has-[:focus-visible]:ring-3"
+              [attr.data-testid]="'level-' + scope.scope"
+            >
+              <input
+                type="radio"
+                name="level"
+                class="accent-primary mt-px size-[18px] shrink-0 outline-none"
+                [value]="scope.scope"
+                [checked]="level() === scope.scope"
+                (change)="level.set(scope.scope)"
+              />
+              <span class="flex min-w-0 flex-col gap-0.5">
+                <span class="text-[0.9375rem] leading-5 font-semibold">{{
+                  levelLabel(scope)
+                }}</span>
+                <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">{{
+                  scope.description
+                }}</span>
+              </span>
+            </label>
+          }
+        </fieldset>
+
+        @if (level() === 'tinfirm:decide') {
+          <app-notice tone="warn" data-testid="decide-note">
+            It may then answer questions and approve requests as you. Keep your app asking you
+            before each of these calls; never allow them without asking.
+          </app-notice>
+        }
+
+        <p
+          class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+          data-testid="owner-notice"
+        >
+          Conversations you start through {{ request.client.name }} are personal: agents act with
+          your own accounts and budget. The Owners of
+          {{ request.ownerNotice.companyName }}
+          @if (request.ownerNotice.owners.length) {
+            ({{ ownerNames(request.ownerNotice.owners) }})
+          }
+          can read them in full; each read is recorded and shown to you.
+        </p>
+
+        @if (submitError(); as message) {
+          <app-notice tone="fail" role="alert" data-testid="submit-error">{{ message }}</app-notice>
+        }
+
+        <div class="flex gap-2.5">
+          <button
+            hlmBtn
+            variant="outline"
+            type="button"
+            class="flex-1"
+            [disabled]="busy() !== null"
+            (click)="answer(false)"
+          >
+            @if (busy() === 'deny') {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Deny
+          </button>
+          <button
+            hlmBtn
+            type="button"
+            class="flex-1"
+            [disabled]="busy() !== null || level() === null"
+            (click)="answer(true)"
+          >
+            @if (busy() === 'allow') {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Allow
+          </button>
+        </div>
+      }
+      <p
+        entryUnder
+        class="text-muted-foreground pt-3.5 text-center text-[0.8125rem] leading-[1.1875rem]"
+      >
+        You can take it back under You, Profile.
+      </p>
+    </app-entry-page>
   `,
 })
 export class Authorize {
@@ -256,6 +248,14 @@ export class Authorize {
   /** The level chosen: at first the one the client asked for (never deciding), none while loading. */
   protected readonly level = linkedSignal<OAuthScopeName | null>(() =>
     this.consent.hasValue() ? defaultLevel(this.consent.value().requested) : null,
+  );
+
+  protected readonly title = computed(() =>
+    this.consent.hasValue()
+      ? `Allow ${this.consent.value().client.name} to use Tinfirm as you?`
+      : this.consent.error()
+        ? 'This request is no longer valid'
+        : 'Connect an app to Tinfirm',
   );
 
   protected readonly busy = signal<'allow' | 'deny' | null>(null);

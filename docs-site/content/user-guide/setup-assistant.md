@@ -4,7 +4,7 @@ The Setup assistant is an agent that comes with Tinfirm. It helps you set Tinfir
 
 ## Talk to it
 
-On **Agents**, choose **New agent** and then **Describe it**. It starts a new conversation with it, as any agent's: say what you want to get done, in your own words. For example:
+On **Agents**, choose **New agent** and then **Describe it**, or start a [new conversation](conversations.md) and choose the Setup assistant, the first of the agents there. Say what you want to get done, in your own words. For example:
 
 - *I want an agent that writes our release notes from the merged pull requests.*
 - *Start that agent every Monday at 9 with last week's pull requests.*
@@ -14,7 +14,7 @@ On **Agents**, choose **New agent** and then **Describe it**. It starts a new co
 
 When it says to choose a model first, your company's admins chose none for it: pick one in your settings of it, as for any agent ([My settings for an agent](my-settings.md)), or ask them to choose one.
 
-You find it under **Agents** too, marked **Built in**, and **Talk to** starts a conversation with it there. Every member can talk to it without anyone sharing it. A Viewer cannot.
+Every member can talk to it without anyone sharing it. A Viewer cannot.
 
 ## What it can do
 
@@ -30,7 +30,12 @@ It sees what you see in Tinfirm, and nothing more. What your role does not show 
 
 ## Its drafts
 
-The assistant changes nothing itself. When it has a change to offer, it drafts it, and the draft appears in a short list under the conversation: *1 draft to review*. Choose it to read it beside the conversation: what it makes or changes, why, and what it would send. Then apply it, adjust it in the editor first, or discard it. [Review drafts](drafts.md) explains each part of a review and each button; the inbox and the **Drafts** page list the assistant's drafts too.
+The assistant changes nothing itself. When it has a change to offer, it drafts it, and the draft appears under the conversation as a card: what it makes, the facts that matter, and **Draft · nothing is changed yet**.
+
+- **See all of it** opens the draft beside the conversation: what it makes or changes, why, and what it would send. There you apply it, adjust it in the editor first, or discard it.
+- **Apply** makes it from the card, as you. The card offers it only for something new that the card says in full. A draft that would write without asking you, reach a host on the internet or be driven by anyone, and every change of something you have, says so and offers **Review it** instead.
+
+Several drafts that wait are a short list, each to open, with **Apply all** for those that make something new. [Review drafts](drafts.md) explains each part of a review and each button; the inbox and the **Drafts** page list the assistant's drafts too.
 
 It drafts new agents and triggers, an MCP server of your own, an account to connect, and changes of an agent or a trigger you may edit: an agent you own, or one of your triggers (an Owner or Admin may edit others). A trigger can name an agent that a draft before it makes; you apply the agent first. The assistant may also withdraw one of its drafts, for example to offer a better one.
 
@@ -38,7 +43,7 @@ The assistant never sees or handles a password, token or key. When something nee
 
 ## Review a run
 
-On the page of a run that ended, **Ask the Setup assistant** opens a new conversation with it, with a first message that asks it to review that run. Add what you want improved if you like, then send it. You can also ask in any conversation with it, naming the agent or trigger: it lists their latest conversations that you see, and you say which one.
+On the page of a run that ended, **Ask about this run** (**Ask why** when it failed) opens a new conversation with it, with a first message that asks it to review that run. Add what you want improved if you like, then send it. You can also ask in any conversation with it, naming the agent or trigger: it lists their latest conversations that you see, and you say which one.
 
 It reads the run as you may read it on its page: how it ended, what started it, the approvals and questions it raised, the agent's messages, its tool calls and their errors. A long run is read in parts. It then explains what went wrong, and drafts the smallest change that would help, of the agent or of its trigger: [Review drafts](drafts.md).
 

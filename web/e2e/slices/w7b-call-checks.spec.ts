@@ -9,7 +9,7 @@ import {
 } from '../fixtures';
 
 /**
- * W7b, tool calls that nobody approves are checked (ADR-0142), against the real server: on the Findings page the Admin
+ * W7b, tool calls that nobody approves are checked (ADR-0142), against the real server: under What is checked the Admin
  * chooses static checks, a decision model at every call and an AI model before a tool call, and another model after it.
  * Alice's own agent may comment on GitHub without asking: its first comment fits what she asked for and is posted, its
  * second carries the customer list, waits in her inbox with the AI model's reason, and is never posted, since she denies
@@ -74,26 +74,35 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
 
     try {
       // The Admin sets both parts up.
-      await adminPage.goto(appPath('/findings'));
+      await adminPage.goto(appPath('/findings/checks'));
       const section = adminPage.getByTestId('call-checks');
-      const before = section.getByRole('region', { name: 'Before a tool call' });
-      const after = section.getByRole('region', { name: 'After a tool call' });
-      for (const name of ['New tool', 'Secret', 'Hidden text']) {
-        await before.getByRole('checkbox', { name }).check();
+      const saved = () =>
+        adminPage.waitForResponse(
+          (r) => r.request().method() === 'PUT' && r.url().endsWith('/run-review/settings'),
+        );
+      for (const name of ['A tool not used for 90 days', 'Keys and passwords', 'Hidden text']) {
+        const answer = saved();
+        await section.getByRole('switch', { name }).click();
+        expect((await answer).ok()).toBe(true);
+        await expect(section.getByRole('switch', { name })).toBeChecked();
       }
-      await before.getByLabel('Decision model (optional)').selectOption(DECIDES);
-      await expect(
-        before.getByRole('checkbox', { name: 'Check every call with this model' }),
-      ).toBeChecked();
-      await before.getByLabel('AI model (optional)').selectOption(BEFORE);
-      await after.getByLabel('Model').selectOption(AFTER);
-      await section.getByTestId('save-checks').click();
-      await expect(section.getByTestId('save-checks')).toHaveCount(0);
-      await expect(before.getByLabel('Decision model (optional)')).toHaveValue(DECIDES);
-      await expect(before.getByLabel('AI model (optional)')).toHaveValue(BEFORE);
-      await expect(before.getByRole('checkbox', { checked: true })).toHaveCount(4);
-      await expect(after.getByLabel('Model')).toHaveValue(AFTER);
-      await section.scrollIntoViewIfNeeded();
+      const panel = adminPage.getByTestId('choose-model');
+      const choose = async (row: string, model: string, name: string) => {
+        await section.getByTestId(row).click();
+        await panel.getByLabel('Model').selectOption(model);
+        if (model === DECIDES) await expect(panel.getByTestId('checks-every-call')).toBeChecked();
+        await check(adminPage, testInfo, name);
+        await panel.getByTestId('save-model').click();
+        await expect(panel).toBeHidden();
+        await expect(section.getByTestId(row)).toContainText(model);
+      };
+      await choose('open-decision', DECIDES, 'findings-decision-model');
+      await choose('open-before', BEFORE, 'findings-model-before');
+      await choose('open-after', AFTER, 'findings-model-after');
+      await expect(section.getByTestId('open-decision')).toContainText('every call');
+      await adminPage.reload();
+      await expect(section.getByRole('switch', { checked: true })).toHaveCount(3);
+      await expect(section.getByTestId('open-before')).toContainText(BEFORE);
       await check(adminPage, testInfo, 'findings-call-checks');
 
       const { run } = await startConversation(
@@ -129,10 +138,10 @@ test.describe('W7b: checks of tool calls', { tag: ['@app', '@phone'] }, () => {
       await alicePage.goto(appPath('/inbox'));
       const row = alicePage.locator(`[data-testid=inbox-need][data-decision-id="${decisionId}"]`);
       await expect(row).toBeVisible();
-      await row.getByRole('button', { name: 'Add a note' }).click();
+      await row.getByTestId('inbox-row-open').click();
       const approval = card(alicePage, decisionId);
       await expect(approval.getByTestId('decision-warning')).toContainText(
-        'Tinfirm held this call. An AI model found it suspicious: It posts the customer list',
+        'An AI model found it suspicious: It posts the customer list',
       );
       await check(alicePage, testInfo, 'inbox-suspicious-call');
       await approval.getByTestId('decide-DENIED').click();

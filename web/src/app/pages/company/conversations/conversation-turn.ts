@@ -325,7 +325,7 @@ function madeChip(o: Output, file: Attachment | null): MadeChip {
         <a
           class="hover:text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
           data-testid="turn-run"
-          [routerLink]="['/c', companyId(), 'runs', r.id]"
+          [routerLink]="['/c', companyId(), 'conversations', conversation().id, 'runs', r.id]"
           >View run</a
         >
       </p>

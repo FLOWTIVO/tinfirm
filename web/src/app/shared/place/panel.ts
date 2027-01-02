@@ -5,6 +5,9 @@ import {
   Component,
   contentChild,
   Directive,
+  DOCUMENT,
+  effect,
+  inject,
   input,
   output,
 } from '@angular/core';
@@ -17,6 +20,11 @@ import { mediaQuery, PHONE_SCREEN } from '../../core/media-query';
 // eslint-disable-next-line @angular-eslint/directive-selector
 @Directive({ selector: '[panelFoot]' })
 export class PanelFoot {}
+
+/** `CloseWatcher`, which TypeScript's DOM does not know yet: one request to close, by key or gesture. */
+interface WithCloseWatcher {
+  readonly CloseWatcher?: new () => { onclose: (() => void) | null; destroy(): void };
+}
 
 /** A row of a panel that does something: an icon and what it does, of a thumb's height on a phone. */
 export const PANEL_ACTION =
@@ -34,8 +42,8 @@ const WIDTHS = {
  * short form, a filter, or the details of one row; a question before a step that cannot be undone is
  * `app-confirm-dialog`.
  *
- * The host keeps the state: it sets `open`, and closes on `closed`. A form's submit button stands in
- * the foot and names its form (`form="…"`).
+ * On a phone the way back closes it too. The host keeps the state: it sets `open`, and closes on
+ * `closed`. A form's submit button stands in the foot and names its form (`form="…"`).
  */
 @Component({
   selector: 'app-panel',
@@ -79,7 +87,7 @@ const WIDTHS = {
       <hlm-dialog [state]="open() ? 'open' : 'closed'" (closed)="closed.emit()">
         <hlm-dialog-content
           *hlmDialogPortal="let ctx"
-          class="flex max-h-[min(52rem,calc(100dvh-3rem))] max-w-[calc(100vw-3rem)]! flex-col gap-0 p-0"
+          class="flex max-h-[min(52rem,calc(100dvh-3rem))] max-w-[calc(100vw-3rem)]! flex-col gap-0 overflow-clip p-0"
           [class]="widths[width()]"
           [attr.data-testid]="testId()"
         >
@@ -104,6 +112,19 @@ export class Panel {
   readonly bare = input(false, { transform: booleanAttribute });
   readonly testId = input<string>();
   readonly closed = output<void>();
+
+  constructor() {
+    // A phone's way back closes what is open, not the page under it, where the browser lets it.
+    const Watcher = (inject(DOCUMENT).defaultView as unknown as WithCloseWatcher | null)
+      ?.CloseWatcher;
+    if (!Watcher) return;
+    effect((onCleanup) => {
+      if (!this.open() || !this.phone()) return;
+      const watcher = new Watcher();
+      watcher.onclose = () => this.closed.emit();
+      onCleanup(() => watcher.destroy());
+    });
+  }
 
   protected readonly foot = contentChild(PanelFoot);
   protected readonly phone = mediaQuery(PHONE_SCREEN);

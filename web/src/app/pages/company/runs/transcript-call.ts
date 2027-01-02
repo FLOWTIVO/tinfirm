@@ -17,7 +17,7 @@ const DIFF_LINES = 400;
   template: `
     @let tool = item();
     <div
-      class="bg-code mt-1 mb-2 ms-[22px] flex flex-col overflow-hidden rounded-[10px] font-mono text-xs leading-[1.65]"
+      class="bg-code mt-1 mb-2 ms-[var(--call-indent,22px)] flex flex-col overflow-hidden rounded-[10px] font-mono text-xs leading-[1.65]"
       data-testid="transcript-call"
     >
       @if (locations(); as locs) {
@@ -61,14 +61,17 @@ const DIFF_LINES = 400;
                   [class.bg-diff-del]="line.type === 'del'"
                   [attr.data-type]="line.type"
                 >
-                  <td class="text-muted-foreground w-7 ps-3.5 align-top select-none">{{ line.no }}</td>
+                  <td class="text-muted-foreground w-7 ps-3.5 align-top select-none">
+                    {{ line.no }}
+                  </td>
                   <td
                     class="w-3.5 align-top select-none"
                     [class.text-success]="line.type === 'add'"
                     [class.text-destructive]="line.type === 'del'"
                   >
-                    <span aria-hidden="true">{{ line.sign }}</span
-                    ><span class="sr-only">{{ line.spoken }}</span>
+                    <span aria-hidden="true">{{ line.sign }}</span><span class="sr-only">{{
+                      line.spoken
+                    }}</span>
                   </td>
                   <td class="pe-3.5" [class.text-muted-foreground]="line.type === 'hunk'">
                     <span class="whitespace-pre">{{ line.text }}</span>

@@ -121,9 +121,9 @@ export function readinessSystemLine(
       return line('no account needed', 'ok');
     case 'RECONNECT_COMPANY':
       return line(
-        'waits until an admin signs the lent credential in again',
+        'waits until an admin signs the lent account in again',
         'blocked',
-        grant ? `The credential ${grant.credentialName}, lent to ${grant.groupName}` : null,
+        grant ? `The account ${grant.credentialName}, lent to ${grant.groupName}` : null,
       );
     default:
       return line('not available: personal MCP servers are switched off', 'blocked');

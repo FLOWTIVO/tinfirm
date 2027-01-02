@@ -13,14 +13,14 @@ export const DRAFT_KIND_LABELS: Record<DraftKind, string> = {
   TRIGGER: 'New trigger',
   PERSONAL_SERVER: 'Your own MCP server',
   CONNECT_ACCOUNT: 'Connect your account',
-  AGENT_CHANGE: 'Change an agent',
-  AGENT_SYSTEMS: 'Change an agent’s systems and tools',
-  AGENT_HOSTS: 'Change an agent’s network hosts',
-  AGENT_DEFINITION: 'Change an agent, from a file',
-  TRIGGER_CHANGE: 'Change a trigger',
+  AGENT_CHANGE: 'Changes an agent',
+  AGENT_SYSTEMS: 'Changes the tools of an agent',
+  AGENT_HOSTS: 'Changes the network hosts of an agent',
+  AGENT_DEFINITION: 'Changes an agent, from a file',
+  TRIGGER_CHANGE: 'Changes a trigger',
 };
 
-/** The icon of each kind, as the sidebar draws its section. */
+/** The icon of each kind, as the menu draws its place. */
 export const DRAFT_KIND_ICONS: Record<DraftKind, string> = {
   AGENT: 'lucideBot',
   TRIGGER: 'lucideZap',
@@ -69,6 +69,9 @@ export function groupKey(draft: Draft): string {
     : `conversation:${draft.conversationId ?? ''}`;
 }
 
+/** When a draft was decided, or made while it waits. */
+const at = (d: Draft) => d.decidedAt ?? d.createdAt;
+
 /**
  * The drafts by who proposed them: the groups with something waiting first, longest waiting first
  * as the inbox lists them, then the ones that are all decided, the latest first.
@@ -79,7 +82,6 @@ export function draftGroups(drafts: readonly Draft[]): DraftGroup[] {
     const key = groupKey(draft);
     byKey.set(key, [...(byKey.get(key) ?? []), draft]);
   }
-  const decided = (d: Draft) => d.decidedAt ?? d.createdAt;
   const groups = [...byKey].map(([key, all]): DraftGroup => {
     const first = all[0];
     return {
@@ -92,9 +94,7 @@ export function draftGroups(drafts: readonly Draft[]): DraftGroup[] {
       waiting: all
         .filter((d) => d.state === 'PROPOSED')
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-      done: all
-        .filter((d) => d.state !== 'PROPOSED')
-        .sort((a, b) => decided(b).localeCompare(decided(a))),
+      done: all.filter((d) => d.state !== 'PROPOSED').sort((a, b) => at(b).localeCompare(at(a))),
     };
   });
   return groups.sort((a, b) => {
@@ -102,8 +102,13 @@ export function draftGroups(drafts: readonly Draft[]): DraftGroup[] {
       return a.waiting[0].createdAt.localeCompare(b.waiting[0].createdAt);
     }
     if (a.waiting.length !== b.waiting.length) return a.waiting.length > 0 ? -1 : 1;
-    return decided(b.done[0]).localeCompare(decided(a.done[0]));
+    return at(b.done[0]).localeCompare(at(a.done[0]));
   });
+}
+
+/** Every decided draft, the latest decided first. */
+export function decidedDrafts(drafts: readonly Draft[]): Draft[] {
+  return drafts.filter((d) => d.state !== 'PROPOSED').sort((a, b) => at(b).localeCompare(at(a)));
 }
 
 /**

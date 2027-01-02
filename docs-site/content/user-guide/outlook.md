@@ -1,6 +1,6 @@
 # Ask an agent from Outlook
 
-Tinfirm's Outlook add-in lets you ask one of your company's agents about the email you have open: summarise it, triage it, investigate the code it complains about, draft a reply, or anything in your own words. This page is for every member who uses it. To deploy the add-in, an Owner or Admin reads [Deploy the Outlook add-in](../admin-guide/outlook-add-in.md).
+Tinfirm's Outlook add-in lets you ask one of your company's agents about the email you have open: draft a reply, summarise it, list what you must do, find the cause in your code, make an issue of it, or anything in your own words. This page is for every member who uses it. To deploy the add-in, an Owner or Admin reads [Deploy the Outlook add-in](../admin-guide/outlook-add-in.md).
 
 !!! note "Pro and Enterprise"
 
@@ -23,7 +23,7 @@ Open an email and choose **Ask an agent**, in the **Tinfirm** group of the email
 
 The first time on a computer, the pane asks you to sign in.
 
-1. Choose **Sign in to Tinfirm**. A window opens on Tinfirm's sign-in: sign in as you always do.
+1. Choose **Sign in**. A window opens on Tinfirm's sign-in: sign in as you always do.
 2. The consent page asks **Allow Tinfirm for Outlook to use Tinfirm as you?** for this company. It selects **Read and write**, the level the add-in needs to start conversations. The add-in does not need **Read, write and decide**: it decides no approval, which stays in Tinfirm.
 3. Choose **Allow**. The window closes and the pane shows the open email.
 
@@ -32,22 +32,24 @@ You stay signed in on this computer as long as you use the add-in at least once 
 ## Ask about an email
 
 1. Choose an **Agent**. The list holds the agents you may use.
-2. Choose an action, or write your own question under **Or ask in your words** and choose **Ask**.
+2. Choose an action, or write your own question in the box at the bottom, **Or ask in your words**, and send it.
 
 | Action | What the agent is asked |
 |---|---|
-| **Summarise** | Who wrote, what they want, dates and deadlines, and what you should do next, briefly |
-| **Triage** | What kind of email it is (complaint, bug report, question, request, billing), how urgent, who should handle it, and why |
-| **Investigate** | For a problem with your product: the code involved in the agent's repositories, the likely cause with file and line references, how sure it is and what would fix it, without changing any code |
 | **Draft a reply** | Only the text of a reply, in the email's language, promising nothing on your behalf, with what you must check in [brackets] |
+| **Summarise it** | Who wrote, what they want, dates and deadlines, and what you should do next, briefly |
+| **List what I must do** | One line for each task that is yours, the most urgent first, with its deadline |
+| **Say how urgent it is** | What kind of email it is (complaint, bug report, question, request, billing), how urgent, who should handle it, and why |
+| **Find the cause in our code** | For a problem with your product: the code involved in the agent's repositories, the likely cause with file and line references, how sure it is and what would fix it, without changing any code |
+| **Make an issue of it** | An issue in the tracker the agent works with, unless there is one already. The agent's own rules hold: it asks you first where its tools say so, and it needs an agent with such a tracker |
 
 The agent gets the email's subject, sender, recipients, date and plain-text body. They reach it marked as other people's words, so that an email cannot give the agent instructions.
 
-An investigation reads the repositories the agent works with, as in any conversation. An agent meant for customer emails is best given its repositories read-only.
+Finding the cause reads the repositories the agent works with, as in any conversation. An agent meant for customer emails is best given its repositories read-only.
 
 ### Send the attachments too
 
-When the email has attachments, **Send its attachments too** is checked. Clear it to leave them out. Attachments are added to the conversation as files you added:
+When the email has attachments, **Send the attachments too** is checked, with their number. Clear it to leave them out. Attachments are added to the conversation as files you added:
 
 - at most 20 files and 25 MB in all;
 - each checked and scanned for credentials as an upload in Tinfirm is; one that holds a credential is left out, and nobody can let it through from the pane;
@@ -60,8 +62,8 @@ The agent's request names the files it got, and those left out with why. Outlook
 
 The pane shows the whole conversation, oldest first: your request (its action or your words; the email itself stays in Outlook), each of the agent's answers and questions, your follow-ups, and Tinfirm's notes. A turn takes minutes; the pane follows it and says where it stands, such as **Working on it. A turn takes a few minutes.** or **Waiting for a runner host.**
 
-- **The agent asks you something.** Answer in the pane and choose **Send**. Your message answers every open question.
-- **After a turn**, write a follow-up and choose **Send**. The earlier answers stay in view while the agent works on it.
+- **The agent asks you something.** Write **Your answer** in the box at the bottom and send it. Your message answers every open question.
+- **After a turn**, write a follow-up in the same box. The earlier answers stay in view while the agent works on it.
 - **The agent needs your approval**, or **an account of yours**: these wait for you in Tinfirm, and the pane says so. Decide or connect in your [inbox](inbox.md).
 - **Use as reply**, under an answer of a turn that succeeded, opens Outlook's own reply form with that answer's text, without its next steps. Edit it and send it yourself. The add-in never sends an email.
 - **Open in Tinfirm** shows the conversation with all of the agent's work.
@@ -70,7 +72,7 @@ The pane shows the whole conversation, oldest first: your request (its action or
 
 When you open an email again, the pane shows its conversation instead of the start. It remembers the last 100 emails, in every Outlook where you use this mailbox, on any computer, and after you move the email to another folder. The links are kept in the add-in's settings in your mailbox, which Outlook shares between your Outlooks. For each email they hold a hash of its message id, the conversation's id, the agent's name and the action, never the email.
 
-**Ask something else** forgets the conversation for this email and starts over. The conversation itself stays in Tinfirm.
+**Something else about this email** forgets the conversation for this email and starts over. The conversation itself stays in Tinfirm.
 
 A shared mailbox, or another account in Outlook, has settings of its own: its emails do not show conversations you started from your own mailbox. A pane that was already open when another Outlook started a conversation shows it once you open the pane again.
 
@@ -82,7 +84,7 @@ You can start at most 30 conversations an hour from AI clients in each company, 
 
 ## Sign out and disconnect
 
-**Sign out**, at the top of the pane, ends the add-in's sign-in on this computer. If Tinfirm did not confirm it, the pane says so and forgets the sign-in anyway.
+**Sign out**, in the menu at the top of the pane, ends the add-in's sign-in on this computer. If Tinfirm did not confirm it, the pane says so and forgets the sign-in anyway.
 
 To end it on every computer, open your **Profile** in Tinfirm: **Connected apps** lists **Tinfirm for Outlook** for each company, and **Disconnect** ends it at once. The add-in also stops working in a company you leave or are suspended in.
 

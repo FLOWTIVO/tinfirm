@@ -96,12 +96,14 @@ export const companyRoutes: Routes = [
   {
     path: 'inbox',
     title: 'Inbox',
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/inbox/inbox').then((m) => m.Inbox),
   },
   // Where agents may reach the person outside Tinfirm (ADR-0133): from the inbox and the user menu.
   {
     path: 'notifications',
     title: 'Notifications',
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/notifications/notifications-page').then((m) => m.NotificationsPage),
   },
@@ -109,6 +111,7 @@ export const companyRoutes: Routes = [
   {
     matcher: draftsMatcher,
     title: 'Drafts',
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/drafts/drafts-page').then((m) => m.DraftsPage),
   },
   {
@@ -117,13 +120,6 @@ export const companyRoutes: Routes = [
     canActivate: [companyWorkerGuard],
     loadComponent: () =>
       import('./pages/company/assistant/assistant-entry').then((m) => m.AssistantEntry),
-  },
-  {
-    path: 'conversations/new',
-    title: 'New conversation',
-    canActivate: [companyWorkerGuard],
-    loadComponent: () =>
-      import('./pages/company/conversations/new-conversation').then((m) => m.NewConversation),
   },
   // The list stays while a conversation of it is open, beside it or under it (ADR-0145).
   {
@@ -134,18 +130,33 @@ export const companyRoutes: Routes = [
       import('./pages/company/conversations/conversations').then((m) => m.Conversations),
     children: [
       {
+        path: 'new',
+        title: 'New conversation',
+        canActivate: [companyWorkerGuard],
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/conversations/new-conversation').then((m) => m.NewConversation),
+      },
+      {
         path: ':conversationId',
         title: 'Conversation',
         data: { screen: 'page' },
         loadComponent: () =>
           import('./pages/company/conversations/conversation-page').then((m) => m.ConversationPage),
       },
+      {
+        path: ':conversationId/runs/:runId',
+        title: 'Run',
+        data: { screen: 'page' },
+        loadComponent: () => import('./pages/company/runs/run').then((m) => m.RunPage),
+      },
     ],
   },
+  // The address of a run in mails and chats: it leads to the run under its conversation.
   {
     path: 'runs/:runId',
     title: 'Run',
-    data: { wide: true },
+    data: { screen: 'page' },
     loadComponent: () => import('./pages/company/runs/run').then((m) => m.RunPage),
   },
   {
@@ -411,25 +422,40 @@ export const companyRoutes: Routes = [
     path: 'audit',
     title: 'Audit log',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/company-audit').then((m) => m.CompanyAudit),
   },
   // The security review of runs (ADR-0125): whoever reads the audit log reads its findings.
   {
+    path: 'findings/checks',
+    title: 'What is checked',
+    canActivate: [companyAdminGuard],
+    data: { screen: 'page' },
+    loadComponent: () =>
+      import('./pages/company/findings/finding-checks').then((m) => m.FindingChecks),
+  },
+  // The list stays while a finding is open, beside it or under it.
+  {
     path: 'findings',
     title: 'Findings',
     canActivate: [companyAdminGuard],
+    data: { screen: 'list' },
     loadComponent: () => import('./pages/company/findings/findings').then((m) => m.Findings),
-  },
-  {
-    path: 'findings/:findingId',
-    title: 'Finding',
-    canActivate: [companyAdminGuard],
-    loadComponent: () => import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+    children: [
+      {
+        path: ':findingId',
+        title: 'Finding',
+        data: { screen: 'page' },
+        loadComponent: () =>
+          import('./pages/company/findings/finding-page').then((m) => m.FindingPage),
+      },
+    ],
   },
   // Every member reads the company's stop and their own suspension here; admins see every switch.
   {
     path: 'kill-switches',
     title: 'Kill switches',
+    data: { screen: 'list' },
     loadComponent: () =>
       import('./pages/company/kill-switches/kill-switches').then((m) => m.KillSwitchesPage),
   },
@@ -563,16 +589,16 @@ export const routes: Routes = [
   },
   {
     path: '',
+    pathMatch: 'full',
+    title: 'Home',
+    canActivate: [authGuard, homeRedirectGuard],
+    loadComponent: () => import('./pages/home/no-company').then((m) => m.NoCompany),
+  },
+  {
+    path: '',
     canActivate: [authGuard],
     loadComponent: () => import('./shell/shell').then((m) => m.Shell),
     children: [
-      {
-        path: '',
-        pathMatch: 'full',
-        title: 'Home',
-        canActivate: [homeRedirectGuard],
-        loadComponent: () => import('./pages/home/no-company').then((m) => m.NoCompany),
-      },
       {
         path: 'c/:companyId',
         loadComponent: () => import('./pages/company/company-layout').then((m) => m.CompanyLayout),
@@ -618,11 +644,12 @@ export const routes: Routes = [
           },
         ],
       },
-      {
-        path: '**',
-        title: 'Not found',
-        loadComponent: () => import('./pages/not-found').then((m) => m.NotFound),
-      },
     ],
+  },
+  {
+    path: '**',
+    title: 'Not found',
+    canActivate: [authGuard],
+    loadComponent: () => import('./pages/not-found').then((m) => m.NotFoundPage),
   },
 ];

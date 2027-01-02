@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEye, lucideShieldAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
-import { HlmButton } from '@spartan-ng/helm/button';
+import { provideIcons } from '@ng-icons/core';
+import { lucideMessagesSquare } from '@ng-icons/lucide';
 import { Api } from '../../api/generated/api';
 import { confirmChatLink, readChatLink } from '../../api/generated/functions';
 import type { ChatLink } from '../../api/generated/models';
 import { problemMessage, toProblem } from '../../api/problem';
 import { Session } from '../../core/session';
+import { Notice } from '../../shared/place/notice';
+import { Tile } from '../../shared/place/tile';
 import { formatClock, formatRelative } from '../../shared/time';
 import { LinkConfirmation } from './link-confirmation';
 import { LinkPage } from './link-page';
@@ -54,47 +54,46 @@ export function linkRefusal(error: unknown): { heading: string; text: string } {
   }
 }
 
-/** The question the page asks: what it links, by what the chat user cannot choose (package 5, §5.4). */
-export function linkQuestion(
-  link: ChatLink,
-  email: string,
-  now: Date = new Date(),
-): {
-  title: string;
-  who: string;
-  when: string;
-  name: string | null;
-  live: string;
-  waiting: string | null;
-} {
-  const platform = platformOf(link);
-  const workspace = link.workspaceName
-    ? ` of the workspace ${link.workspaceName}${link.workspaceId ? ` (${link.workspaceId})` : ''}`
-    : link.workspaceId
-      ? ` of the workspace ${link.workspaceId}`
-      : '';
-  const asked = new Date(link.requestedAt);
-  return {
-    title: `Link the ${platform} user ${link.chatUserId} to your account?`,
-    who: `The ${platform} user ${link.chatUserId}${workspace}, on ${link.systemName}, to your account ${email}.`,
-    when: `Asked for this link at ${formatClock(asked, now)}, ${formatRelative(asked, now)}.`,
-    name: link.displayName ? `Its display name, ${link.displayName}, is one anyone can set.` : null,
-    live: liveName(link, platform),
-    waiting: waitingMessages(link.waitingMessages ?? 0),
-  };
+/** What the page asks: whom it links, by what the chat user cannot choose (package 5, §5.4). */
+export interface LinkQuestion {
+  /**
+   * Who the platform says the chat user is now, as the server asked it when the page loaded
+   * (security review of 2026-10-27, L3): Slack's real name, or the Entra name on Teams. Their id
+   * where it could not be asked.
+   */
+  readonly name: string;
+  /** What nobody can choose: the id, the workspace and the system. */
+  readonly who: string;
+  readonly as: string;
+  readonly when: string;
+  /** What proves nothing, or could not be asked. */
+  readonly doubts: readonly string[];
+  readonly waiting: string | null;
 }
 
-/**
- * Who the platform says the chat user is now, as the server asked it when the page loaded (security
- * review of 2026-10-27, L3): Slack's real name with the picture, or the Entra name on Teams.
- */
-function liveName(link: ChatLink, platform: string): string {
-  if (!link.platformChecked || !link.platformName) {
-    return `Tinfirm could not ask ${platform} who this user is just now. Confirm only if you are sure it is you.`;
-  }
-  return link.systemKind === 'TEAMS'
-    ? `Teams names this user ${link.platformName} (their Entra name).`
-    : `Slack names this user ${link.platformName} right now.`;
+export function linkQuestion(link: ChatLink, email: string, now: Date = new Date()): LinkQuestion {
+  const platform = platformOf(link);
+  const user = `${platform} user ${link.chatUserId}`;
+  const named = link.platformChecked ? link.platformName : null;
+  const workspace = link.workspaceName
+    ? `workspace ${link.workspaceName}${link.workspaceId ? ` (${link.workspaceId})` : ''}`
+    : link.workspaceId
+      ? `workspace ${link.workspaceId}`
+      : null;
+  const asked = new Date(link.requestedAt);
+  return {
+    name: named ?? user,
+    who: [named ? user : null, workspace, `on ${link.systemName}`].filter((p) => p).join(', '),
+    as: `Agents then answer you in ${platform} as they do here, with the accounts and the budget of ${email}.`,
+    when: `The link was asked for at ${formatClock(asked, now)}, ${formatRelative(asked, now)}.`,
+    doubts: [
+      ...(named ? [] : [`Tinfirm could not ask ${platform} who this user is just now.`]),
+      ...(link.displayName
+        ? [`Its display name, ${link.displayName}, is one anyone can set.`]
+        : []),
+    ],
+    waiting: waitingMessages(link.waitingMessages ?? 0),
+  };
 }
 
 /** The messages that waited for the link: never sent on confirmation, to send again. */
@@ -118,92 +117,91 @@ export function waitingMessages(count: number): string | null {
  */
 @Component({
   selector: 'app-chat-link',
-  imports: [RouterLink, NgIcon, HlmAlertImports, HlmButton, LinkPage],
-  providers: [provideIcons({ lucideEye, lucideShieldAlert })],
+  imports: [RouterLink, LinkPage, Notice, Tile],
+  providers: [provideIcons({ lucideMessagesSquare })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-link-page
       [companyId]="companyId()"
       [link]="link"
-      [heading]="title()"
+      [app]="platform()"
       label="Link your chat account"
       [refusal]="refusal()"
-      incomplete="Open it again from the Tinfirm bot's direct message, in the same browser tab you sign in with."
+      incomplete="Open it again from the Tinfirm bot’s direct message, in the same browser tab you sign in with."
       (confirm)="link.confirm()"
     >
       @if (link.linked(); as done) {
-        <div linked class="flex min-w-0 flex-col gap-2">
-          <p class="text-pretty">
-            The {{ platform() }} user
-            <code class="font-mono text-xs">{{ done.chatUserId }}</code> is linked to your account.
-            What you write to the Tinfirm bot there are your own conversations, with your own
-            accounts and budget.
+        <div linked class="flex flex-col gap-2.5">
+          <p class="text-[0.9375rem] leading-[1.375rem] text-pretty">
+            Go back to {{ platform() }} and write to the bot. What you wrote before was not sent:
+            send it again.
           </p>
-          <p class="text-muted-foreground text-pretty">
-            The bot said so in your direct message, and your inbox keeps this link for 7 days with
-            an Unlink. Messages sent while the link waited are not answered: send them to the bot
-            again.
+          <p class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty">
+            The bot says so too. Your inbox keeps this for 7 days with an Unlink, and it stays among
+            <a
+              class="text-foreground focus-visible:ring-ring/50 rounded-sm underline underline-offset-2 outline-none focus-visible:ring-3"
+              data-testid="link-accounts"
+              [routerLink]="['/c', companyId(), 'accounts']"
+              [fragment]="'chat-' + done.systemId"
+              >your chat links</a
+            >.
           </p>
-        </div>
-      }
-      @if (link.linked(); as done) {
-        <div next class="flex flex-wrap gap-2">
-          <a
-            hlmBtn
-            data-testid="link-accounts"
-            [routerLink]="['/c', companyId(), 'accounts']"
-            [queryParams]="{ tab: 'systems' }"
-            [fragment]="'chat-' + done.systemId"
-            >Your chat links</a
-          >
         </div>
       }
       @if (question(); as q) {
-        <div question class="flex flex-col gap-5">
-          @let asked = link.asked.value()!;
+        @let asked = link.asked.value()!;
+        <div question class="flex flex-col gap-4" data-testid="link-question">
           <div
-            class="bg-muted/40 flex items-center gap-3 rounded-lg border p-3"
-            data-testid="link-live"
+            class="flex min-w-0 items-center gap-3"
+            data-testid="link-who"
             [attr.data-checked]="!!asked.platformChecked"
           >
             @if (asked.avatar) {
               <img
-                class="size-10 shrink-0 rounded-md"
-                width="40"
-                height="40"
+                class="size-11 shrink-0 rounded-[10px]"
+                width="44"
+                height="44"
                 alt=""
                 data-testid="link-avatar"
                 [src]="asked.avatar"
               />
+            } @else {
+              <app-tile icon="lucideMessagesSquare" class="size-11!" />
             }
-            <p class="text-sm text-pretty" data-testid="link-live-name">{{ q.live }}</p>
+            <div class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+              <strong
+                class="text-base leading-[1.375rem] font-semibold"
+                data-testid="link-live-name"
+                >{{ q.name }}</strong
+              >
+              <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]">{{
+                q.who
+              }}</span>
+            </div>
           </div>
-          <div class="flex flex-col gap-2 text-sm" data-testid="link-question">
-            <p class="text-pretty" data-testid="link-who">{{ q.who }}</p>
-            <p class="text-muted-foreground text-pretty" data-testid="link-when">{{ q.when }}</p>
-          </div>
-          <div hlmAlert class="border-human" data-testid="link-warning">
-            <ng-icon name="lucideShieldAlert" class="text-human" aria-hidden="true" />
-            <h2 hlmAlertTitle>Confirm only if you just wrote to the bot yourself</h2>
-            <p hlmAlertDescription>
-              @if (q.name) {
-                {{ q.name }}
-              }
-              Once linked, what this {{ platform() }} user writes to the bot acts as you, with your
-              accounts and budget.
-            </p>
-          </div>
+          <p class="text-sm leading-5 text-pretty" data-testid="link-as">{{ q.as }}</p>
+          <app-notice tone="warn" data-testid="link-warning">
+            <p class="font-semibold">Go on only if you wrote to the bot yourself a moment ago.</p>
+            <p data-testid="link-when">{{ q.when }}</p>
+            @for (doubt of q.doubts; track doubt) {
+              <p>{{ doubt }}</p>
+            }
+          </app-notice>
           @if (q.waiting) {
-            <p class="text-muted-foreground text-sm text-pretty" data-testid="link-waiting">
+            <p
+              class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+              data-testid="link-waiting"
+            >
               {{ q.waiting }}
             </p>
           }
           @if (asked.ownerNotice) {
-            <div hlmAlert data-testid="link-owner-notice">
-              <ng-icon name="lucideEye" aria-hidden="true" />
-              <h2 hlmAlertTitle>These conversations are personal</h2>
-              <p hlmAlertDescription>{{ asked.ownerNotice }}</p>
-            </div>
+            <p
+              class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+              data-testid="link-owner-notice"
+            >
+              {{ asked.ownerNotice }}
+            </p>
           }
         </div>
       }
@@ -229,17 +227,11 @@ export class ChatLinkPage {
   protected readonly platform = computed(() => {
     const link =
       this.link.linked() ?? (this.link.asked.hasValue() ? this.link.asked.value() : null);
-    return link ? platformOf(link) : 'chat';
+    return link ? platformOf(link) : 'your chat';
   });
   protected readonly question = computed(() =>
     this.link.asked.hasValue()
       ? linkQuestion(this.link.asked.value(), this.session.user()?.email ?? 'yours')
       : null,
   );
-  protected readonly title = computed(() => {
-    if (this.link.linked()) return 'Your chat account is linked';
-    if (this.link.declined()) return 'Not linked';
-    if (this.refusal()) return 'Link your chat account';
-    return this.question()?.title ?? 'Link your chat account';
-  });
 }

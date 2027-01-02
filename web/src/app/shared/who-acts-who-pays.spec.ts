@@ -44,7 +44,7 @@ describe('who acts and who pays, before a conversation (AgentReadiness)', () => 
     ${'CONNECT'}            | ${{}}                                             | ${'GitHub: connect when first needed'}                                              | ${'later'}
     ${'RECONNECT_YOURS'}    | ${{}}                                             | ${'GitHub: your account needs signing in again'}                                    | ${'you'}
     ${'RECONNECT_OR_GRANT'} | ${{}}                                             | ${'GitHub: sign in again, or act via Analysts'}                                     | ${'you'}
-    ${'RECONNECT_COMPANY'}  | ${{}}                                             | ${'GitHub: waits until an admin signs the lent credential in again'}                | ${'blocked'}
+    ${'RECONNECT_COMPANY'}  | ${{}}                                             | ${'GitHub: waits until an admin signs the lent account in again'}                   | ${'blocked'}
     ${'UNAVAILABLE'}        | ${{ own: true }}                                  | ${'GitHub (your own server): not available: personal MCP servers are switched off'} | ${'blocked'}
   `('binding $binding reads “$text”', ({ binding, extra, text, tone }) => {
     const accounts = [aMyAccount({ binding: 'GRANTED', account: null, grants: [aGrantChoice()] })];
@@ -63,7 +63,7 @@ describe('who acts and who pays, before a conversation (AgentReadiness)', () => 
       aMyAccount({ system: aSystemRef(), account: null, grants: [aGrantChoice()] }),
     ];
     expect(readinessSystemLine(github('RECONNECT_COMPANY'), accounts).detail).toBe(
-      'The credential svc-reader, lent to Analysts',
+      'The account svc-reader, lent to Analysts',
     );
   });
 

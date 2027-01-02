@@ -20,10 +20,13 @@ test.describe('V5: Carol acts through the Analysts grant, read-only', { tag: '@a
     seed,
   }, testInfo) => {
     await page.goto(appPath(`/conversations/new?agentId=${seed.agent.id}`));
+    await page.getByTestId('who-open').click();
     const before = page.getByTestId('readiness').getByTestId('who-acts-who-pays');
     await expect(before.locator('[data-part=acts]')).toContainText(
       'GitHub: via Analysts, read-only',
     );
+    await page.keyboard.press('Escape');
+    await expect(before).toHaveCount(0);
     await page
       .getByTestId('first-message')
       .fill(`Carol reads acme/shop (${testInfo.project.name} ${Date.now().toString(36)})`);

@@ -10,6 +10,8 @@ export interface PaneMessage {
   name: string | null;
   /** Markdown. */
   text: string;
+  /** When it was written. */
+  at: string;
   /** The first message, sent with the email's text. */
   aboutEmail: boolean;
   /** A message of the person's that waits for the agent's next turn. */
@@ -31,6 +33,7 @@ export function paneThread(conversation: Conversation): PaneMessage[] {
       author: 'other',
       name: message.authorName ?? null,
       text: message.body,
+      at: message.createdAt,
       aboutEmail: false,
       waiting: false,
       reply: null,

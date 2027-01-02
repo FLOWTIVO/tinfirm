@@ -100,7 +100,7 @@ A deployment created before **Use as reply** has only three scopes, without `gma
 ## What members see
 
 1. In an open email, the Tinfirm icon in the side panel. Google first asks them to allow the add-on its scopes.
-2. **Sign in to Tinfirm**, which opens Tinfirm in a window. After they sign in, the page names the Google account to link and when it was asked for; **Link to my account** links it. The link works once, for 10 minutes. A Google account is linked to at most one member of a company.
+2. **Sign in to Tinfirm**, which opens Tinfirm in a window. After they sign in, the page names the Google account to link and when it was asked for; **Yes, link it** links it. The link works once, for 10 minutes. A Google account is linked to at most one member of a company.
 3. An **Agent** to choose, and **Summarise**, **Triage**, **Investigate**, **Draft a reply**, or their own question with **Ask**. **Send its attachments too** adds the email's attachments: at most 20 files and 25 MB in all, each scanned for credentials as an upload is. Google waits only about half a minute for Tinfirm's answer, which is why a start sends no more.
 4. The conversation in the card, with **Refresh**, **Send**, **Open in Tinfirm** and **Ask something else**. **Use as reply** saves an answer as a draft reply in the email's thread, which they edit and send from Gmail: the add-on never sends an email.
 

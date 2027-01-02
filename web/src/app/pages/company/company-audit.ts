@@ -10,144 +10,239 @@ import {
 } from '@angular/core';
 import { Router } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideShieldCheck } from '@ng-icons/lucide';
+import { lucideDownload, lucideSlidersHorizontal, lucideUser, lucideX } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../api/generated/api';
-import {
-  listMembers,
-  listServiceIdentities,
-  verifyCompanyAuditChain,
-} from '../../api/generated/functions';
-import { problemMessage } from '../../api/problem';
+import { listMembers, listServiceIdentities } from '../../api/generated/functions';
 import { loadAll } from '../../core/company-data';
 import { CurrentCompany } from '../../core/current-company';
 import { LicenceState } from '../../core/licence';
+import { mediaQuery, PHONE_SCREEN } from '../../core/media-query';
 import { can } from '../../core/permissions';
+import type { AuditQuickFilter } from '../../shared/audit-entry';
 import type { PrincipalKind } from '../../shared/audit-event-view';
-import { AuditLog, type AuditQuickFilter, type AuditScope } from '../../shared/audit-log';
-import {
-  AuditVerificationResult,
-  type AuditVerificationOutcome,
-} from '../../shared/audit-verification-result';
+import { AuditLog, type AuditScope } from '../../shared/audit-log';
 import { EditionBadge } from '../../shared/edition-badge';
 import { daysUntil } from '../../shared/licence-labels';
-import { PageHeader } from '../../shared/page-header';
+import { PlacePage } from '../../shared/place/place-page';
+import { Segmented } from '../../shared/segmented';
 import { AuditChecks } from './audit/audit-checks';
 import { AuditExport } from './audit/audit-export';
-import { AuditFilterBar } from './audit/audit-filter-bar';
+import { AuditFilterPanel } from './audit/audit-filter-panel';
 import {
   activeFilterCount,
   type AuditFilters,
   auditQuery,
+  type AuditWhen,
+  filterChips,
+  type FilterChip,
   filtersFromQuery,
   filtersToQuery,
   sameFilters,
+  WHEN_OPTIONS,
 } from './audit/audit-filters';
-
-interface VerificationState extends AuditVerificationOutcome {
-  readonly companyId: string;
-}
+import { AuditSearch } from './audit/audit-search';
+import { AuditWho } from './audit/audit-who';
 
 /**
- * The company's audit log (plan §5): Verify chain and Export in the header; one status line for
- * the chain (the latest daily check, its head, and the past checks in place, with the outcome of a
- * verification under it); then the events in one sheet, led by the filters of the API (the
- * package 6 contract, §5.8; CONVENTIONS §15.11), kept in the URL so that a filtered log can be
- * linked to. The server names each event's target as the reader may see it; the page loads the
- * members and service accounts only for its pickers. Retention has its own page.
+ * The company's audit log, a tab of Security (ADR-0146): a search of what happened, the time and who
+ * in one press on a computer, every other filter in a panel, the filters in use as chips; one line
+ * that says whether anything was altered; then the entries by day. The filters are those of the API
+ * (the package 6 contract, §5.8; CONVENTIONS §15.11), kept in the URL so that a filtered log can be
+ * linked to. The server names each entry's target as the reader may see it; the page loads the
+ * members and service accounts only for its filters.
  */
 @Component({
   selector: 'app-company-audit',
   imports: [
     NgIcon,
     HlmButton,
-    HlmSpinner,
     AuditChecks,
     AuditExport,
-    AuditFilterBar,
+    AuditFilterPanel,
     AuditLog,
-    AuditVerificationResult,
+    AuditSearch,
+    AuditWho,
     EditionBadge,
-    PageHeader,
+    PlacePage,
+    Segmented,
   ],
-  providers: [provideIcons({ lucideShieldCheck })],
+  providers: [provideIcons({ lucideDownload, lucideSlidersHorizontal, lucideUser, lucideX })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
   template: `
-    <div class="flex flex-col gap-4">
-      <app-page-header
-        title="Audit log"
-        description="Every change in this company, newest first. Each event is chained to the one before it."
-      >
-        @if (canView() && tools()) {
-          <button
-            hlmBtn
-            variant="outline"
-            type="button"
-            class="max-sm:h-11 max-sm:flex-1"
-            data-testid="verify-chain"
-            [disabled]="verifying()"
-            (click)="verify()"
-          >
-            @if (verifying()) {
-              <hlm-spinner aria-hidden="true" />
-            } @else {
-              <ng-icon name="lucideShieldCheck" aria-hidden="true" />
-            }
-            Verify chain
-          </button>
-        }
-        @if (canView() && exportable()) {
-          <app-audit-export class="max-sm:flex-1" (exported)="log()?.refresh()" />
-        }
-      </app-page-header>
-
-      @if (canView() && !tools()) {
-        <p
-          class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-pretty"
-          data-testid="audit-community"
+    <app-place-page id="security">
+      @if (phone() && canView() && exportable()) {
+        <button
+          pageActions
+          hlmBtn
+          variant="ghost"
+          size="icon"
+          type="button"
+          class="text-xl"
+          aria-label="Export"
+          aria-haspopup="dialog"
+          data-testid="open-export"
+          (click)="exporting.set(true)"
         >
-          <app-edition-badge feature="AUDIT_TOOLS" />
-          <span class="min-w-0 flex-1"
-            >Every change is still recorded and chained.
-            @if (!fullHistory()) {
-              Community shows the last 90 days.
+          <ng-icon name="lucideDownload" aria-hidden="true" />
+        </button>
+      }
+      @if (canView() && (tools() || (exportable() && !phone()))) {
+        <div pageBar class="flex w-full flex-wrap items-center gap-2 md:gap-2.5">
+          @if (tools()) {
+            <app-audit-search
+              class="flex-1 md:max-w-80 md:min-w-56"
+              (picked)="narrow({ action: $event })"
+            />
+            @if (!phone()) {
+              <app-segmented
+                inputId="audit-time"
+                label="When"
+                data-testid="audit-when"
+                [options]="whenOptions"
+                [value]="pickedTime()"
+                (valueChange)="setWhen($event)"
+              />
+              <div class="relative">
+                <ng-icon
+                  name="lucideUser"
+                  class="text-muted-foreground pointer-events-none absolute start-3 top-1/2 z-1 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <label class="sr-only" for="audit-who">Who</label>
+                <app-audit-who
+                  selectClass="bg-card field-sizing-content max-w-52 rounded-full ps-8.5 font-semibold"
+                  [filters]="filters()"
+                  [people]="people()"
+                  (apply)="narrow($event)"
+                />
+              </div>
             }
-            Filters, chain verification and the daily checks need a Pro licence{{
-              exportable() ? '; the export stays while the licence’s grace for it lasts' : ''
-            }}.</span
-          >
+            <button
+              hlmBtn
+              variant="outline"
+              type="button"
+              class="max-md:rounded-full max-md:text-lg md:ms-auto"
+              aria-label="More filters"
+              aria-haspopup="dialog"
+              data-testid="open-filters"
+              [size]="phone() ? 'icon' : 'default'"
+              (click)="filtering.set(true)"
+            >
+              <ng-icon name="lucideSlidersHorizontal" aria-hidden="true" />
+              <span class="max-md:hidden">More filters</span>
+            </button>
+          }
+          @if (exportable() && !phone()) {
+            <button
+              hlmBtn
+              variant="outline"
+              type="button"
+              aria-haspopup="dialog"
+              data-testid="open-export"
+              (click)="exporting.set(true)"
+            >
+              <ng-icon name="lucideDownload" aria-hidden="true" />
+              Export
+            </button>
+          }
+        </div>
+      }
+      @if (chips().length > 0) {
+        <ul pageBar class="flex flex-wrap gap-2" aria-label="Filters in use">
+          @for (chip of chips(); track chip.key) {
+            <li>
+              <button
+                type="button"
+                class="bg-primary/10 text-primary hover:bg-primary/15 focus-visible:ring-ring/50 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full ps-3.5 pe-3 text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 md:h-8"
+                data-testid="filter-chip"
+                [attr.data-key]="chip.key"
+                [attr.aria-label]="chip.label + ' ' + (chip.value ?? '') + ', remove this filter'"
+                (click)="narrow(chip.clears)"
+              >
+                <span class="truncate"
+                  >{{ chip.label }}
+                  @if (chip.value) {
+                    <span class="font-mono font-medium"> {{ chip.value }}</span>
+                  }
+                </span>
+                <ng-icon name="lucideX" size="14" aria-hidden="true" />
+              </button>
+            </li>
+          }
+          @if (chips().length > 1) {
+            <li>
+              <button
+                hlmBtn
+                variant="ghost"
+                size="sm"
+                type="button"
+                class="text-muted-foreground max-md:h-9"
+                data-testid="clear-filters"
+                (click)="applyFilters({})"
+              >
+                Clear
+              </button>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (!canView()) {
+        <p class="text-muted-foreground p-4 text-sm" data-testid="audit-forbidden">
+          Only owners and admins can see the audit log.
         </p>
-      }
-
-      @if (canView() && tools()) {
-        <app-audit-checks>
-          <div aria-live="polite">
-            <app-audit-verification-result variant="row" [outcome]="verification()" />
-          </div>
-        </app-audit-checks>
-      }
-
-      <app-audit-log
-        [scope]="scope()"
-        [query]="tools() ? query() : {}"
-        [filtered]="tools() && filtered()"
-        [filterable]="canView() && tools()"
-        [principalKinds]="principalKinds()"
-        (filterBy)="narrow($event)"
-        (clear)="applyFilters({})"
-      >
-        @if (canView() && tools()) {
-          <app-audit-filter-bar
-            [filters]="filters()"
-            [people]="people()"
-            [principals]="principals()"
-            [names]="names()"
-            (apply)="applyFilters($event)"
-          />
+      } @else {
+        @if (tools()) {
+          <app-audit-checks />
+        } @else {
+          <p
+            class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.8125rem] leading-[1.1875rem] text-pretty max-md:border-b max-md:px-4 max-md:py-3"
+            data-testid="audit-community"
+          >
+            <app-edition-badge feature="AUDIT_TOOLS" />
+            <span class="min-w-0 flex-1"
+              >Everything is still recorded.
+              @if (!fullHistory()) {
+                Community shows the last 90 days.
+              }
+              Filters, the check that nothing was altered and the daily checks need a Pro licence{{
+                exportable() ? '; the export stays while the licence’s grace for it lasts' : ''
+              }}.</span
+            >
+          </p>
         }
-      </app-audit-log>
-    </div>
+        <app-audit-log
+          [scope]="scope()"
+          [query]="tools() ? query() : {}"
+          [filtered]="tools() && filtered()"
+          [filterable]="tools()"
+          [principalKinds]="principalKinds()"
+          (filterBy)="narrow($event)"
+          (clear)="applyFilters({})"
+        />
+      }
+    </app-place-page>
+
+    @if (canView() && tools()) {
+      <app-audit-filter-panel
+        [open]="filtering()"
+        [filters]="filters()"
+        [people]="people()"
+        [principals]="principals()"
+        [names]="names()"
+        (apply)="applyFilters($event)"
+        (closed)="filtering.set(false)"
+      />
+    }
+    @if (canView() && exportable()) {
+      <app-audit-export
+        [open]="exporting()"
+        (exported)="log()?.refresh()"
+        (closed)="exporting.set(false)"
+      />
+    }
   `,
 })
 export class CompanyAudit {
@@ -156,6 +251,9 @@ export class CompanyAudit {
   private readonly current = inject(CurrentCompany);
 
   protected readonly log = viewChild(AuditLog);
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  protected readonly filtering = signal(false);
+  protected readonly exporting = signal(false);
 
   // The filters, from the URL's query (component input binding).
   readonly action = input<string>();
@@ -207,7 +305,24 @@ export class CompanyAudit {
   });
   protected readonly scope = computed<AuditScope | undefined>(() => {
     const companyId = this.current.id();
-    return companyId ? { kind: 'company', companyId } : undefined;
+    return companyId && this.canView() ? { kind: 'company', companyId } : undefined;
+  });
+
+  // --- The filters in use ------------------------------------------------------------------------------
+
+  protected readonly whenOptions = WHEN_OPTIONS;
+  /** The time picked in the row; days of one's own, and a saved link's last hour, are none of it. */
+  protected readonly pickedTime = computed(() => {
+    const { when, from, to } = this.filters();
+    return from || to ? 'days' : (when ?? '');
+  });
+  /** The filters the row above does not show already. */
+  protected readonly chips = computed<readonly FilterChip[]>(() => {
+    if (!this.tools() || !this.canView()) return [];
+    const shown = WHEN_OPTIONS.some(({ value }) => value === this.pickedTime());
+    return filterChips(this.filters(), this.names()).filter(
+      ({ key }) => this.phone() || !(key === 'actor' || (key === 'time' && shown)),
+    );
   });
 
   /** The members, for "Who" and "About"; the service accounts, for "About". */
@@ -264,35 +379,12 @@ export class CompanyAudit {
     });
   }
 
-  /** "Show only" on an event: its filter on top of those set. */
-  protected narrow(filter: AuditQuickFilter): void {
-    this.applyFilters({ ...this.filters(), ...filter });
+  protected setWhen(when: string): void {
+    this.narrow({ when: (when as AuditWhen) || undefined, from: undefined, to: undefined });
   }
 
-  protected readonly verifying = signal(false);
-  private readonly verificationState = signal<VerificationState | null>(null);
-  /** Only the result for the company on screen. */
-  protected readonly verification = computed(() => {
-    const state = this.verificationState();
-    return state && state.companyId === this.current.id() ? state : null;
-  });
-
-  protected async verify(): Promise<void> {
-    const companyId = this.current.id();
-    if (!companyId || this.verifying()) return;
-    this.verifying.set(true);
-    try {
-      const result = await this.api.invoke(verifyCompanyAuditChain, { companyId });
-      this.verificationState.set({ companyId, result, at: new Date().toISOString() });
-    } catch (error) {
-      this.verificationState.set({
-        companyId,
-        error: problemMessage(error, {
-          'status:403': 'Only owners and admins can verify the audit log.',
-        }),
-      });
-    } finally {
-      this.verifying.set(false);
-    }
+  /** One filter more, or less, on top of those set. */
+  protected narrow(filter: AuditQuickFilter | Partial<AuditFilters>): void {
+    this.applyFilters({ ...this.filters(), ...filter });
   }
 }

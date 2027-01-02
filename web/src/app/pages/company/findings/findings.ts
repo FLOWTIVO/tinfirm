@@ -2,426 +2,398 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
   inject,
   input,
   resource,
   signal,
+  untracked,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideCircleAlert, lucideHistory, lucideShieldCheck, lucideX } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import {
+  lucideListFilter,
+  lucideShieldCheck,
+  lucideSlidersHorizontal,
+  lucideX,
+} from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmEmptyImports } from '@spartan-ng/helm/empty';
+import { HlmFieldImports } from '@spartan-ng/helm/field';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
-import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
+  getRunReviewStatus,
   listAgents,
   listRunFindings,
-  cancelRunReviewJob,
-  getRunReviewStatus,
-  listRunReviewJobs,
   listRunReviewRules,
-  startRunReviewJob,
 } from '../../../api/generated/functions';
-import type { RunFinding, RunReviewJob } from '../../../api/generated/models';
-import { problemMessage } from '../../../api/problem';
+import type { RunFinding, RunFindingStatus } from '../../../api/generated/models';
 import { loadAll } from '../../../core/company-data';
 import { CurrentCompany } from '../../../core/current-company';
 import { LicenceState } from '../../../core/licence';
-import { Notify } from '../../../core/notify';
+import { listAndPage } from '../../../core/list-and-page';
+import { mediaQuery, PHONE_SCREEN } from '../../../core/media-query';
 import { pagedResource, sameParams } from '../../../core/paged-resource';
 import { can } from '../../../core/permissions';
-import { pollWhileVisible } from '../../../core/polling';
-import { EditionBadge } from '../../../shared/edition-badge';
+import { Session } from '../../../core/session';
 import { ErrorState } from '../../../shared/error-state';
 import { formatCount } from '../../../shared/governance-labels';
 import { ListSkeleton } from '../../../shared/list-skeleton';
 import { LoadMore } from '../../../shared/load-more';
-import { PageHeader } from '../../../shared/page-header';
-import { formatAbsolute, formatDay } from '../../../shared/time';
-import { CallChecks } from './call-checks';
+import { ListAndPageFrame } from '../../../shared/place/list-and-page-frame';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { PlacePage } from '../../../shared/place/place-page';
+import { ROWS } from '../../../shared/place/rows';
+import { Segmented, type SegmentedOption } from '../../../shared/segmented';
+import { FindingDecisions } from './finding-decisions';
 import {
   agentLabel,
   anyFilter,
   type FindingFilters,
   filtersFromQuery,
   filtersToQuery,
-  JOB_PERIODS,
-  JOB_STATUS_LABELS,
-  jobActive,
-  jobPeriod,
+  RULE_GLYPHS,
+  ruleIcon,
   sameFilters,
   SEVERITIES,
   SEVERITY_LABELS,
   SEVERITY_TONES,
   STATUS_LABELS,
-  STATUS_TONES,
   STATUSES,
 } from './findings-view';
 
-/** How often the jobs are read again while one is queued or running. */
-const JOBS_POLL_MS = 5000;
-
-const CHIP =
-  'inline-flex h-6 shrink-0 items-center rounded-full border px-2.5 text-xs font-semibold whitespace-nowrap';
+/** What the list says when it has nothing of a status. */
+const NONE: Record<RunFindingStatus, { title: string; text: string }> = {
+  OPEN: {
+    title: 'Nothing to look at',
+    text: 'Every run is checked when it ends. What looks wrong shows up here, and what is serious also in the inbox of the owners and admins.',
+  },
+  CONFIRMED: { title: 'Nothing confirmed', text: 'A finding you confirm stays here.' },
+  FALSE_POSITIVE: {
+    title: 'Nothing set aside',
+    text: 'A finding that was not a problem stays here.',
+  },
+};
 
 /**
- * The findings of the security review of runs (ADR-0125): the runs a rule matched, newest first,
- * filtered by status, severity, agent and rule, the filters kept in the URL; how tool calls are
- * checked (ADR-0142); and a rule run over past runs, with the latest such jobs. Whoever reads the audit log reads this page. A finding names ids and facts, never content;
- * its page links to the conversation only when the server says the reader may open it. Without the licence's `RUN_REVIEW` the page says what it needs and asks
- * the server nothing.
+ * The findings of the security review of runs (ADR-0125): the runs a rule matched, newest first, of
+ * one status at a time, narrowed by severity, agent and rule; the filters stay in the URL. An open
+ * finding stands beside the list from 90rem. Whoever reads the audit log reads this page. What is
+ * checked, and a rule run over past runs, is a page of its own. Without the licence's `RUN_REVIEW`
+ * the page says what it needs and asks the server nothing.
  */
 @Component({
   selector: 'app-findings',
   imports: [
     RouterLink,
+    RouterOutlet,
     NgIcon,
-    HlmAlertImports,
     HlmButton,
     HlmEmptyImports,
+    HlmFieldImports,
     HlmNativeSelectImports,
-    HlmSpinner,
-    EditionBadge,
     ErrorState,
+    ListAndPageFrame,
     ListSkeleton,
     LoadMore,
-    PageHeader,
-    CallChecks,
+    Notice,
+    PANEL,
+    PlacePage,
+    ROWS,
+    Segmented,
   ],
-  providers: [provideIcons({ lucideCircleAlert, lucideHistory, lucideShieldCheck, lucideX })],
+  providers: [
+    FindingDecisions,
+    provideIcons({
+      ...RULE_GLYPHS,
+      lucideListFilter,
+      lucideShieldCheck,
+      lucideSlidersHorizontal,
+      lucideX,
+    }),
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'contents' },
   template: `
-    <div class="flex flex-col gap-4">
-      <app-page-header
-        title="Findings"
-        description="Runs that look as if an agent did what it was not asked to. Rules check each run after it ends, from the audit log."
-      />
-
-      @if (!canView()) {
-        <p class="text-muted-foreground text-sm" data-testid="findings-forbidden">
-          Only owners and admins can see the findings.
-        </p>
-      } @else if (!licensed()) {
-        <p
-          class="text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-pretty"
-          data-testid="findings-edition"
-        >
-          <app-edition-badge feature="RUN_REVIEW" />
-          <span class="min-w-0 flex-1"
-            >Every tool call, denial and request is still recorded in the audit log. Checking runs
-            against rules, and the findings, need a Pro licence.</span
-          >
-        </p>
-      } @else {
-        @if (skipped(); as count) {
-          <div hlmAlert role="status" data-testid="runs-skipped">
-            <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-            <p hlmAlertDescription>
-              {{ count === 1 ? '1 run' : formatted(count) + ' runs' }} could not be reviewed: the
-              check failed three times and was given up. {{ count === 1 ? 'It has' : 'They have' }}
-              no findings. Running a rule over the period checks
-              {{ count === 1 ? 'it' : 'them' }} again.
-            </p>
+    @let to = ['/c', companyId(), 'findings'];
+    <app-list-and-page [at]="at">
+      <app-place-page
+        list
+        id="security"
+        [heading]="narrow() ? 'Findings' : undefined"
+        [beside]="narrow()"
+      >
+        @if (licensed() && canView() && !narrow()) {
+          <div pageActions class="flex shrink-0 items-center gap-1 md:gap-2.5">
+            <button
+              hlmBtn
+              type="button"
+              class="max-md:text-xl"
+              aria-haspopup="dialog"
+              data-testid="open-filter"
+              aria-label="Filter"
+              [variant]="phone() ? 'ghost' : 'outline'"
+              [size]="phone() ? 'icon' : 'sm'"
+              (click)="filtering.set(true)"
+            >
+              <ng-icon name="lucideListFilter" aria-hidden="true" />
+              <span class="max-md:hidden">Filter</span>
+            </button>
+            <a
+              hlmBtn
+              class="max-md:text-xl"
+              data-testid="open-checks"
+              aria-label="What is checked"
+              [variant]="phone() ? 'ghost' : 'outline'"
+              [size]="phone() ? 'icon' : 'sm'"
+              [routerLink]="[...to, 'checks']"
+            >
+              <ng-icon name="lucideSlidersHorizontal" aria-hidden="true" />
+              <span class="max-md:hidden">What is checked</span>
+            </a>
           </div>
         }
-        <section class="bg-card overflow-clip rounded-xl border" aria-labelledby="findings-title">
-          <h2 id="findings-title" class="sr-only">Findings</h2>
-          <div
-            class="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm"
-            data-testid="finding-filters"
-          >
-            <div class="flex items-center gap-2">
-              <label class="text-muted-foreground shrink-0" for="finding-status">Status</label>
-              <hlm-native-select
-                selectId="finding-status"
-                [value]="filters().status ?? ''"
-                (valueChange)="setFilter('status', $event)"
-              >
-                <option value="" [selected]="!filters().status">Any</option>
-                @for (status of statuses; track status) {
-                  <option [value]="status" [selected]="filters().status === status">
-                    {{ statusLabels[status] }}
-                  </option>
-                }
-              </hlm-native-select>
-            </div>
-            <div class="flex items-center gap-2">
-              <label class="text-muted-foreground shrink-0" for="finding-severity">Severity</label>
-              <hlm-native-select
-                selectId="finding-severity"
-                [value]="filters().severity ?? ''"
-                (valueChange)="setFilter('severity', $event)"
-              >
-                <option value="" [selected]="!filters().severity">Any</option>
-                @for (severity of severities; track severity) {
-                  <option [value]="severity" [selected]="filters().severity === severity">
-                    {{ severityLabels[severity] }}
-                  </option>
-                }
-              </hlm-native-select>
-            </div>
-            <div class="flex items-center gap-2">
-              <label class="text-muted-foreground shrink-0" for="finding-agent">Agent</label>
-              <hlm-native-select
-                selectId="finding-agent"
-                [value]="filters().agentId ?? ''"
-                (valueChange)="setFilter('agentId', $event)"
-              >
-                <option value="" [selected]="!filters().agentId">Any</option>
-                @for (agent of agents(); track agent.id) {
-                  <option [value]="agent.id" [selected]="filters().agentId === agent.id">
-                    {{ agent.name }}
-                  </option>
-                }
-                @if (unknownAgent(); as id) {
-                  <option [value]="id" selected>An agent · {{ id.slice(0, 8) }}</option>
-                }
-              </hlm-native-select>
-            </div>
-            <div class="flex items-center gap-2">
-              <label class="text-muted-foreground shrink-0" for="finding-rule">Rule</label>
-              <hlm-native-select
-                selectId="finding-rule"
-                [value]="filters().ruleId ?? ''"
-                (valueChange)="setFilter('ruleId', $event)"
-              >
-                <option value="" [selected]="!filters().ruleId">Any</option>
-                @for (rule of rules(); track rule.id) {
-                  <option [value]="rule.id" [selected]="filters().ruleId === rule.id">
-                    {{ rule.title }}
-                  </option>
-                }
-                @if (unknownRule(); as id) {
-                  <option [value]="id" selected>{{ id }}</option>
-                }
-              </hlm-native-select>
-            </div>
-            @if (filtered()) {
-              <button
-                hlmBtn
-                variant="ghost"
-                size="sm"
-                type="button"
-                class="max-sm:h-11"
-                data-testid="clear-filters"
-                (click)="applyFilters({})"
-              >
-                <ng-icon name="lucideX" aria-hidden="true" />
-                Clear
-              </button>
+        @if (licensed() && canView()) {
+          <app-segmented
+            pageBar
+            scroll
+            inputId="findings-status"
+            label="Show"
+            data-testid="finding-status-pills"
+            [options]="pills()"
+            [value]="filters().status"
+            (valueChange)="setFilter('status', $event)"
+          />
+        }
+        @if (chips().length > 0) {
+          <ul pageBar class="flex flex-wrap gap-2" aria-label="Filters">
+            @for (chip of chips(); track chip.key) {
+              <li>
+                <button
+                  type="button"
+                  class="bg-primary/10 text-primary hover:bg-primary/15 focus-visible:ring-ring/50 inline-flex h-9 max-w-full items-center gap-1.5 rounded-full ps-3.5 pe-3 text-[0.8125rem] font-semibold outline-none focus-visible:ring-3 md:h-8"
+                  [attr.data-testid]="chip.key + '-chip'"
+                  [attr.aria-label]="'Stop filtering by ' + chip.label"
+                  (click)="setFilter(chip.key, null)"
+                >
+                  <span class="truncate">{{ chip.label }}</span>
+                  <ng-icon name="lucideX" size="14" aria-hidden="true" />
+                </button>
+              </li>
             }
-          </div>
+          </ul>
+        }
 
+        @if (!canView()) {
+          <p class="text-muted-foreground p-4 text-sm" data-testid="findings-forbidden">
+            Only owners and admins can see the findings.
+          </p>
+        } @else if (!licensed()) {
+          <app-sheet>
+            <div hlmEmpty data-testid="findings-edition">
+              <div hlmEmptyHeader>
+                <div hlmEmptyMedia variant="icon">
+                  <ng-icon name="lucideShieldCheck" aria-hidden="true" />
+                </div>
+                <h2 hlmEmptyTitle>Findings need a Pro licence</h2>
+                <p hlmEmptyDescription>
+                  They check every run for an agent that does what it was not asked to. Every tool
+                  call, denial and request is recorded in the audit log without it.
+                </p>
+              </div>
+              @if (instanceAdmin()) {
+                <div hlmEmptyContent>
+                  <a hlmBtn variant="outline" routerLink="/admin/licence">See the licence</a>
+                </div>
+              }
+            </div>
+          </app-sheet>
+        } @else {
+          @if (skipped(); as count) {
+            <div class="empty:hidden max-md:p-4 max-md:pb-3">
+              <app-notice brief tone="warn" role="status" data-testid="runs-skipped">
+                {{ count === 1 ? '1 run is' : formatted(count) + ' runs are' }} not checked.
+                <a
+                  noticeAction
+                  hlmBtn
+                  variant="link"
+                  size="sm"
+                  class="h-auto! p-0! max-md:-my-3 max-md:min-h-11"
+                  data-testid="check-skipped"
+                  [routerLink]="[...to, 'checks']"
+                  [queryParams]="{ past: '' }"
+                  >Check {{ count === 1 ? 'it' : 'them' }}</a
+                >
+              </app-notice>
+            </div>
+          }
           @if (findings.firstLoad()) {
-            <div class="border-t p-4">
-              <app-list-skeleton [rows]="4" />
-            </div>
+            <app-list-skeleton class="max-md:p-4" [rows]="4" />
           } @else if (findings.failed()) {
-            <div class="border-t p-4">
-              <app-error-state
-                [error]="findings.error()"
-                heading="Couldn't load the findings"
-                [messages]="{ 'status:403': 'Only owners and admins can see the findings.' }"
-                (retry)="findings.retry()"
-              />
-            </div>
+            <app-error-state
+              class="max-md:p-4"
+              [error]="findings.error()"
+              heading="Couldn't load the findings"
+              [messages]="{ 'status:403': 'Only owners and admins can see the findings.' }"
+              (retry)="findings.retry()"
+            />
           } @else if (findings.empty()) {
-            <div class="border-t p-4">
-              <div hlmEmpty class="border border-dashed" data-testid="findings-empty">
+            <app-sheet>
+              <div hlmEmpty data-testid="findings-empty">
                 <div hlmEmptyHeader>
                   <div hlmEmptyMedia variant="icon">
                     <ng-icon name="lucideShieldCheck" aria-hidden="true" />
                   </div>
-                  @if (filtered()) {
-                    <div hlmEmptyTitle>No finding matches</div>
-                    <p hlmEmptyDescription>Change the filters, or clear them.</p>
-                  } @else {
-                    <div hlmEmptyTitle>No findings</div>
-                    <p hlmEmptyDescription>
-                      No run matched a rule. Each run is checked within minutes of its end.
-                    </p>
-                  }
+                  <h2 hlmEmptyTitle>{{ none().title }}</h2>
+                  <p hlmEmptyDescription>{{ none().text }}</p>
                 </div>
-              </div>
-            </div>
-          } @else {
-            <ul class="m-0 list-none divide-y border-t p-0" aria-label="Findings, newest first">
-              @for (row of rows(); track row.finding.id) {
-                <li data-testid="finding" [attr.data-finding]="row.finding.id">
-                  <a
-                    class="hover:bg-accent/60 focus-visible:ring-ring/50 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm outline-none focus-visible:ring-[3px]"
-                    [routerLink]="['/c', companyId(), 'findings', row.finding.id]"
-                  >
-                    <span [class]="row.severityTone" data-testid="finding-severity">{{
-                      row.severity
-                    }}</span>
-                    <span class="min-w-0 flex-1 basis-56">
-                      <span class="block truncate font-semibold">{{ row.finding.ruleTitle }}</span>
-                      <span class="text-muted-foreground block truncate text-[0.8125rem]"
-                        >{{ row.agent }} · run ended {{ row.ended }}</span
-                      >
-                    </span>
-                    <span [class]="row.statusTone" data-testid="finding-status">{{
-                      row.status
-                    }}</span>
-                  </a>
-                </li>
-              }
-            </ul>
-            <div
-              class="text-muted-foreground flex items-center justify-center border-t px-4 py-3 text-xs"
-            >
-              @if (findings.moreFailed()) {
-                <span class="text-destructive me-3" role="alert">Couldn't load more.</span>
-              }
-              @if (findings.hasMore()) {
-                <app-load-more
-                  [list]="findings"
-                  buttonClass="max-sm:h-11 max-sm:w-full"
-                  testId="load-more"
-                />
-              } @else {
-                <span data-testid="findings-end"
-                  >{{ count(findings.items().length) }}
-                  {{ findings.items().length === 1 ? 'finding' : 'findings' }}</span
-                >
-              }
-            </div>
-          }
-        </section>
-
-        <app-call-checks />
-
-        <section
-          class="bg-card rounded-xl border"
-          aria-labelledby="review-jobs-title"
-          data-testid="review-jobs"
-        >
-          <div class="px-4 pt-4 pb-3.5 sm:px-5">
-            <h2 class="text-base font-bold" id="review-jobs-title">Run a rule over past runs</h2>
-            <p class="text-muted-foreground mt-0.5 text-sm text-pretty">
-              Checks every run that ended in the period against the rule as it is now. A run that
-              already has a finding of the rule keeps it. One at a time.
-            </p>
-          </div>
-          <form
-            class="flex flex-wrap items-end gap-3 border-t px-4 py-4 sm:px-5"
-            data-testid="job-form"
-            (submit)="$event.preventDefault(); start()"
-          >
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-medium" for="job-rule">Rule</label>
-              <hlm-native-select
-                selectId="job-rule"
-                [value]="jobRule()"
-                (valueChange)="jobRuleChoice.set($event ?? '')"
-              >
-                @for (rule of rules(); track rule.id) {
-                  <option [value]="rule.id" [selected]="jobRule() === rule.id">
-                    {{ rule.title }}
-                  </option>
-                }
-              </hlm-native-select>
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-medium" for="job-period">Period</label>
-              <hlm-native-select
-                selectId="job-period"
-                [value]="'' + jobDays()"
-                (valueChange)="setJobDays($event)"
-              >
-                @for (period of periods; track period.days) {
-                  <option [value]="period.days" [selected]="jobDays() === period.days">
-                    {{ period.label }}
-                  </option>
-                }
-              </hlm-native-select>
-            </div>
-            <button
-              hlmBtn
-              type="submit"
-              class="max-sm:h-11 max-sm:w-full"
-              data-testid="start-job"
-              [disabled]="starting() || !jobRule() || activeJob()"
-            >
-              @if (starting()) {
-                <hlm-spinner aria-hidden="true" />
-              } @else {
-                <ng-icon name="lucideHistory" aria-hidden="true" />
-              }
-              Run the rule
-            </button>
-          </form>
-          @if (jobRuleDescription(); as description) {
-            <p
-              class="text-muted-foreground m-0 px-4 pb-4 text-[0.8125rem] text-pretty sm:px-5"
-              data-testid="job-rule-description"
-            >
-              {{ description }}
-            </p>
-          }
-          @if (startError(); as message) {
-            <div class="px-4 pb-4 sm:px-5">
-              <div hlmAlert variant="destructive" role="alert" data-testid="job-error">
-                <ng-icon name="lucideCircleAlert" aria-hidden="true" />
-                <p hlmAlertDescription>{{ message }}</p>
-              </div>
-            </div>
-          }
-          @if (jobRows().length > 0) {
-            <ul
-              class="m-0 list-none divide-y border-t p-0"
-              aria-label="Latest jobs"
-              aria-live="polite"
-            >
-              @for (row of jobRows(); track row.job.id) {
-                <li
-                  class="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-sm sm:px-5"
-                  data-testid="review-job"
-                  [attr.data-status]="row.job.status"
-                >
-                  <span class="${CHIP}" [class.text-muted-foreground]="!row.active">
-                    @if (row.active) {
-                      <hlm-spinner class="me-1.5 size-3" aria-hidden="true" />
-                    }
-                    {{ row.status }}
-                  </span>
-                  <span class="min-w-0 flex-1 basis-56">
-                    <span class="block truncate font-semibold">{{ row.rule }}</span>
-                    <span class="text-muted-foreground block text-[0.8125rem] text-pretty"
-                      >{{ row.period }} · {{ row.counts }}</span
-                    >
-                    @if (row.job.failure) {
-                      <span class="text-destructive block text-[0.8125rem] text-pretty">{{
-                        row.job.failure
-                      }}</span>
-                    }
-                  </span>
-                  <span class="text-muted-foreground text-xs">{{ row.requested }}</span>
-                  @if (row.active) {
+                @if (filtered()) {
+                  <div hlmEmptyContent>
                     <button
                       hlmBtn
                       variant="outline"
-                      size="sm"
                       type="button"
-                      class="max-sm:h-11"
-                      data-testid="cancel-job"
-                      [disabled]="cancelling() === row.job.id"
-                      (click)="cancel(row.job)"
+                      data-testid="clear-filters"
+                      (click)="clear()"
                     >
-                      Cancel
+                      Clear the filters
                     </button>
-                  }
-                </li>
-              }
-            </ul>
+                  </div>
+                }
+              </div>
+            </app-sheet>
+          } @else {
+            <app-sheet>
+              <app-row-group label="Findings, newest first">
+                @for (row of rows(); track row.finding.id) {
+                  <li data-testid="finding" [attr.data-finding]="row.finding.id">
+                    <a
+                      app-row
+                      queryParamsHandling="preserve"
+                      [heading]="row.finding.ruleTitle"
+                      [time]="row.finding.runEndedAt"
+                      [selected]="narrow() && at.openId() === row.finding.id"
+                      [routerLink]="[...to, row.finding.id]"
+                    >
+                      <app-tile rowLead [icon]="row.icon" [tone]="row.tone" />
+                      <ng-container rowOver>{{ row.agent }}</ng-container>
+                      <app-state rowNote data-testid="finding-severity" [tone]="row.tone">{{
+                        row.severity
+                      }}</app-state>
+                      @if (row.decided; as by) {
+                        <span rowNote>· by {{ by }}</span>
+                      }
+                    </a>
+                  </li>
+                }
+              </app-row-group>
+              <div
+                class="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-3.5 text-[0.8125rem] @2xl:px-4.5"
+              >
+                @if (findings.moreFailed()) {
+                  <span class="text-destructive" role="alert">Couldn't load more.</span>
+                }
+                @if (findings.hasMore()) {
+                  <app-load-more
+                    [list]="findings"
+                    buttonClass="max-md:h-11 max-md:w-full"
+                    testId="load-more"
+                  />
+                } @else {
+                  <span data-testid="findings-end">Every run is checked when it ends.</span>
+                }
+              </div>
+            </app-sheet>
           }
-        </section>
-      }
-    </div>
+        }
+      </app-place-page>
+      <router-outlet />
+    </app-list-and-page>
+
+    <app-panel
+      heading="Filter"
+      width="narrow"
+      testId="finding-filters"
+      [open]="filtering()"
+      (closed)="filtering.set(false)"
+    >
+      <div class="flex flex-col gap-4">
+        <div hlmField>
+          <label hlmFieldLabel for="finding-severity">How serious</label>
+          <hlm-native-select
+            class="w-full"
+            selectId="finding-severity"
+            selectClass="max-md:h-11"
+            [value]="filters().severity ?? ''"
+            (valueChange)="setFilter('severity', $event)"
+          >
+            <option value="" [selected]="!filters().severity">Any</option>
+            @for (severity of severities; track severity) {
+              <option [value]="severity" [selected]="filters().severity === severity">
+                {{ severityLabels[severity] }}
+              </option>
+            }
+          </hlm-native-select>
+        </div>
+        <div hlmField>
+          <label hlmFieldLabel for="finding-agent">Agent</label>
+          <hlm-native-select
+            class="w-full"
+            selectId="finding-agent"
+            selectClass="max-md:h-11"
+            [value]="filters().agentId ?? ''"
+            (valueChange)="setFilter('agentId', $event)"
+          >
+            <option value="" [selected]="!filters().agentId">Any</option>
+            @for (agent of agents(); track agent.id) {
+              <option [value]="agent.id" [selected]="filters().agentId === agent.id">
+                {{ agent.name }}
+              </option>
+            }
+            @if (unknownAgent(); as id) {
+              <option [value]="id" selected>{{ agentName(id) }}</option>
+            }
+          </hlm-native-select>
+        </div>
+        <div hlmField>
+          <label hlmFieldLabel for="finding-rule">Rule</label>
+          <hlm-native-select
+            class="w-full"
+            selectId="finding-rule"
+            selectClass="max-md:h-11"
+            [value]="filters().ruleId ?? ''"
+            (valueChange)="setFilter('ruleId', $event)"
+          >
+            <option value="" [selected]="!filters().ruleId">Any</option>
+            @for (rule of rules(); track rule.id) {
+              <option [value]="rule.id" [selected]="filters().ruleId === rule.id">
+                {{ rule.title }}
+              </option>
+            }
+            @if (unknownRule(); as id) {
+              <option [value]="id" selected>{{ id }}</option>
+            }
+          </hlm-native-select>
+        </div>
+      </div>
+      <ng-container panelFoot>
+        <button
+          hlmBtn
+          variant="outline"
+          type="button"
+          data-testid="filter-clear"
+          [disabled]="!filtered()"
+          (click)="clear()"
+        >
+          Clear
+        </button>
+        <button hlmBtn type="button" class="max-md:flex-1" (click)="filtering.set(false)">
+          Show findings
+        </button>
+      </ng-container>
+    </app-panel>
   `,
 })
 export class Findings {
@@ -429,7 +401,13 @@ export class Findings {
   private readonly router = inject(Router);
   private readonly current = inject(CurrentCompany);
   private readonly licence = inject(LicenceState);
-  private readonly notify = inject(Notify);
+  private readonly decisions = inject(FindingDecisions);
+  protected readonly instanceAdmin = inject(Session).isInstanceAdmin;
+
+  protected readonly at = listAndPage('findingId');
+  protected readonly phone = mediaQuery(PHONE_SCREEN);
+  /** The list stands beside an open finding. */
+  protected readonly narrow = computed(() => this.at.beside() && !!this.at.openId());
 
   // The filters, from the URL's query (component input binding).
   readonly status = input<string>();
@@ -437,19 +415,17 @@ export class Findings {
   readonly agentId = input<string>();
   readonly ruleId = input<string>();
 
-  protected readonly statuses = STATUSES;
   protected readonly severities = SEVERITIES;
-  protected readonly statusLabels = STATUS_LABELS;
   protected readonly severityLabels = SEVERITY_LABELS;
-  protected readonly periods = JOB_PERIODS;
+  protected readonly filtering = signal(false);
 
   protected readonly companyId = this.current.id;
   protected readonly canView = computed(() => can.viewAudit(this.current.access()));
   /** The review of runs: Pro and Enterprise (ADR-0125). */
   protected readonly licensed = computed(() => this.licence.has('RUN_REVIEW'));
-  /** The company to read for, once the reader may and the licence holds the feature. */
+  /** The company to read for, once the reader may, the licence holds the feature and the list shows. */
   private readonly scope = computed(() =>
-    this.canView() && this.licensed() ? this.current.id() : undefined,
+    this.canView() && this.licensed() && this.at.seen() ? this.current.id() : undefined,
   );
 
   protected readonly filters = computed<FindingFilters>(
@@ -477,16 +453,32 @@ export class Findings {
     load: (params, cursor) => this.api.invoke(listRunFindings, { ...params, limit: 50, cursor }),
   });
 
+  /** The statuses; the one that shows says how many there are. */
+  protected readonly pills = computed<SegmentedOption[]>(() => {
+    const n = this.findings.items().length;
+    const count = n > 0 ? `${formatCount(n)}${this.findings.hasMore() ? '+' : ''}` : undefined;
+    return STATUSES.map((value) => ({
+      value,
+      label: STATUS_LABELS[value],
+      count: value === this.filters().status ? count : undefined,
+    }));
+  });
+
   protected readonly rows = computed(() =>
     this.findings.items().map((finding) => ({
       finding,
+      icon: ruleIcon(finding.ruleId),
+      tone: SEVERITY_TONES[finding.severity],
       severity: SEVERITY_LABELS[finding.severity],
-      severityTone: `${CHIP} ${SEVERITY_TONES[finding.severity]}`,
-      status: STATUS_LABELS[finding.status],
-      statusTone: `${CHIP} ${STATUS_TONES[finding.status]}`,
       agent: agentLabel(finding),
-      ended: formatAbsolute(finding.runEndedAt),
+      decided: finding.status === 'OPEN' ? null : finding.statusByName,
     })),
+  );
+
+  protected readonly none = computed(() =>
+    this.filtered()
+      ? { title: 'No finding matches', text: 'Change the filters, or clear them.' }
+      : NONE[this.filters().status],
   );
 
   private readonly ruleList = resource({
@@ -517,60 +509,25 @@ export class Findings {
     const id = this.filters().agentId;
     return id && this.agentList.hasValue() && !this.agents().some((a) => a.id === id) ? id : null;
   });
-
-  protected setFilter(key: keyof FindingFilters, value: string | null | undefined): void {
-    this.applyFilters(filtersFromQuery({ ...this.filters(), [key]: value || undefined }));
+  protected agentName(id: string): string {
+    return (
+      this.agents().find((agent) => agent.id === id)?.name ??
+      agentLabel(this.findings.items().find((f) => f.agentId === id) ?? { agentId: id })
+    );
   }
 
-  protected applyFilters(filters: FindingFilters): void {
-    void this.router.navigate([], {
-      queryParams: filtersToQuery(filters),
-      queryParamsHandling: 'merge',
-    });
-  }
-
-  protected count(n: number): string {
-    return formatCount(n);
-  }
-
-  // ---- a rule over past runs -------------------------------------------------------------------
-
-  private readonly jobList = resource({
-    params: () => this.scope(),
-    loader: ({ params: companyId }) => this.api.invoke(listRunReviewJobs, { companyId }),
+  /** The filters in use beside the status, each taken away with one press. */
+  protected readonly chips = computed(() => {
+    const { severity, agentId, ruleId } = this.filters();
+    const chips: { key: keyof FindingFilters; label: string }[] = [];
+    if (severity) chips.push({ key: 'severity', label: SEVERITY_LABELS[severity] });
+    if (agentId) chips.push({ key: 'agentId', label: this.agentName(agentId) });
+    if (ruleId) {
+      const title = this.rules().find((rule) => rule.id === ruleId)?.title;
+      chips.push({ key: 'ruleId', label: title ?? ruleId });
+    }
+    return chips;
   });
-  private readonly jobs = computed<readonly RunReviewJob[]>(() =>
-    this.jobList.hasValue() ? (this.jobList.value() ?? []) : [],
-  );
-  protected readonly activeJob = computed(() => this.jobs().some(jobActive));
-  protected readonly jobRows = computed(() => {
-    const titles = new Map(this.rules().map((rule) => [rule.id, rule.title]));
-    return this.jobs().map((job) => ({
-      job,
-      active: jobActive(job),
-      status: JOB_STATUS_LABELS[job.status],
-      rule: `${titles.get(job.ruleId) ?? job.ruleId} · v${job.ruleVersion}`,
-      period: `${formatDay(job.from)} to ${formatDay(job.to)}`,
-      counts:
-        `${formatCount(job.runsChecked)} ${job.runsChecked === 1 ? 'run' : 'runs'} checked, ${formatCount(job.findingsRaised)} ${job.findingsRaised === 1 ? 'finding' : 'findings'} raised` +
-        (job.runsFailed > 0 ? `, ${formatCount(job.runsFailed)} could not be checked` : ''),
-      requested: job.requestedByName
-        ? `${job.requestedByName}, ${formatAbsolute(job.requestedAt)}`
-        : formatAbsolute(job.requestedAt),
-    }));
-  });
-
-  protected readonly jobRuleChoice = signal('');
-  /** The rule chosen, else the first one listed. */
-  protected readonly jobRule = computed(() => this.jobRuleChoice() || this.rules()[0]?.id || '');
-  protected readonly jobRuleDescription = computed(
-    () => this.rules().find((rule) => rule.id === this.jobRule())?.description ?? null,
-  );
-  protected readonly jobDays = signal(90);
-  protected setJobDays(value: string | null | undefined): void {
-    const days = Number(value);
-    if (JOB_PERIODS.some((period) => period.days === days)) this.jobDays.set(days);
-  }
 
   /** How far the review is: the runs it gave up on are said above the list. */
   private readonly reviewStatus = resource({
@@ -584,62 +541,25 @@ export class Findings {
     return formatCount(n);
   }
 
-  protected readonly cancelling = signal<string | null>(null);
-
-  protected async cancel(job: RunReviewJob): Promise<void> {
-    const companyId = this.scope();
-    if (!companyId || this.cancelling()) return;
-    this.cancelling.set(job.id);
-    this.startError.set(null);
-    try {
-      await this.api.invoke(cancelRunReviewJob, { companyId, jobId: job.id });
-      this.notify.success('The job is cancelled');
-    } catch (error) {
-      this.startError.set(
-        problemMessage(error, {
-          'status:403': 'Only owners and admins can cancel a job.',
-          'status:404': 'There is no such job in this company.',
-        }),
-      );
-    } finally {
-      this.cancelling.set(null);
-      this.jobList.reload();
-    }
-  }
-
-  protected readonly starting = signal(false);
-  protected readonly startError = signal<string | null>(null);
-
   constructor() {
-    // While a job is queued or running: its counts, and the findings it raises.
-    pollWhileVisible(() => {
-      if (!this.activeJob() || this.jobList.isLoading()) return;
-      this.jobList.reload();
-      this.findings.refresh();
-    }, JOBS_POLL_MS);
+    // A finding decided beside the list moves to another of its pills.
+    effect(() => {
+      if (this.decisions.made() > 0) untracked(() => this.findings.refresh());
+    });
   }
 
-  protected async start(): Promise<void> {
-    const companyId = this.scope();
-    const ruleId = this.jobRule();
-    if (!companyId || !ruleId || this.starting()) return;
-    this.starting.set(true);
-    this.startError.set(null);
-    try {
-      await this.api.invoke(startRunReviewJob, {
-        companyId,
-        body: { ruleId, ...jobPeriod(this.jobDays()) },
-      });
-      this.notify.success('The rule is running over past runs');
-    } catch (error) {
-      this.startError.set(
-        problemMessage(error, {
-          'status:403': 'Only owners and admins can run a rule over past runs.',
-        }),
-      );
-    } finally {
-      this.starting.set(false);
-      this.jobList.reload();
-    }
+  protected setFilter(key: keyof FindingFilters, value: string | null | undefined): void {
+    this.applyFilters(filtersFromQuery({ ...this.filters(), [key]: value || undefined }));
+  }
+
+  protected clear(): void {
+    this.applyFilters({ status: this.filters().status });
+  }
+
+  private applyFilters(filters: FindingFilters): void {
+    void this.router.navigate([], {
+      queryParams: filtersToQuery(filters),
+      queryParamsHandling: 'merge',
+    });
   }
 }

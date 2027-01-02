@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
-  lucideChevronDown,
+  lucideChevronRight,
   lucideCircleCheck,
   lucideCircleX,
   lucideClock,
@@ -17,78 +17,91 @@ import {
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
+import { HlmSpinner } from '@spartan-ng/helm/spinner';
 import { Api } from '../../../api/generated/api';
 import {
   acknowledgeCompanyAuditCheck,
   listCompanyAuditChecks,
+  verifyCompanyAuditChain,
 } from '../../../api/generated/functions';
 import type { AuditCheck } from '../../../api/generated/models';
 import { problemMessage } from '../../../api/problem';
 import { CurrentCompany } from '../../../core/current-company';
 import { Notify } from '../../../core/notify';
 import { dayHeading, dayPhrase, shortClockTime } from '../../../shared/audit-event-view';
-import { CopyButton } from '../../../shared/copy-button';
+import {
+  AuditVerificationResult,
+  type AuditVerificationOutcome,
+  entries,
+} from '../../../shared/audit-verification-result';
+import { CopyField } from '../../../shared/place/field';
+import { PANEL } from '../../../shared/place/panel';
 import { ReasonDialog } from '../../../shared/reason-dialog';
 import { formatRelative } from '../../../shared/time';
+
+const numbers = new Intl.NumberFormat('en-GB');
 
 /** What a failed check found, as the rest of a sentence (the package 6 contract, §5.8). */
 export function failurePhrase(check: AuditCheck): string {
   switch (check.failure) {
     case 'SHORTER':
-      return 'the chain ends before the head the last check recorded. Its newest events were removed.';
+      return 'the log is shorter than at the check before. Its newest entries were removed.';
     case 'HEAD_CHANGED':
-      return 'the event at the head the last check recorded has another hash now. It was changed.';
+      return 'the last entry of the check before has another hash now. It was changed.';
     case 'BROKEN':
       return check.firstInvalidSeq
-        ? `event ${check.firstInvalidSeq} does not chain from the one before. It, or one before it, was changed.`
-        : 'an event after the last head does not chain from the one before.';
+        ? `entry ${check.firstInvalidSeq} does not follow from the one before. It, or one before it, was changed.`
+        : 'an entry since the check before does not follow from the one before it.';
     case 'ANCHOR_MISMATCH': {
-      // ADR-0111: the chain recomputes, but not to the head a signed checkpoint outside the
-      // database names.
+      // ADR-0111: the log recomputes, but not to what a signed checkpoint outside the database names.
       const checkpoint =
         check.anchorCheckpoint != null ? `checkpoint ${check.anchorCheckpoint}` : 'the checkpoint';
       return check.firstInvalidSeq
-        ? `event ${check.firstInvalidSeq} is gone or has another hash than ${checkpoint} outside the database names. The chain was rewritten or cut, and recomputed.`
-        : `the chain disagrees with ${checkpoint} outside the database. It was rewritten or cut.`;
+        ? `entry ${check.firstInvalidSeq} is gone or has another hash than ${checkpoint} outside the database names. The log was rewritten or cut, and recomputed.`
+        : `the log disagrees with ${checkpoint} outside the database. It was rewritten or cut.`;
     }
     default:
-      return 'the chain does not verify.';
+      return 'the log does not verify.';
   }
 }
 
 /** A daily check's outcome, in words (the package 6 contract, §5.8; CONVENTIONS §15.11). */
 export function checkPhrase(check: AuditCheck): string {
-  if (check.ok) {
-    return check.eventsChecked === 0
-      ? 'Passed: no new events since the check before.'
-      : `Passed: ${check.eventsChecked} new ${check.eventsChecked === 1 ? 'event chains' : 'events chain'} from the head before.`;
-  }
-  const phrase = failurePhrase(check);
-  return `Failed: ${phrase}`;
+  if (!check.ok) return `Failed: ${failurePhrase(check)}`;
+  return check.eventsChecked === 0
+    ? 'Passed: nothing new since the check before.'
+    : `Passed: ${check.eventsChecked === 1 ? '1 new entry' : `${numbers.format(check.eventsChecked)} new entries`} since the check before.`;
 }
 
-/** Only the chain's latest check, if it failed and is not acknowledged yet, can be acknowledged. */
+/** Only the log's latest check, if it failed and is not acknowledged yet, can be acknowledged. */
 export function acknowledgeable(checks: readonly AuditCheck[]): AuditCheck | null {
   const latest = checks[0];
   return latest && !latest.ok && !latest.acknowledgedAt ? latest : null;
 }
 
-const numbers = new Intl.NumberFormat('en-GB');
-
 /**
- * The chain at a glance, on one line: where the latest daily check left it, its head
- * to note elsewhere with Copy, and "Past checks", the last five, opened in place. Each check
- * verifies the events since the head the check before recorded, and so catches what a full
- * verification cannot, a chain whose newest events were removed. A failure stays in the owners' and
- * admins' inbox until a check passes or an Owner acknowledges it, with a note kept on the check.
- * The outcome of "Verify chain" comes in as content, under the line.
+ * Whether anything in the log was altered, on one line: what the latest daily check found, and
+ * "Check now", which checks every entry again. The line opens a panel: what is checked, the last
+ * five checks, and the hash of the last entry checked, to note elsewhere. A daily check looks at the
+ * entries since the check before, and so catches what a full check cannot, the newest entries
+ * removed. A failure stays in the owners' and admins' inbox until a check passes or an Owner accepts
+ * it, with a note kept on the check.
  */
 @Component({
   selector: 'app-audit-checks',
-  imports: [NgIcon, HlmButton, HlmSkeleton, CopyButton, ReasonDialog],
+  imports: [
+    AuditVerificationResult,
+    CopyField,
+    HlmButton,
+    HlmSkeleton,
+    HlmSpinner,
+    NgIcon,
+    PANEL,
+    ReasonDialog,
+  ],
   providers: [
     provideIcons({
-      lucideChevronDown,
+      lucideChevronRight,
       lucideCircleCheck,
       lucideCircleX,
       lucideClock,
@@ -99,195 +112,163 @@ const numbers = new Intl.NumberFormat('en-GB');
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block' },
   template: `
-    <section
-      class="bg-card overflow-hidden rounded-xl border"
-      aria-labelledby="audit-chain-title"
+    <div
+      class="flex min-h-12 items-center gap-2.5 px-4 py-2 text-[0.8125rem] leading-[1.1875rem] max-md:border-b md:rounded-[14px] md:border"
       data-testid="audit-checks"
+      [class]="line().failed ? 'bg-destructive/10' : 'bg-card'"
+      [attr.aria-busy]="verifying() || null"
     >
-      <h2 id="audit-chain-title" class="sr-only">The chain</h2>
-      <div
-        class="flex min-h-13 items-start gap-x-3 gap-y-1 py-1 ps-3.5 pe-1 sm:flex-wrap sm:items-center sm:py-2 sm:ps-4 sm:pe-2.5"
-      >
-        @if (checks.error()) {
-          <ng-icon
-            name="lucideShieldAlert"
-            class="text-muted-foreground shrink-0"
+      @if (!checks.hasValue() && !checks.error()) {
+        <hlm-skeleton class="size-4.5 shrink-0 rounded-full" />
+        <hlm-skeleton class="h-3.5 w-64 max-w-[60%]" />
+        <span class="sr-only" role="status">Loading the daily checks…</span>
+      } @else {
+        <ng-icon
+          class="shrink-0 text-lg"
+          aria-hidden="true"
+          [class]="line().ink"
+          [name]="line().icon"
+        />
+        <button
+          type="button"
+          class="focus-visible:ring-ring/50 -my-2 min-h-11 min-w-0 flex-1 rounded-md py-2 text-start outline-none focus-visible:ring-3"
+          aria-haspopup="dialog"
+          aria-live="polite"
+          data-testid="open-audit-checks"
+          (click)="opened.set(true)"
+        >
+          <strong class="font-semibold" [class.text-destructive]="line().failed">{{
+            line().lead
+          }}</strong>
+          <span [class]="line().failed ? 'text-destructive' : 'text-muted-foreground'">
+            {{ line().text }}</span><ng-icon
+            name="lucideChevronRight"
+            class="text-muted-foreground ms-0.5 align-[-0.2em]"
             aria-hidden="true"
           />
-          <p class="text-muted-foreground min-w-0 flex-[1_1_16rem] text-sm">
-            The daily checks did not load: {{ problem(checks.error()) }}
-          </p>
-        } @else if (!checks.hasValue()) {
-          <hlm-skeleton class="size-4 rounded-full" />
-          <hlm-skeleton class="h-3.5 w-64 max-w-[60%]" />
-          <span class="sr-only" role="status">Loading the daily checks…</span>
-        } @else if (latest(); as check) {
-          @if (check.ok) {
-            <ng-icon
-              name="lucideShieldCheck"
-              class="text-success mt-3.5 shrink-0 sm:mt-0"
-              aria-hidden="true"
-            />
-            <p
-              class="min-w-0 flex-1 py-2.5 text-sm sm:flex-[1_1_20rem] sm:py-0"
-              data-testid="chain-status"
-            >
-              Chain checked {{ when(check) }} at <span class="font-mono">{{ clock(check) }}</span
-              ><span class="text-muted-foreground max-sm:block max-sm:text-[0.8125rem]"
-                ><span class="max-sm:hidden"> · </span
-                ><span class="font-mono">{{ count(check.headSeq) }}</span>
-                {{ check.headSeq === 1 ? 'event' : 'events' }} · none removed</span
-              >
-            </p>
-          } @else {
-            <ng-icon
-              name="lucideShieldAlert"
-              class="mt-3.5 shrink-0 sm:mt-0"
-              [class]="check.acknowledgedAt ? 'text-muted-foreground' : 'text-destructive'"
-              aria-hidden="true"
-            />
-            <p
-              class="min-w-0 flex-1 py-2.5 text-sm sm:flex-[1_1_20rem] sm:py-0"
-              [class.text-destructive]="!check.acknowledgedAt"
-              data-testid="chain-status"
-            >
-              <strong class="font-semibold"
-                >Daily check failed {{ when(check) }} at
-                <span class="font-mono">{{ clock(check) }}</span
-                >:</strong
-              >
-              {{ failure(check) }}
-            </p>
-          }
-          <span class="text-faint flex min-w-0 items-center gap-1.5 text-xs max-sm:hidden">
-            <span class="shrink-0"
-              >Head <span class="font-mono">{{ check.headSeq }}</span></span
-            >
-            <code
-              class="max-w-44 min-w-0 truncate font-mono"
-              data-testid="head-hash"
-              [title]="check.headHash"
-              >{{ check.headHash }}</code
-            >
-            <app-copy-button
-              class="max-sm:[&_button]:size-11"
-              [value]="check.headHash"
-              ariaLabel="Copy the head’s hash"
-            />
-          </span>
+        </button>
+        @if (pending() && canAcknowledge()) {
           <button
             hlmBtn
-            variant="ghost"
+            variant="link"
             size="sm"
             type="button"
-            class="max-sm:size-11 max-sm:px-0"
-            aria-controls="audit-past-checks"
-            data-testid="toggle-past-checks"
-            [attr.aria-expanded]="pastOpen()"
-            (click)="pastOpen.set(!pastOpen())"
+            class="-my-2 h-11! shrink-0 px-0!"
+            data-testid="acknowledge-check"
+            (click)="openAck()"
           >
-            <span class="max-sm:sr-only">Past checks</span>
-            <ng-icon
-              name="lucideChevronDown"
-              class="text-muted-foreground transition-transform motion-reduce:transition-none"
-              aria-hidden="true"
-              [class.rotate-180]="pastOpen()"
-            />
+            Accept it
           </button>
         } @else {
-          <ng-icon name="lucideClock" class="text-muted-foreground shrink-0" aria-hidden="true" />
-          <p class="text-muted-foreground min-w-0 text-sm" data-testid="no-checks">
-            No check has run yet: the first runs within a day.
-          </p>
+          <button
+            hlmBtn
+            variant="link"
+            size="sm"
+            type="button"
+            class="-my-2 h-11! shrink-0 px-0!"
+            data-testid="verify-chain"
+            [disabled]="verifying()"
+            (click)="verify()"
+          >
+            @if (verifying()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            {{ verifying() ? 'Checking' : 'Check now' }}
+          </button>
+        }
+      }
+    </div>
+
+    <app-panel
+      heading="Was anything altered?"
+      testId="audit-checks-panel"
+      [open]="opened()"
+      (closed)="opened.set(false)"
+    >
+      <div class="flex flex-col gap-4.5 text-sm leading-[1.3125rem]">
+        <p class="text-pretty">
+          Each entry holds a hash of the entry before it, so one that is changed or removed breaks
+          all that follow. Tinfirm checks the new ones once a day.
+        </p>
+        <app-audit-verification-result class="block empty:hidden" [outcome]="verification()" />
+        @if (pending()) {
+          @if (!canAcknowledge()) {
+            <p class="text-pretty">
+              Only the Owner accepts a failed check. Until the Owner does, or a check passes, it
+              stays in the inbox of the owners and admins.
+            </p>
+          }
+        }
+        @if (items().length) {
+          <section class="flex flex-col gap-2" aria-labelledby="audit-past-title">
+            <h3
+              id="audit-past-title"
+              class="text-muted-foreground text-[0.8125rem] leading-[1.125rem] font-semibold"
+            >
+              The last checks
+            </h3>
+            <ul class="flex flex-col gap-2" data-testid="past-checks">
+              @for (check of items(); track check.id) {
+                <li class="flex items-start gap-2.5" [attr.data-ok]="check.ok">
+                  <ng-icon
+                    class="mt-0.5 shrink-0 text-base"
+                    aria-hidden="true"
+                    [name]="check.ok ? 'lucideCircleCheck' : 'lucideCircleX'"
+                    [class]="check.ok ? 'text-success' : 'text-destructive'"
+                  />
+                  <span class="min-w-0">
+                    {{ dayOf(check) }} at {{ clock(check) }}
+                    <span
+                      class="block text-[0.8125rem] leading-[1.125rem]"
+                      [class]="check.ok ? 'text-muted-foreground' : 'text-destructive'"
+                      >{{ phrase(check) }}</span
+                    >
+                    @if (check.acknowledgedAt) {
+                      <span
+                        class="text-muted-foreground block text-[0.8125rem] leading-[1.125rem]"
+                        >{{ acknowledgedText(check) }}</span
+                      >
+                    }
+                  </span>
+                </li>
+              }
+            </ul>
+          </section>
+        }
+        @if (latest(); as check) {
+          <app-copy-field
+            wrap
+            testId="head-hash"
+            [label]="'Hash of entry ' + count(check.headSeq) + ', the last one checked'"
+            [value]="check.headHash"
+            hint="Note it down somewhere else: it proves later that nothing up to this entry changed."
+          />
         }
       </div>
-
-      @if (pending()) {
-        @if (canAcknowledge()) {
-          <div class="-mt-1 ps-11 pe-4 pb-3">
-            <button
-              hlmBtn
-              variant="outline"
-              size="sm"
-              type="button"
-              class="max-sm:h-11"
-              data-testid="acknowledge-check"
-              (click)="openAck()"
-            >
-              Acknowledge the failure
-            </button>
-          </div>
-        } @else {
-          <p class="text-muted-foreground -mt-1 ps-11 pe-4 pb-3 text-[0.8125rem]">
-            Only the Owner acknowledges a failure. Until a check passes or the Owner does, it stays
-            in the owners’ and admins’ inbox.
-          </p>
+      <button
+        panelFoot
+        hlmBtn
+        variant="outline"
+        type="button"
+        class="max-md:flex-1"
+        data-testid="verify-every-entry"
+        [disabled]="verifying()"
+        (click)="verify()"
+      >
+        @if (verifying()) {
+          <hlm-spinner aria-hidden="true" />
         }
-      } @else if (acknowledged(); as check) {
-        <p class="text-muted-foreground -mt-1 ps-11 pe-4 pb-3 text-[0.8125rem]">
-          {{ acknowledgedText(check) }} The next check starts from the head it found.
-        </p>
-      }
-
-      <ng-content />
-
-      @if (pastOpen() && items().length) {
-        <ul
-          id="audit-past-checks"
-          class="flex flex-col gap-1.5 border-t py-2.5 ps-4 pe-4 text-[0.8125rem] sm:ps-11"
-          aria-label="The last five daily checks"
-          data-testid="past-checks"
-        >
-          <li class="text-muted-foreground">
-            Once a day the chain is checked from the head the check before recorded, which also
-            catches its newest events removed.
-          </li>
-          @for (check of items(); track check.id) {
-            <li class="flex items-start gap-2" [attr.data-ok]="check.ok">
-              <ng-icon
-                [name]="check.ok ? 'lucideCircleCheck' : 'lucideCircleX'"
-                size="14"
-                class="mt-1 shrink-0"
-                [class]="check.ok ? 'text-success' : 'text-destructive'"
-                aria-hidden="true"
-              />
-              <span class="min-w-0">
-                <span class="text-muted-foreground inline-block min-w-30"
-                  >{{ dayOf(check) }}, <span class="font-mono">{{ clock(check) }}</span></span
-                >
-                <span [class.text-destructive]="!check.ok">{{ phrase(check) }}</span>
-                @if (check.acknowledgedAt) {
-                  <span class="text-muted-foreground block text-xs">{{
-                    acknowledgedText(check)
-                  }}</span>
-                }
-              </span>
-            </li>
-          }
-          @if (latest(); as check) {
-            <li class="text-faint flex min-w-0 items-center gap-1.5 text-xs sm:hidden">
-              <span class="shrink-0"
-                >Head <span class="font-mono">{{ check.headSeq }}</span></span
-              >
-              <code class="min-w-0 truncate font-mono">{{ check.headHash }}</code>
-              <app-copy-button
-                class="[&_button]:size-11"
-                [value]="check.headHash"
-                ariaLabel="Copy the head’s hash"
-              />
-            </li>
-          }
-        </ul>
-      }
-    </section>
+        Check every entry now
+      </button>
+    </app-panel>
 
     <app-reason-dialog
       testId="ack-dialog"
-      heading="Acknowledge the failed check?"
-      description="The next check starts from the head this one found, so the failure stops being reported. Say why it is accepted."
+      heading="Accept the failed check?"
+      description="The next check starts from the last entry this one found, so the failure is no longer reported. Say why it is accepted."
       label="Note"
-      note="Kept on the check; the audit log records only that it was acknowledged."
-      confirmLabel="Acknowledge"
+      note="Kept on the check; the audit log records only that it was accepted."
+      confirmLabel="Accept it"
       [maxLength]="1000"
       [destructive]="false"
       [open]="ackOpen()"
@@ -304,9 +285,9 @@ export class AuditChecks {
   private readonly current = inject(CurrentCompany);
 
   protected readonly phrase = checkPhrase;
-  protected readonly failure = failurePhrase;
   /** `MANAGE_RETENTION`: the Owner's. */
   protected readonly canAcknowledge = computed(() => this.current.access().role === 'OWNER');
+  protected readonly opened = signal(false);
 
   protected readonly checks = resource({
     params: () => this.current.id(),
@@ -317,17 +298,58 @@ export class AuditChecks {
     this.checks.hasValue() ? (this.checks.value()?.items ?? []) : [],
   );
   protected readonly latest = computed<AuditCheck | null>(() => this.items()[0] ?? null);
-  /** The latest check, a failure the Owner acknowledged. */
-  protected readonly acknowledged = computed(() => {
-    const latest = this.latest();
-    return latest && !latest.ok && latest.acknowledgedAt ? latest : null;
-  });
   protected readonly pending = computed(() => acknowledgeable(this.items()));
-  protected readonly pastOpen = signal(false);
 
-  protected when(check: AuditCheck): string {
-    return dayPhrase(new Date(check.checkedAt));
-  }
+  /** The line: what was found last, by a daily check or by "Check now". */
+  protected readonly line = computed(() => {
+    const good = { failed: false, icon: 'lucideShieldCheck', ink: 'text-success' };
+    const bad = { failed: true, icon: 'lucideShieldAlert', ink: 'text-destructive' };
+    const unknown = { failed: false, icon: 'lucideClock', ink: 'text-muted-foreground' };
+    const now = this.verification();
+    const check = this.latest();
+    // A full check says nothing of entries that were removed from the end, and one that did not run
+    // says nothing at all: a failure stays until a daily check passes or the Owner accepts it.
+    const failure = this.pending();
+    if (failure) {
+      return {
+        ...bad,
+        lead: `The check failed ${dayPhrase(new Date(failure.checkedAt))} at ${this.clock(failure)}:`,
+        text: failurePhrase(failure),
+      };
+    }
+    if (now?.error) return { ...bad, lead: 'The check did not run.', text: now.error };
+    if (now?.result && !now.result.valid) {
+      return { ...bad, lead: 'The log was altered.', text: 'See what does not match' };
+    }
+    if (check?.acknowledgedAt) {
+      return {
+        ...unknown,
+        lead: 'A failed check was accepted.',
+        text: this.acknowledgedText(check),
+      };
+    }
+    if (now?.result) {
+      return {
+        ...good,
+        lead: 'Nothing was altered.',
+        text: `Checked just now: ${entries(now.result.checkedEvents)}`,
+      };
+    }
+    if (check) {
+      return {
+        ...good,
+        lead: 'Nothing was altered.',
+        text: `Checked ${dayPhrase(new Date(check.checkedAt))} at ${this.clock(check)}`,
+      };
+    }
+    return this.checks.error()
+      ? {
+          ...unknown,
+          lead: 'The daily checks did not load.',
+          text: problemMessage(this.checks.error()),
+        }
+      : { ...unknown, lead: 'Not checked yet.', text: 'The first check runs within a day' };
+  });
 
   protected dayOf(check: AuditCheck): string {
     return dayHeading(new Date(check.checkedAt)).label;
@@ -337,21 +359,53 @@ export class AuditChecks {
     return shortClockTime(check.checkedAt);
   }
 
-  /** "Acknowledged 2 hours ago by Olga: “Restored from a backup”." */
+  /** "Accepted 2 hours ago by Olga: “Restored from a backup”." */
   protected acknowledgedText(check: AuditCheck): string {
     if (!check.acknowledgedAt) return '';
     const by = check.acknowledgedBy ? ` by ${check.acknowledgedBy}` : '';
     const note = check.acknowledgedNote ? `: “${check.acknowledgedNote}”` : '';
-    return `Acknowledged ${formatRelative(new Date(check.acknowledgedAt))}${by}${note}.`;
+    return `Accepted ${formatRelative(new Date(check.acknowledgedAt))}${by}${note}.`;
   }
 
   protected count(n: number): string {
     return numbers.format(n);
   }
 
-  protected problem(error: unknown): string {
-    return problemMessage(error);
+  // --- Check now ------------------------------------------------------------------------------------
+
+  protected readonly verifying = signal(false);
+  private readonly verificationState = signal<
+    (AuditVerificationOutcome & { readonly companyId: string }) | null
+  >(null);
+  /** Only the result for the company on screen. */
+  protected readonly verification = computed(() => {
+    const state = this.verificationState();
+    return state && state.companyId === this.current.id() ? state : null;
+  });
+
+  protected async verify(): Promise<void> {
+    const companyId = this.current.id();
+    if (!companyId || this.verifying()) return;
+    this.verifying.set(true);
+    try {
+      const result = await this.api.invoke(verifyCompanyAuditChain, { companyId });
+      this.verificationState.set({ companyId, result, at: new Date().toISOString() });
+    } catch (error) {
+      this.verificationState.set({
+        companyId,
+        error: problemMessage(error, {
+          'status:403': 'Only owners and admins can check the audit log.',
+        }),
+      });
+    } finally {
+      this.verifying.set(false);
+    }
+    // The panel says what does not match, and what came of it while the line keeps to a failure.
+    const found = this.verification();
+    if (found && (this.pending() || found.result?.valid === false)) this.opened.set(true);
   }
+
+  // --- Accepting a failure ----------------------------------------------------------------------------
 
   protected readonly ackOpen = signal(false);
   protected readonly ackBusy = signal(false);
@@ -374,10 +428,15 @@ export class AuditChecks {
         body: { note },
       });
       this.ackOpen.set(false);
-      this.notify.success('The failure is acknowledged', 'The next check starts from its head.');
+      this.notify.success(
+        'The failed check is accepted',
+        'The next one starts from where it ended.',
+      );
       this.checks.reload();
     } catch (error) {
-      this.ackError.set(problemMessage(error, { 'status:403': 'Only the Owner acknowledges.' }));
+      this.ackError.set(
+        problemMessage(error, { 'status:403': 'Only the Owner accepts a failed check.' }),
+      );
     } finally {
       this.ackBusy.set(false);
     }

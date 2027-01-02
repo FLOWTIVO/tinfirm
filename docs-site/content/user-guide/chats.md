@@ -27,7 +27,7 @@ If you sign in to Tinfirm with your organisation's Microsoft account, Tinfirm us
 1. Send the Tinfirm bot a direct message. In Slack, find **Tinfirm** under **Apps**.
 2. The bot answers with **Link my account**. The link is for you only, works once and for 10 minutes. The bot sends a new one at most every 10 minutes.
 3. Choose **Link my account** and sign in to Tinfirm as you always do.
-4. The page asks **Link the Slack user … to your account?** It names the chat user by what nobody can choose (its id, the workspace, and when the link was asked for), shows who Slack says the user is right now (the real name and picture; on Teams the Microsoft name), and warns that a display name proves nothing. Choose **Link to my account** only if you just wrote to the bot yourself. **It wasn't me** links nothing.
+4. The page asks **Is this you on Slack?** It names the chat user by what nobody can choose (its id, the workspace, and when the link was asked for), shows who Slack says the user is right now (the real name and picture; on Teams the Microsoft name), and warns that a display name proves nothing. Choose **Yes, link it** only if you just wrote to the bot yourself. **It wasn't me** links nothing.
 
 Your messages wait while you link, up to 5 of them, but they are not answered once you link: whoever confirms a link may not be whoever wrote them, so they are dropped, and the bot asks you to send them again. When the link expires first, they are dropped too and the bot tells you so.
 
@@ -149,7 +149,7 @@ The agent must also have the Slack system and its `history` tool allowed, like a
 | Guests of the workspace or tenant, users of another organisation (Slack Connect, another Teams tenant), anonymous Teams users | **Tinfirm serves members of this workspace only.**, told once an hour. They never get a sign-in link |
 | A member who is suspended in the company | **Your Tinfirm account is suspended in ….**, told once an hour |
 | A Viewer | Can link their chat account, but each direct message then gets **You are a Viewer in this company: you read what it shares with you in Tinfirm, and start or continue no conversation with its agents. An admin can change your role.** An Owner or Admin can change the role: [Roles](../admin-guide/roles.md#viewers) |
-| Anyone, while an admin has stopped every run of the company | A message that would start something gets **Tinfirm is stopped in … by an admin; nothing was started.** A message to an open conversation is taken and waits until the stop is lifted. Either is told at most once an hour. **Approve** is refused until then; answers and denials are taken |
+| Anyone, while an admin has stopped every agent of the company | A message that would start something gets **Tinfirm is stopped in … by an admin; nothing was started.** A message to an open conversation is taken and waits until the stop is lifted. Either is told at most once an hour. **Approve** is refused until then; answers and denials are taken |
 | Anyone who writes too much | **You sent more messages than this workspace allows for now. Try again later.** |
 
 When the bot answers nothing at all, the system may have no working bot, or it may be paused: ask your company's Owners or Admins. If Tinfirm failed to handle a message, the bot says **Something went wrong while Tinfirm took this. Please send it again.**

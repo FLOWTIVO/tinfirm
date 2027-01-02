@@ -1,18 +1,18 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
 import type {
   Conversation,
   ConversationReader,
   KillSwitch,
   RunsStop,
 } from '../api/generated/models';
-import { aRunsStop, aSuspendedMember } from '../testing/fixtures';
-import { problem, provideTestHttp, settle } from '../testing/test-helpers';
+import { aRunsStop, aSuspendedMember, noSwitches } from '../testing/fixtures';
+import { fakeCurrentCompany, problem, provideTestHttp, settle } from '../testing/test-helpers';
 import { words } from '../testing/words';
 import { ClientBadge } from './client-badge';
 import { ConversationReads, readKindsPhrase } from './conversation-reads';
 import { KillSwitchBanner } from './kill-switch-banner';
+import { ended, pulledSentence, pulledWhen } from './kill-switch-words';
 
 describe('ClientBadge', () => {
   it.each<[Conversation['origin'] | null, boolean]>([
@@ -31,14 +31,54 @@ describe('ClientBadge', () => {
   });
 });
 
+describe('the words of a pulled switch', () => {
+  const now = new Date(2026, 9, 15, 14, 20);
+
+  it.each<[Date, string]>([
+    [new Date(2026, 9, 15, 14, 19, 45), 'just now'],
+    [new Date(2026, 9, 15, 14, 8), '12 min ago'],
+    [new Date(2026, 9, 14, 9, 0), 'yesterday'],
+    [new Date(2026, 9, 12, 9, 0), 'on Monday'],
+    [new Date(2026, 9, 1, 9, 0), 'on 1 Oct'],
+  ])('says when: %s', (since, text) => {
+    expect(pulledWhen(since.toISOString(), now)).toBe(text);
+  });
+
+  it('says the hour of something pulled earlier today', () => {
+    expect(pulledWhen(new Date(2026, 9, 15, 9, 5).toISOString(), now)).toMatch(/^today at 0?9:05/);
+  });
+
+  it.each<[string | null, string | null, string | null, string]>([
+    [null, null, null, 'Off for everyone'],
+    [null, 'Adam', null, 'Off for everyone by Adam'],
+    [null, 'Adam', 'a leak', 'Off for everyone by Adam: “a leak”'],
+  ])('leaves out what is not known', (since, by, reason, text) => {
+    expect(pulledSentence('Off for everyone', since, by, reason)).toBe(text);
+  });
+
+  it.each([
+    ['Stopped: “a leak”', 'Stopped: “a leak”.'],
+    ['Stopped: “We clean up.”', 'Stopped: “We clean up.”'],
+  ])('ends %s as a sentence', (text, sentence) => {
+    expect(ended(text)).toBe(sentence);
+  });
+});
+
 describe('KillSwitchBanner', () => {
   async function render(stop: RunsStop | null, suspension: KillSwitch | null, manages = false) {
-    TestBed.configureTestingModule({ imports: [KillSwitchBanner], providers: [provideRouter([])] });
+    TestBed.configureTestingModule({
+      imports: [KillSwitchBanner],
+      providers: [...provideTestHttp(), fakeCurrentCompany(manages ? 'ADMIN' : 'MEMBER').provider],
+    });
     const fixture = TestBed.createComponent(KillSwitchBanner);
     fixture.componentRef.setInput('stop', stop);
     fixture.componentRef.setInput('suspension', suspension);
     fixture.componentRef.setInput('manages', manages);
-    fixture.componentRef.setInput('companyId', 'c1');
+    await settle();
+    // What else is on, for the question before a lift.
+    TestBed.inject(HttpTestingController)
+      .match('/api/companies/c1/kill-switches')
+      .forEach((req) => req.flush(noSwitches({ runsStop: stop })));
     await fixture.whenStable();
     return fixture.nativeElement as HTMLElement;
   }
@@ -48,20 +88,22 @@ describe('KillSwitchBanner', () => {
     expect(el.textContent?.trim()).toBe('');
   });
 
-  it.each<[boolean, string | null]>([
-    [false, null],
-    [true, '/c/c1/kill-switches'],
-  ])('says who stopped the runs and why; an admin may go lift it: %s', async (manages, href) => {
+  it.each<[boolean, string]>([
+    [
+      false,
+      'Every agent is stopped. Adam Admin, on 12 Oct 2026: “A leaked key” You can write, and get an answer once an admin lifts the stop.',
+    ],
+    [true, 'Every agent is stopped. Adam Admin, on 12 Oct 2026: “A leaked key” Lift'],
+  ])('says who stopped every agent and why; who manages lifts it: %s', async (manages, text) => {
     const el = await render(aRunsStop(), null, manages);
-    const banner = el.querySelector('[data-testid=runs-stopped-banner]');
-    expect(banner?.getAttribute('role')).toBe('status');
-    expect(words(banner)).toContain('The company’s runs are stopped');
-    expect(words(banner)).toContain('by Adam Admin: “A leaked key”.');
-    expect(banner?.querySelector('a')?.getAttribute('href') ?? null).toBe(href);
+    const line = el.querySelector('[data-testid=runs-stopped-banner]');
+    expect(line?.getAttribute('role')).toBe('status');
+    expect(words(line)).toBe(text);
+    expect(!!line?.querySelector('button')).toBe(manages);
   });
 
   it.each<[string, KillSwitch, string]>([
-    ['by an admin', aSuspendedMember(), 'by Adam Admin: “Laptop stolen”.'],
+    ['by an admin', aSuspendedMember(), 'Suspended by Adam Admin on 12 Oct 2026: “Laptop stolen”.'],
     [
       'by the user’s deactivation',
       aSuspendedMember({ cause: 'USER_DEACTIVATED', byName: null, reason: null }),
@@ -74,6 +116,7 @@ describe('KillSwitchBanner', () => {
     ],
   ])('tells a suspended member, suspended %s', async (_, suspension, text) => {
     const el = await render(null, suspension);
+    expect(el.querySelector('[data-testid=my-suspension]')?.getAttribute('role')).toBe('status');
     expect(words(el.querySelector('[data-testid=my-suspension]'))).toContain(text);
     expect(words(el.querySelector('[data-testid=my-suspension]'))).toContain(
       'until the suspension is lifted.',

@@ -62,7 +62,7 @@ describe('wideningOf (plan §4.3: the notice before Save)', () => {
     [
       'a new system',
       changed((d) => ({ systems: [...d.systems, confluence] })),
-      ['Confluence (new), with 2 tools: 1 allowed, 1 needs your approval'],
+      ['Confluence (new), with 2 tools: 1 allowed, 1 asks first'],
     ],
     [
       'a new tool on a system it has',
@@ -87,7 +87,7 @@ describe('wideningOf (plan §4.3: the notice before Save)', () => {
             : s,
         ),
       })),
-      ['Jira · Move an issue: Needs your approval (new)'],
+      ['Jira · Move an issue: Asks first (new)'],
     ],
     [
       'a tool from "Needs approval" to "Allowed"',
@@ -99,7 +99,7 @@ describe('wideningOf (plan §4.3: the notice before Save)', () => {
           ),
         })),
       })),
-      ['GitHub · Open a pull request: Allowed, where it needed your approval'],
+      ['GitHub · Open a pull request: Allowed, where it asked before'],
     ],
     [
       'a new repository',
@@ -404,7 +404,7 @@ describe('two approvers (ADR-0124)', () => {
     };
     expect(wideningOf(agent, withTwo(true)).filter((w) => w.kind === 'tool')).toEqual([]);
     expect(wideningOf(on, withTwo(false)).map((w) => w.text)).toEqual([
-      'Jira · Comment on an issue: Needs your approval, where it needed two approvers',
+      'Jira · Comment on an issue: Asks first, where it needed two approvers',
     ]);
     expect(wideningOf(on, draftOf(on))).toEqual([]);
   });
@@ -473,7 +473,7 @@ describe('a mode the owner picks (chosenForEffect, I19)', () => {
       ],
     });
     expect(wideningOf(writesNow, draft).map((w) => w.text)).toEqual([
-      'GitHub · Read a file: Allowed, where it needed your approval',
+      'GitHub · Read a file: Allowed, where it asked before',
     ]);
   });
 

@@ -110,7 +110,7 @@ describe('Authorize', () => {
     expect(text('[data-testid="level-tinfirm:decide"]')).toContain('Read, write and decide');
   });
 
-  it("shows the Owner's notice above the levels", async () => {
+  it("shows the Owner's notice before the answer", async () => {
     await create();
     expect(text('[data-testid=owner-notice]')).toContain(
       'Conversations you start through Claude Code are personal: agents act with your own accounts and budget.',
@@ -119,8 +119,9 @@ describe('Authorize', () => {
       'The Owners of Acme (Ann Owner and Bob Owner) can read them in full; each read is recorded and shown to you.',
     );
     const notice = el.querySelector('[data-testid=owner-notice]')!;
-    const levels = el.querySelector('fieldset')!;
-    expect(notice.compareDocumentPosition(levels) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      notice.compareDocumentPosition(button('Allow')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 
   it('offers the three levels for a read request, with Read preselected', async () => {
@@ -210,6 +211,7 @@ describe('Authorize', () => {
 
   it('explains a request that is no longer valid', async () => {
     await create(null);
+    expect(text('[data-testid=consent-title]')).toBe('This request is no longer valid');
     expect(el.querySelector('[data-testid=consent-error]')).not.toBeNull();
     expect(el.querySelector('button')).toBeNull();
   });
@@ -232,7 +234,7 @@ describe('Authorize', () => {
       ...REQUEST,
       client: { clientId: 'mcp-inspector', name: 'MCP Inspector', domain: null },
     });
-    expect(text('[data-testid=consent-client]')).toBe('MCP Inspector (built into Tinfirm)');
+    expect(text('[data-testid=consent-client]')).toBe('MCP Inspector Built into Tinfirm, for Acme');
     expect(
       el.querySelector<HTMLInputElement>('[data-testid="level-tinfirm:read"] input')!.checked,
     ).toBe(true);
