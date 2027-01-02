@@ -12,6 +12,7 @@ import {
   decisionActions,
   decisionTitle,
   prettyArguments,
+  writtenText,
 } from './decision-card';
 import { OwnAnswer } from './own-answer';
 
@@ -131,6 +132,9 @@ describe('DecisionCard', () => {
   let notify: ReturnType<typeof fakeNotify>['notify'];
   /** The conversation's message box: there is none unless a test says so. */
   let box: OwnAnswer;
+
+  const button = (label: string) =>
+    Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find((b) => words(b) === label);
 
   async function render(decision: Decision, inputs: Record<string, unknown> = {}) {
     const notifier = fakeNotify();
@@ -744,13 +748,11 @@ describe('DecisionCard', () => {
     expect(outdated).toBe(1);
   });
 
-  describe('inline, for a host that draws the frame and the title (the inbox)', () => {
+  describe('inline, for a host that draws the head alone (the inbox, ADR-0146)', () => {
     it('warns of a call that Tinfirm held, in its own words and never the agent’s', async () => {
       await render(
         anApproval({ warning: 'An AI model found it suspicious: It posts the customer list.' }),
-        {
-          appearance: 'inline',
-        },
+        { appearance: 'inline' },
       );
       expect(words(q('decision-warning'))).toBe(
         'Tinfirm held this call. An AI model found it suspicious: It posts the customer list.',
@@ -759,66 +761,100 @@ describe('DecisionCard', () => {
       expect(q('decide-APPROVED')).not.toBeNull();
     });
 
-    it('says a tool call in one sentence, why, and its arguments folded', async () => {
+    it('asks in a line, says the tool, the system and why, and keeps the whole call folded', async () => {
       await render(anApproval({ reason: 'The brief is ready to share.' }), {
         appearance: 'inline',
       });
       expect(q('decision')?.getAttribute('data-appearance')).toBe('inline');
-      expect(el.querySelector('h3')).toBeNull();
       expect(el.querySelector('.border-human')).toBeNull();
-      expect(q('decision-what')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-        'Comment on SHOP-241 on Jira, as the account this conversation uses there.',
+      expect(words(q('decision-what'))).toBe('Comment on SHOP-241?');
+      const facts = Object.fromEntries(
+        Array.from(el.querySelectorAll('dl > div')).map((f) => [
+          words(f.querySelector('dt')),
+          words(f.querySelector('dd')),
+        ]),
       );
-      expect(q('decision-reason')?.textContent?.trim()).toBe(
-        'Why, in Business analyst’s words: “The brief is ready to share.”',
-      );
+      expect(facts).toEqual({
+        Tool: 'jira_add_comment',
+        System: 'Jira, as the account this conversation uses there',
+        Why: '“The brief is ready to share.”',
+      });
       expect(q('decision-arguments')).toBeNull();
       const toggle = q('decision-arguments-toggle')!;
       expect(toggle.getAttribute('aria-expanded')).toBe('false');
       toggle.click();
       await fixture.whenStable();
       expect(toggle.getAttribute('aria-expanded')).toBe('true');
-      expect(toggle.textContent).toContain('Hide the arguments');
+      expect(words(toggle)).toMatch(/^Hide the /);
       expect(q('decision-arguments')?.textContent).toContain('"issue": "SHOP-241"');
-      expect(el.querySelector('label')?.textContent).toContain('Note for Business analyst');
+    });
+
+    it('shows the text a call would write as it is sent, never as markup', async () => {
+      const decision = anApproval();
+      decision.subject = {
+        ...decision.subject!,
+        arguments: { issue: 'SHOP-241', body: '**Done** <img src=x>\n\nSee the brief.' },
+      };
+      await render(decision, { appearance: 'inline' });
+      expect(q('decision-written')?.textContent).toBe('**Done** <img src=x>\n\nSee the brief.');
+      expect(q('decision-written')?.querySelector('strong, img')).toBeNull();
+      expect(words(q('decision-arguments-toggle'))).toBe('Show the whole call');
+    });
+
+    it('finds the text a call writes among its arguments', () => {
+      expect(writtenText({ issue: 'SHOP-241', comment: 'Done.' })).toBe('Done.');
+      expect(writtenText({ body: '  ', text: 'Hello' })).toBe('Hello');
+      expect(writtenText({ body: { type: 'doc' } })).toBeNull();
+      expect(writtenText({ issue: 'SHOP-241' })).toBeNull();
+      expect(writtenText(null)).toBeNull();
     });
 
     it('names the account a tool call runs as, when the conversation says it', async () => {
-      await render(anApproval(), { appearance: 'inline', bindingText: 'Jira: your own account' });
-      expect(q('decision-what')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
-        'Comment on SHOP-241 on Jira. Runs as Jira: your own account.',
-      );
+      await render(anApproval(), { appearance: 'inline', bindingText: 'your own account' });
+      expect(words(q('decision-account'))).toBe('your own account');
     });
 
-    it('keeps Send answer enabled and says what it lacks; Cancel asks the host to fold', async () => {
+    it('keeps Send answer enabled and says what it lacks', async () => {
       await render(aDecision(), { appearance: 'inline' });
-      let dismissed = 0;
-      fixture.componentInstance.dismissed.subscribe(() => dismissed++);
+      expect(el.querySelector('app-markdown')?.textContent).toContain('mobile app');
       const send = q('decide-ANSWERED') as HTMLButtonElement;
       expect(send.disabled).toBe(false);
       send.click();
       await fixture.whenStable();
-      expect(q('decision-missing')?.textContent?.trim()).toBe('Pick an option or write an answer.');
+      expect(words(q('decision-missing'))).toBe('Pick an option or write an answer.');
       expect(q('decision-missing')?.getAttribute('role')).toBe('alert');
-      expect(el.querySelector('textarea')?.getAttribute('aria-describedby')).toBe(
-        'decision-missing-d1',
-      );
       Array.from(el.querySelectorAll<HTMLButtonElement>('[data-testid=decision-options] button'))
         .find((b) => b.textContent?.trim() === 'Yes')!
         .click();
       await fixture.whenStable();
       expect(q('decision-missing')).toBeNull();
-      q('decision-cancel')!.click();
-      expect(dismissed).toBe(1);
     });
 
-    it('leaves out the question when the host’s title says it whole', async () => {
-      await render(aDecision(), { appearance: 'inline', showQuestion: false });
-      expect(el.querySelector('app-markdown')).toBeNull();
-      fixture.destroy();
-      TestBed.resetTestingModule();
+    it('takes the reader’s own words in place of an option', async () => {
       await render(aDecision(), { appearance: 'inline' });
-      expect(el.querySelector('app-markdown')?.textContent).toContain('mobile app');
+      expect(el.querySelector('textarea')).toBeNull();
+      button('Yes')!.click();
+      await fixture.whenStable();
+      q('own-answer')!.click();
+      await fixture.whenStable();
+      expect(q('own-answer')?.getAttribute('aria-pressed')).toBe('true');
+      expect(button('Yes')?.getAttribute('aria-pressed')).toBe('false');
+      const box = el.querySelector('textarea');
+      expect(document.activeElement).toBe(box);
+      q('decide-ANSWERED')!.click();
+      await fixture.whenStable();
+      expect(q('decision-missing')).not.toBeNull();
+      expect(box?.getAttribute('aria-describedby')).toBe('decision-missing-d1');
+      typeInto(box, 'Only the web shop.');
+      q('decide-ANSWERED')!.click();
+      await settle();
+      const req = http.expectOne({ method: 'POST', url: URL.replace('d2', 'd1') });
+      expect(req.request.body).toEqual({ answer: 'Only the web shop.' });
+      req.flush(
+        aDecision({ status: 'DECIDED', outcome: 'ANSWERED', answer: 'Only the web shop.' }),
+      );
+      await settle();
+      expect(decided).toHaveLength(1);
     });
 
     it('says a result goes back only with a note, once Send back is pressed without one', async () => {
@@ -827,12 +863,13 @@ describe('DecisionCard', () => {
       expect(back.disabled).toBe(false);
       back.click();
       await fixture.whenStable();
-      expect(q('decision-missing')?.textContent?.trim()).toBe(
+      expect(words(q('decision-missing'))).toBe(
         'Sending it back needs a note: what should change.',
       );
+      // The box it needs is open, with the focus in it.
+      expect(document.activeElement).toBe(el.querySelector('textarea'));
       typeInto(el.querySelector('textarea'), 'Name the session timeout.');
       await fixture.whenStable();
-      expect(el.textContent).toContain('Your note goes to Business analyst with the decision.');
       back.click();
       await settle();
       const req = http.expectOne({ method: 'POST', url: URL });

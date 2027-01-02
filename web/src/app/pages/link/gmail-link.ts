@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideEye, lucideShieldAlert } from '@ng-icons/lucide';
-import { HlmAlertImports } from '@spartan-ng/helm/alert';
+import { provideIcons } from '@ng-icons/core';
+import { lucideMail } from '@ng-icons/lucide';
 import { Api } from '../../api/generated/api';
 import { confirmGmailLink, readGmailLink } from '../../api/generated/functions';
 import type { GmailLinkRequest } from '../../api/generated/models';
 import { problemMessage, toProblem } from '../../api/problem';
 import { Session } from '../../core/session';
+import { Notice } from '../../shared/place/notice';
+import { Tile } from '../../shared/place/tile';
 import { formatClock, formatRelative } from '../../shared/time';
 import { LinkConfirmation } from './link-confirmation';
 import { LinkPage } from './link-page';
@@ -42,19 +43,17 @@ export function gmailLinkRefusal(error: unknown): { heading: string; text: strin
   }
 }
 
-/** What the page asks: which Google account, to which Tinfirm account, asked for when. */
+/** What the page asks: which Google account, to act as whom, asked for when. */
 export function gmailLinkQuestion(
   link: GmailLinkRequest,
   email: string,
   now: Date = new Date(),
-): { who: string; when: string } {
-  const account = link.googleEmail
-    ? `The Google account ${link.googleEmail}`
-    : 'This Google account';
+): { who: string; as: string; when: string } {
   const asked = new Date(link.requestedAt);
   return {
-    who: `${account}, in Gmail, to your Tinfirm account ${email}.`,
-    when: `Asked for this link at ${formatClock(asked, now)}, ${formatRelative(asked, now)}.`,
+    who: link.googleEmail ?? 'This Google account',
+    as: `Agents then answer you in Gmail as they do here, with the accounts and the budget of ${email}.`,
+    when: `The link was asked for at ${formatClock(asked, now)}, ${formatRelative(asked, now)}.`,
   };
 }
 
@@ -68,50 +67,54 @@ export function gmailLinkQuestion(
  */
 @Component({
   selector: 'app-gmail-link',
-  imports: [NgIcon, HlmAlertImports, LinkPage],
-  providers: [provideIcons({ lucideEye, lucideShieldAlert })],
+  imports: [LinkPage, Notice, Tile],
+  providers: [provideIcons({ lucideMail })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <app-link-page
       [companyId]="companyId()"
       [link]="link"
-      [heading]="title()"
+      app="Gmail"
       label="Link your Google account"
       [refusal]="refusal()"
       incomplete="Choose Sign in to Tinfirm in Gmail again, and sign in in the window it opens."
       (confirm)="confirm()"
     >
       @if (link.linked(); as done) {
-        <div linked class="flex min-w-0 flex-col gap-2">
-          <p class="text-pretty">
-            {{ done.googleEmail ?? 'The Google account' }} is linked to your account. What you ask
-            agents in Gmail are your own conversations, with your own accounts and budget.
+        <div linked class="flex flex-col gap-2.5">
+          <p class="text-[0.9375rem] leading-[1.375rem] text-pretty">
+            Close this window to go back to Gmail. What {{ done.googleEmail ?? 'this account' }}
+            asks there are your own conversations.
           </p>
-          <p class="text-muted-foreground text-pretty">
-            Close this window to go back to Gmail. You can disconnect the account on your profile in
-            Tinfirm at any time.
+          <p class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty">
+            You can disconnect it under You, Profile at any time.
           </p>
         </div>
       }
       @if (question(); as q) {
-        <div question class="flex flex-col gap-5">
-          <div class="flex flex-col gap-2 text-sm" data-testid="link-question">
-            <p class="text-pretty" data-testid="link-who">{{ q.who }}</p>
-            <p class="text-muted-foreground text-pretty" data-testid="link-when">{{ q.when }}</p>
+        <div question class="flex flex-col gap-4" data-testid="link-question">
+          <div class="flex min-w-0 items-center gap-3" data-testid="link-who">
+            <app-tile icon="lucideMail" class="size-11!" />
+            <div class="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+              <strong class="text-base leading-[1.375rem] font-semibold">{{ q.who }}</strong>
+              <span class="text-muted-foreground text-[0.8125rem] leading-[1.125rem]"
+                >Google account, in the Tinfirm add-on in Gmail</span
+              >
+            </div>
           </div>
-          <div hlmAlert class="border-human" data-testid="link-warning">
-            <ng-icon name="lucideShieldAlert" class="text-human" aria-hidden="true" />
-            <h2 hlmAlertTitle>Confirm only if you just chose Sign in to Tinfirm in Gmail</h2>
-            <p hlmAlertDescription>
-              Once linked, what this Google account asks in Gmail acts as you, with your accounts
-              and budget.
+          <p class="text-sm leading-5 text-pretty" data-testid="link-as">{{ q.as }}</p>
+          <app-notice tone="warn" data-testid="link-warning">
+            <p class="font-semibold">
+              Go on only if you chose Sign in to Tinfirm in Gmail yourself a moment ago.
             </p>
-          </div>
-          <div hlmAlert data-testid="link-owner-notice">
-            <ng-icon name="lucideEye" aria-hidden="true" />
-            <h2 hlmAlertTitle>These conversations are personal</h2>
-            <p hlmAlertDescription>{{ link.asked.value()!.ownerNotice }}</p>
-          </div>
+            <p data-testid="link-when">{{ q.when }}</p>
+          </app-notice>
+          <p
+            class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+            data-testid="link-owner-notice"
+          >
+            {{ link.asked.value()!.ownerNotice }}
+          </p>
         </div>
       }
     </app-link-page>
@@ -138,13 +141,6 @@ export class GmailLinkPage {
       ? gmailLinkQuestion(this.link.asked.value(), this.session.user()?.email ?? 'yours')
       : null,
   );
-  protected readonly title = computed(() => {
-    if (this.link.linked()) return 'Your Google account is linked';
-    if (this.link.declined()) return 'Not linked';
-    if (this.refusal()) return 'Link your Google account';
-    return 'Link your Google account to Tinfirm?';
-  });
-
   protected async confirm(): Promise<void> {
     if (!(await this.link.confirm())) return;
     // Gmail opened this window: closing it reloads the add-on. A browser may refuse, and the page

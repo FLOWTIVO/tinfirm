@@ -78,7 +78,7 @@ describe('revokedNote', () => {
   it('shows the revocation on the repository', async () => {
     const el = await render({ repositories: [{ ...WEB, commits: 1, gitRevoked: revoked }] });
     const row = el.querySelector('[data-testid=run-repository]')!;
-    expect(row.querySelector('[data-testid=git-revoked]')?.textContent).toBe('Git access revoked');
+    expect(row.querySelector('[data-testid=git-revoked]')?.textContent).toBe('Git access revoked.');
     expect(row.querySelector('[data-testid=git-revoked-note]')?.textContent?.trim()).toBe(
       revokedNote({ ...WEB, gitRevoked: revoked }),
     );
@@ -116,29 +116,30 @@ describe('RunRepositories', () => {
     const rows = el.querySelectorAll('[data-testid=run-repository]');
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('shop-api');
-    expect(rows[0].querySelector('code')?.getAttribute('title')).toBe('/workspace/shop-api');
     expect(rows[0].textContent).toContain('Pushed 3 commits');
     expect(rows[0].textContent).toContain('fedcba9');
     expect(rows[1].textContent).toContain('No changes');
     expect(el.querySelector('[data-testid=read-only]')).toBeNull();
   });
 
-  it('marks read-only repositories, and says a live run has no result yet', async () => {
+  it('says of a read-only repository only that, while nothing was committed in it', async () => {
     const el = await render({
       repositories: [{ ...WEB, readOnly: true, pushed: null, commits: null }],
       active: true,
     });
     const row = el.querySelector('[data-testid=run-repository]')!;
-    expect(row.querySelector('[data-testid=read-only]')?.textContent).toBe('Read-only');
-    expect(row.textContent).toContain('Working');
+    expect(row.querySelector('[data-testid=read-only]')?.textContent).toBe(
+      'The agent could only read this repository',
+    );
+    expect(row.textContent).not.toContain('Working');
   });
 
   it('says why a repository is read-only', async () => {
     const el = await render({
       repositories: [{ ...WEB, readOnly: true, readOnlyCause: 'GRANT' }],
     });
-    expect(el.querySelector('[data-testid=read-only]')?.getAttribute('title')).toBe(
-      'Read-only: the conversation acts through a read-only grant here: Tinfirm does not push it',
+    expect(el.querySelector('[data-testid=read-only]')?.textContent).toBe(
+      'Read-only: the conversation acts through a read-only grant here',
     );
   });
 });

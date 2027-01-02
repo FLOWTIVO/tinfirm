@@ -1,12 +1,18 @@
 import { HttpTestingController } from '@angular/common/http/testing';
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideRouter } from '@angular/router';
-import type { Role, Run } from '../../../api/generated/models';
+import { provideRouter, Router } from '@angular/router';
+import type { Conversation, Output, Role, Run } from '../../../api/generated/models';
 import { fakeEventSources } from '../../../testing/fake-event-source';
-import { aConversation, aRun as run, aRunEvent as runEvent } from '../../../testing/fixtures';
+import {
+  aConversation,
+  aModelAccess,
+  aRun as run,
+  aRunEvent as runEvent,
+} from '../../../testing/fixtures';
 import {
   fakeCurrentCompany,
   fakeNotify,
+  fakeScreen,
   problem,
   provideTestHttp,
   settle,
@@ -37,7 +43,11 @@ describe('RunPage', () => {
   let fake: ReturnType<typeof fakeEventSources>;
   let notify: ReturnType<typeof fakeNotify>['notify'];
 
-  async function open(r: Run | null, role: Role = 'OWNER'): Promise<void> {
+  async function open(
+    r: Run | null,
+    role: Role = 'OWNER',
+    conversation: Conversation = aConversation(),
+  ): Promise<void> {
     fake = fakeEventSources();
     const notifier = fakeNotify();
     notify = notifier.notify;
@@ -54,8 +64,12 @@ describe('RunPage', () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(RunPage);
     fixture.componentRef.setInput('runId', 'run2');
+    fixture.componentRef.setInput('conversationId', 'cv1');
     el = fixture.nativeElement;
     await settle();
+    for (const access of http.match('/api/companies/c1/me/model-access')) {
+      access.flush(aModelAccess());
+    }
     const req = http.expectOne({ method: 'GET', url: URL });
     if (r) req.flush(r);
     else req.flush(problem(404), { status: 404, statusText: 'Not Found' });
@@ -63,9 +77,17 @@ describe('RunPage', () => {
     if (r) {
       http
         .expectOne({ method: 'GET', url: '/api/companies/c1/conversations/cv1' })
-        .flush(aConversation());
+        .flush(conversation);
       await settle();
     }
+  }
+
+  /** A run that ended while the page was open: the page reads its conversation again. */
+  async function readAgain(): Promise<void> {
+    http
+      .expectOne({ method: 'GET', url: '/api/companies/c1/conversations/cv1' })
+      .flush(aConversation());
+    await settle();
   }
 
   const text = (testId: string) =>
@@ -73,17 +95,17 @@ describe('RunPage', () => {
 
   afterEach(() => http.verify());
 
-  it('names the agent, the turn and the conversation, and follows the live transcript', async () => {
+  it('names the conversation, the turn and the agent, and follows the steps live', async () => {
     await open(RUNNING);
-    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Business analyst');
-    expect(el.querySelector('app-run-status-badge')?.textContent?.trim()).toBe('Running');
-    expect(text('run-turn')).toBe(
-      'Turn 2 · a new message · in SHOP-241-1 Checkout fails for guest users',
-    );
+    expect(el.querySelector('h1')?.textContent?.trim()).toBe('Checkout fails for guest users');
+    expect(text('run-state')).toBe('Working');
+    expect(text('run-summary')).toMatch(/^· turn 2 · /);
+    expect(text('run-turn')).toBe('Turn 2 of SHOP-241-1, a new message');
+    expect(text('run-facts')).toContain('Business analyst');
     expect(el.querySelector('[data-testid=run-conversation]')?.getAttribute('href')).toBe(
       '/c/c1/conversations/cv1',
     );
-    expect(el.querySelector('[data-testid=run-back]')?.getAttribute('href')).toBe(
+    expect(el.querySelector('[data-testid=page-back]')?.getAttribute('href')).toBe(
       '/c/c1/conversations/cv1',
     );
     const repos = el.querySelectorAll('[data-testid=run-repository]');
@@ -105,18 +127,17 @@ describe('RunPage', () => {
     // Its final status ends the page's run too.
     source.send('run-status', { ...RUNNING, status: 'SUCCEEDED', lastEventSeq: 1 });
     await settle();
-    expect(el.querySelector('app-run-status-badge')?.textContent?.trim()).toBe('Succeeded');
+    expect(text('run-state')).toBe('Completed');
     expect(el.querySelector('[data-testid=cancel-run]')).toBeNull();
+    // Its conversation may have a pull request now.
+    await readAgain();
   });
 
   it('says for whom it runs, who pays, and on which host', async () => {
     await open(RUNNING);
-    const panel = el.querySelector('[data-testid=who-acts-who-pays]')!;
-    expect(panel.querySelector('[data-part=acts]')?.textContent).toContain('For Alice Novak');
-    expect(panel.querySelector('[data-part=pays]')?.textContent).toContain('Alice Novak’s budget');
-    expect(panel.querySelector('[data-part=runs]')?.textContent).toContain(
-      'Claude Code on office, a company host',
-    );
+    expect(text('run-person')).toBe('ForYou');
+    expect(text('run-payer')).toBe('Paid fromYour budget');
+    expect(text('run-facts')).toContain('Claude Code');
     expect(el.querySelector('[data-testid=run-host] dd')?.textContent?.trim()).toBe(
       'office, a company host',
     );
@@ -143,7 +164,8 @@ describe('RunPage', () => {
       .flush({ ...RUNNING, status: 'CANCELLED', finishedAt: '2026-10-05T08:20:00Z' });
     await settle();
     expect(notify.success).toHaveBeenCalledWith('Cancelling the run');
-    expect(el.querySelector('app-run-status-badge')?.textContent?.trim()).toBe('Cancelled');
+    await readAgain();
+    expect(text('run-state')).toBe('Cancelled');
     expect(el.querySelector('[data-testid=cancel-run]')).toBeNull();
   });
 
@@ -205,7 +227,7 @@ describe('RunPage', () => {
       failureMessage: 'Quota exhausted',
     });
     await open(failed);
-    expect(text('run-failure')).toBe('Usage limit reached. Quota exhausted');
+    expect(text('run-failure')).toBe('Usage limit reached. Quota exhausted Nothing was pushed.');
     expect(el.querySelector('[data-testid=cancel-run]')).toBeNull();
     // A finished run is read page by page, not streamed.
     expect(fake.sources).toHaveLength(0);
@@ -252,7 +274,7 @@ describe('RunPage', () => {
     http.expectOne({ method: 'GET', url: URL }).flush(failed);
     await settle();
     const ask = el.querySelector('[data-testid=run-ask-assistant]');
-    expect(ask?.textContent?.trim()).toBe('Ask the Setup assistant');
+    expect(ask?.textContent?.trim()).toBe('Ask why');
     expect(ask?.getAttribute('href')).toBe('/c/c1/assistant?review=run2');
 
     TestBed.resetTestingModule();
@@ -281,7 +303,7 @@ describe('RunPage', () => {
     expect(tokens.textContent?.trim()).toBe(
       '1,200 in · 18K cache read · 1,500 cache write · 340 out',
     );
-    expect(tokens.getAttribute('title')).toBe(
+    expect(tokens.querySelector('span')?.title).toBe(
       'Uncached input 1,200 · cache read 18K · cache write 1,500 · output 340 tokens',
     );
     expect(el.querySelector('[data-testid=run-cost]')).toBeNull();
@@ -291,7 +313,7 @@ describe('RunPage', () => {
     [
       'the server’s estimate as an estimate',
       { source: 'ESTIMATE', settled: false, costUsd: 0.0207 },
-      '~$0.021 · Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
+      '~$0.021Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
       'Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
     ],
     [
@@ -328,14 +350,14 @@ describe('RunPage', () => {
     [
       'before a runner host took it',
       { startedAt: null },
-      'This turn was cancelled before a runner host took it. Messages that waited for it stay unanswered; retry it from the conversation.',
+      'This turn was cancelled before a runner host took it. Messages that waited for it stay unanswered until the conversation goes on.',
     ],
     [
       'while it ran',
       {},
-      'This turn was cancelled. Messages that waited for it stay unanswered; retry it from the conversation.',
+      'This turn was cancelled. Messages that waited for it stay unanswered until the conversation goes on.',
     ],
-  ])('says a run was cancelled %s, and sends the reader to retry it', async (_, at, says) => {
+  ])('says a run was cancelled %s, and that its messages wait', async (_, at, says) => {
     const cancelled = run({
       ...RUNNING,
       ...at,
@@ -346,11 +368,8 @@ describe('RunPage', () => {
     http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
     http.expectOne({ method: 'GET', url: URL }).flush(cancelled);
     await settle();
-    expect(el.querySelector('app-run-status-badge')?.textContent?.trim()).toBe('Cancelled');
+    expect(text('run-state')).toBe('Cancelled');
     expect(text('run-cancelled')).toBe(says);
-    expect(el.querySelector('[data-testid=run-cancelled] a')?.getAttribute('href')).toBe(
-      '/c/c1/conversations/cv1',
-    );
     expect(el.querySelector('[data-testid=cancel-run]')).toBeNull();
   });
 
@@ -368,16 +387,108 @@ describe('RunPage', () => {
       counts: { messages: 4, toolCalls: 14, thoughts: 1 },
     });
     await open(purged);
-    expect(text('run-failure')).toBe('Infrastructure error.');
+    expect(text('run-failure')).toBe('Infrastructure error. Nothing was pushed.');
     expect(text('run-texts-purged')).toBe(
       'Its summary, result and failure message were removed on Oct 12, 2026 under the company’s retention.',
     );
     expect(text('run-events-purged')).toBe(
-      'The transcript was removed on Oct 12, 2026 under the company’s retention. It held 4 messages, 14 tool calls and 1 thought.',
+      'Its steps were removed on Oct 12, 2026 under the company’s retention. They held 4 messages, 14 tool calls and 1 thought.',
     );
     // No transcript: neither a stream nor a page of events is asked for.
-    expect(el.querySelector('app-transcript')).toBeNull();
+    expect(el.querySelector('app-run-steps')).toBeNull();
     expect(fake.sources).toHaveLength(0);
+  });
+
+  it('tries a failed turn again, which leads back to its conversation', async () => {
+    const failed = run({ ...RUNNING, status: 'FAILED', finishedAt: '2026-10-12T08:20:00Z' });
+    const conversation = aConversation({
+      turnStatus: 'FAILED',
+      activeRunId: null,
+      turns: [failed],
+    });
+    await open(failed, 'OWNER', conversation);
+    http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
+    http.expectOne({ method: 'GET', url: URL }).flush(failed);
+    await settle();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    el.querySelector<HTMLButtonElement>('[data-testid=retry-run]')!.click();
+    await settle();
+    const retry = http.expectOne('/api/companies/c1/conversations/cv1/retry');
+    expect(retry.request.headers.get('Idempotency-Key')).toBeTruthy();
+    retry.flush(conversation);
+    await settle();
+    expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'conversations', 'cv1']);
+  });
+
+  it('says that nothing was pushed by a run that failed before', async () => {
+    const failed = run({
+      ...RUNNING,
+      status: 'FAILED',
+      finishedAt: '2026-10-12T08:20:00Z',
+      failureClass: 'INFRA',
+    });
+    await open(failed);
+    http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
+    http.expectOne({ method: 'GET', url: URL }).flush(failed);
+    await settle();
+    expect(text('run-failure')).toBe('Infrastructure error. Nothing was pushed.');
+  });
+
+  it('shows the change requests of the run with what came of it', async () => {
+    const done = run({
+      ...RUNNING,
+      status: 'SUCCEEDED',
+      finishedAt: '2026-10-12T08:20:00Z',
+      summary: 'Done.',
+    });
+    const request = (id: string, runId: string, n: number): Output => ({
+      id,
+      runId,
+      conversationId: 'cv1',
+      kind: 'CHANGE_REQUEST',
+      title: 'Guest checkout',
+      url: `https://github.com/acme/shop/pull/${n}`,
+      changeRequestState: 'OPEN',
+      createdAt: '2026-10-12T08:19:00Z',
+    });
+    await open(
+      done,
+      'OWNER',
+      aConversation({ outputs: [request('o1', 'run1', 1), request('o2', 'run2', 2)] }),
+    );
+    http.expectOne((r) => r.url === `${URL}/events`).flush({ items: [], complete: true });
+    http.expectOne({ method: 'GET', url: URL }).flush(done);
+    await settle();
+    const requests = [...el.querySelectorAll('[data-testid=run-change-request]')];
+    expect(requests.map((a) => a.getAttribute('href'))).toEqual([
+      'https://github.com/acme/shop/pull/2',
+    ]);
+    expect(requests[0].textContent).toContain('acme/shop#2');
+  });
+
+  it('leads from the address in a mail to the run under its conversation', async () => {
+    await open(RUNNING);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    fixture.componentRef.setInput('conversationId', undefined);
+    await settle();
+    expect(navigate).toHaveBeenCalledWith(['/c', 'c1', 'conversations', 'cv1', 'runs', 'run2'], {
+      replaceUrl: true,
+    });
+  });
+
+  it('shows the details as a tab on a phone, with the main action at its foot', async () => {
+    fakeScreen(24);
+    try {
+      await open(RUNNING);
+      expect(el.querySelector('[data-testid=run-facts]')).toBeNull();
+      expect(text('page-foot')).toContain('Cancel the run');
+      el.querySelector<HTMLElement>('[data-testid=tab-details]')!.click();
+      await settle();
+      expect(text('run-payer')).toContain('Your budget');
+      expect(el.querySelector<HTMLElement>('app-run-steps')!.hidden).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('says when the run does not exist', async () => {

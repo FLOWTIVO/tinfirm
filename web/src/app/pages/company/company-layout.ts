@@ -41,11 +41,9 @@ const LICENCE_POLL_MS = 15 * 60_000;
       />
     } @else {
       <app-kill-switch-banner
-        class="mb-5 in-data-screen:mx-4 in-data-screen:mt-3 in-data-screen:mb-2"
         [stop]="switches.runsStop()"
         [suspension]="switches.mySuspension()"
         [manages]="manages()"
-        [companyId]="current.id()"
       />
       @if (manages()) {
         <app-licence-banner

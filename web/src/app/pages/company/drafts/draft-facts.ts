@@ -6,7 +6,8 @@ import type {
   ExternalSystem,
 } from '../../../api/generated/models';
 import { RUNTIME_LABELS, SYSTEM_KIND_LABELS } from '../../../shared/labels';
-import { type DraftTool, toolsForNewSystem } from '../agents/agent-draft';
+import { SYSTEM_ICON, SYSTEM_KIND_ICONS } from '../../../shared/system-icons';
+import { type AgentDraft, type DraftTool, toolsForNewSystem } from '../agents/agent-draft';
 import { SOURCE_LABELS } from '../triggers/trigger-labels';
 import { ISOLATION_WORDS, triggerFieldText } from './draft-change';
 import { draftedSkill, draftedTool } from './draft-prefill';
@@ -34,6 +35,7 @@ export interface ReachLine {
 export interface ReachRow {
   readonly key: string;
   readonly kind: 'system' | 'repository' | 'host';
+  readonly icon: string;
   readonly name: string;
   readonly detail: string | null;
   readonly lines: readonly ReachLine[];
@@ -76,6 +78,11 @@ function records(value: unknown): Record<string, unknown>[] {
 
 const note = (text: string): ReachLine => ({ tone: 'note', label: text, items: [] });
 
+const accessNote = (access: unknown) =>
+  note(
+    access === 'WRITE' ? 'Reads it, pushes branches and opens change requests' : 'Reads it only',
+  );
+
 /** The kind of a system whose name does not say it already. */
 function kindDetail(system: ExternalSystem): string | null {
   const kind = SYSTEM_KIND_LABELS[system.kind];
@@ -101,6 +108,7 @@ export function agentReach(body: Draft['body'], facts: DraftFacts): ReachRow[] {
     return {
       key: `system:${id}`,
       kind: 'system',
+      icon: system ? SYSTEM_KIND_ICONS[system.kind] : SYSTEM_ICON,
       name: system?.name ?? id,
       detail: system ? kindDetail(system) : null,
       lines: lines(),
@@ -111,15 +119,10 @@ export function agentReach(body: Draft['body'], facts: DraftFacts): ReachRow[] {
     return {
       key: `repository:${id}`,
       kind: 'repository',
+      icon: 'lucideGitBranch',
       name: named(id, facts.names),
       detail: null,
-      lines: [
-        note(
-          input['access'] === 'WRITE'
-            ? 'Reads it, pushes branches and opens change requests'
-            : 'Reads it only',
-        ),
-      ],
+      lines: [accessNote(input['access'])],
     };
   });
   const hosts = records(body['hosts']).map((input): ReachRow => {
@@ -127,6 +130,7 @@ export function agentReach(body: Draft['body'], facts: DraftFacts): ReachRow[] {
     return {
       key: `host:${host}`,
       kind: 'host',
+      icon: 'lucideGlobe',
       name: host,
       detail: null,
       lines: [note(input['reason'] ? String(input['reason']) : 'No reason given')],
@@ -134,6 +138,42 @@ export function agentReach(body: Draft['body'], facts: DraftFacts): ReachRow[] {
   });
   return [...systems, ...repositories, ...hosts];
 }
+
+/** What an agent would reach once a change of it is applied. */
+export function reachAfter(agent: Pick<AgentDraft, 'systems' | 'repositories' | 'hosts'>) {
+  return [
+    ...agent.systems.map((s): ReachRow => {
+      const lines = toolLines(s.tools);
+      return {
+        key: `system:${s.systemId}`,
+        kind: 'system',
+        icon: SYSTEM_KIND_ICONS[s.kind],
+        name: s.name,
+        detail: null,
+        lines: lines.length > 0 ? lines : [note('No tools: its repositories only.')],
+      };
+    }),
+    ...agent.repositories.map((r): ReachRow => ({
+      key: `repository:${r.repositoryId}`,
+      kind: 'repository',
+      icon: 'lucideGitBranch',
+      name: r.name,
+      detail: null,
+      lines: [accessNote(r.access)],
+    })),
+    ...agent.hosts.map((h): ReachRow => ({
+      key: `host:${h.host}`,
+      kind: 'host',
+      icon: 'lucideGlobe',
+      name: h.host,
+      detail: null,
+      lines: [note(h.reason || 'No reason given')],
+    })),
+  ];
+}
+
+/** Whether any call of it waits for a person. */
+export const asksFirst = (row: ReachRow) => row.lines.some((line) => line.tone === 'ask');
 
 /** A line of a review: a field in words. */
 export interface FactRow {
@@ -151,7 +191,7 @@ const runtimesText = (value: unknown): string | null =>
       null
     : null;
 
-/** "Only you, until you share it", or whom it would be shared with. */
+/** "With you only", or whom it would be shared with. */
 export function sharedText(body: Draft['body'], names: DraftNames): string {
   const groups = Array.isArray(body['shareGroupIds']) ? body['shareGroupIds'] : [];
   const people = Array.isArray(body['sharePrincipalIds']) ? body['sharePrincipalIds'].length : 0;
@@ -159,7 +199,7 @@ export function sharedText(body: Draft['body'], names: DraftNames): string {
     ...groups.map((id) => named(id, names)),
     ...(people > 0 ? [people === 1 ? '1 person' : `${people} people`] : []),
   ];
-  return shared.length > 0 ? `You and ${shared.join(', ')}` : 'Only you, until you share it';
+  return shared.length > 0 ? `With you and ${shared.join(', ')}` : 'With you only';
 }
 
 /** "deep-research, version 3": the skills an AGENT draft gives it, one a line. */
@@ -173,15 +213,16 @@ function skillsText(value: unknown, facts: DraftFacts): string | null {
   return lines.join('\n') || null;
 }
 
-/** The rest of an AGENT draft: whom it is shared with, what it knows, how it runs. */
+/** What an AGENT draft makes: its name, what it does, whom it is shared with, how it runs. */
 export function agentRows(body: Draft['body'], facts: DraftFacts): FactRow[] {
   const { names } = facts;
   const limit = body['turnTimeLimitMinutes'];
   const isolation = body['isolation'] as AgentIsolationSetting | undefined;
   return rows([
-    ['shares', 'Who can use it', sharedText(body, names)],
+    ['name', 'Name', fieldText(body['name'])],
+    ['description', 'Does', fieldText(body['description'])],
+    ['shares', 'Shared', sharedText(body, names)],
     ['handle', 'Handle', body['handle'] ? `@${String(body['handle'])}` : null],
-    ['description', 'Description', fieldText(body['description'])],
     ['skills', 'Skills', skillsText(body['skills'], facts)],
     ['runtimes', 'Runtime', runtimesText(body['runtimes'])],
     [
@@ -215,12 +256,13 @@ export function triggerRows(
   const text = (key: string) => triggerFieldText(key, body[key], names);
   const subject = body['subject'] && body['subject'] !== 'ANY' ? text('subject') : null;
   return rows([
-    ['agentId', 'Agent', agentName],
-    ['source', 'Starts when', SOURCE_LABELS[source] ?? fieldText(source)],
+    ['name', 'Name', fieldText(body['name'])],
+    ['agentId', 'Starts', agentName],
+    ['source', 'When', SOURCE_LABELS[source] ?? fieldText(source)],
     ['systemId', 'System', text('systemId')],
     ['schedule', 'Schedule', text('schedule')],
     ['channels', 'Channels', text('channels')],
-    // A webhook's or a feed's delivery is what "Starts when" says already, unless it names the event.
+    // A webhook's or a feed's delivery is what "When" says already, unless it names the event.
     [
       'events',
       'Fires on',

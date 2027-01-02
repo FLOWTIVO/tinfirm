@@ -260,6 +260,22 @@ describe('AuditChecks', () => {
     expect(words(q('open-audit-checks'))).toMatch(failed);
     await verify('verify-chain', { valid: true, checkedEvents: 1216 });
     expect(words(q('open-audit-checks'))).toMatch(failed);
+    expect(words(q('verification'))).toContain('Nothing was altered 1,216 entries');
+  });
+
+  it('keeps a failed check on the line when a full check does not run', async () => {
+    await open('ADMIN', [anAuditCheck({ ok: false, failure: 'SHORTER' })]);
+    const failed = /^The check failed .+: the log is shorter than at the check before\./;
+    expect(words(q('open-audit-checks'))).toMatch(failed);
+    q('verify-chain')!.click();
+    await settle();
+    http
+      .expectOne((r) => r.url === `${EVENTS}/verification`)
+      .flush(null, { status: 503, statusText: 'Service Unavailable' });
+    await settle();
+    await fixture.whenStable();
+    expect(words(q('open-audit-checks'))).toMatch(failed);
+    expect(words(q('verification'))).toContain('The check did not run');
   });
 
   it('lets only the Owner accept a failure, with a note', async () => {

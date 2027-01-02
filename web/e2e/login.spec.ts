@@ -12,7 +12,7 @@ test.describe('login', { tag: ['@app', '@phone'] }, () => {
 
   test('rejects a wrong password', async ({ page }) => {
     await login(page, owner.email, 'definitely-not-the-password');
-    await expect(page.getByText('Wrong email or password.')).toBeVisible();
+    await expect(page.getByText('The email or the password is wrong.')).toBeVisible();
     await expect(page).toHaveURL(/\/login/);
   });
 

@@ -4,43 +4,44 @@ A conversation is one agent at work for you, in a thread in Tinfirm. This page i
 
 ## Start a conversation
 
-1. Open **Conversations** and choose **New conversation**, or choose **Talk to** on an agent's page or in the **Agents** list.
-2. In **To**, pick the agent. The list holds the agents you may use: your own and those shared with you or your groups. When only one is shared with you, it is already picked.
+1. Choose the plus button over the **Conversations** list, **New** in the bar at the bottom on a phone, or **Talk to** on an agent's page.
+2. The agent you talked to last is chosen. To pick another, choose it at the top: the list holds the agents you may use, your own and those shared with you or your groups, with the [Setup assistant](setup-assistant.md) first. Under the agent's name stands what it works with, such as *Uses your GitHub and Jira*.
 3. Write your first message (below) and choose **Start**, or press ++ctrl+enter++ (++cmd+enter++ on a Mac).
 
-The conversation opens as soon as it starts. If no agent is shared with you yet, the page says **No agent is shared with you yet** and offers **Create an agent**: see [Make and share an agent](agents.md).
+The conversation opens as soon as it starts. If no agent is shared with you yet, the page says **No agent is shared with you yet** and offers **Make one with the assistant** or **Make one yourself**: see [Make and share an agent](agents.md).
 
 ### Before you start: who acts and who pays
 
-Once you pick an agent, the page shows **Who acts and who pays** under your message, before anything goes. An agent holds no credentials: it acts as you.
+Under your message, one line says who acts and who pays before anything goes, such as *Acts as you, from your budget. $11.80 left.* Choose it to see the whole of **Who acts and who pays**, and who can read the conversation. An agent holds no credentials: it acts as you.
 
 | Part | What it says |
 |---|---|
-| **Acts as** | One line per system the agent uses, with the account a conversation would use there: *your own account*, *via Analysts, read-only* (a credential lent to your group), *you choose among your groups' grants when it is first needed*, *connect when first needed*, *no account needed*, or what holds it up, such as *your account needs signing in again* or *waits until an admin signs the lent credential in again* |
+| **Acts as** | One line per system the agent uses, with the account a conversation would use there: *your own account*, *via Analysts, read-only* (an account lent to your group), *you choose among your groups' grants when it is first needed*, *connect when first needed*, *no account needed*, or what holds it up, such as *your account needs signing in again* or *waits until an admin signs the lent account in again* |
 | **Pays** | Your budget and what is left of it, for example *Your budget: $38.20 of $50 left, resets 1 Nov*, or a subscription of yours on your own runner host, as your **My settings** for the agent choose |
 | **Runs on** | *A company host*, *Your personal host only*, or *No runner host can run it now* with the reason |
 
-A pill beside the agent's name sums it up:
+The line under the agent's name changes when something is missing:
 
-| Pill | Meaning |
+| Under the agent | Meaning |
 |---|---|
-| **Ready to start** | The first turn can run at once |
-| **First turn waits** | You can start, and the first turn waits: until your budget resets, until the runner host of your subscription is online, until a runner host can take it, or until a paused agent is resumed. The page says which |
+| **Uses your …** | The first turn can run at once |
+| **Needs your … account** | It uses a system on which you have no working account yet: [below](#connect-now-or-when-the-agent-first-needs-it) |
+| **Its first turn waits** | You can start, and the first turn waits: until your budget resets, until the runner host of your subscription is online, until a runner host can take it, or until a paused agent is resumed. The page says which |
 | **Can't start yet** | Nobody can pay for the conversation as your settings stand, and **Start** is off. The page says why: the company's model gateway is not set up, your model access is switched off, the subscription your settings pay with is gone, your settings name no model or one your budget may not use, or no runner host may ever run it. Most of these are fixed in [My settings](my-settings.md); the others need an Admin |
 
 When a new version of the agent may do more than the one you accepted, a card lists what it adds and offers to accept it. Until you do, your conversations use the version you accepted. [Make and share an agent](agents.md) says more.
 
 ### Connect now, or when the agent first needs it
 
-When the agent uses a system on which you have no account yet, or yours needs signing in again, the page offers **Connect now, or when the agent first needs it**, with **Sign in with {system}** (where the system offers it) and **Paste a token**. It is optional: a conversation that needs the system asks you then, with a Connect card in the thread. [Connect your accounts](accounts.md) explains both ways.
+When the agent uses a system on which you have no account yet, or yours needs signing in again, a card over your message says so, such as **It uses Zendesk with your account**, with **Sign in with {system}** (where the system offers it) and **Paste a token**. It is optional: a conversation that needs the system asks you then, with a Connect card in the thread. [Connect your accounts](accounts.md) explains both ways.
 
 ### About an issue
 
-Choose **About an issue** to say what the conversation is about: an issue or a change request on one of the company's Jira, Linear, GitHub, GitLab or Bitbucket systems. Pick the **System**, give the **Key** people know it by (`SHOP-241`, `acme/shop#57`), and optionally its **Link** (`https://…`) and **Title**. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Choosing **About an issue** writes nothing to the issue.
+Choose **Issue** under your message to say what the conversation is about: an issue or a change request on one of the company's Jira, Linear, GitHub, GitLab or Bitbucket systems. Paste its link, which fills in the key and the system, or type the key people know it by (`SHOP-241`, `acme/shop#57`) and pick its system. A **Title** is optional. **Remove** takes it off again. The agent gets it as a reference and reads the issue with its own tools; Tinfirm copies nothing. Conversations about the same subject are grouped (see [Conversations about an issue](#conversations-about-an-issue)). Naming an issue here writes nothing to it.
 
 ### Repositories
 
-When the agent works with code, its repositories show as chips under your message, each with its access (*read-only*, *read and write*). They are the workspace of the conversation's turns. The chips start from the default repositories of your **My settings**, else all of the agent's. Untick those the work does not need; at most 20 may stay ticked. With none ticked, the agent asks you if it needs one. A repository of a system your settings switch off is not offered.
+When the agent works with code, a button under your message names its repositories, or how many they are. They are the workspace of the conversation's turns. Choose it to see each one and its access: *It may push to its own branch* or *It may only read*. The default repositories of your **My settings** are ticked, else all of the agent's. Untick those the work does not need; at most 20 may stay ticked. With none ticked, the agent asks you if it needs one. A repository of a system your settings switch off is not offered.
 
 ## Write the first message
 
@@ -48,7 +49,7 @@ Your message is Markdown, up to 100,000 characters. Its first line that is not b
 
 **Start** sends the message once. If the network fails, choose **Start** again: the conversation is still started only once.
 
-While an Admin has stopped the company's runs, no conversation starts; messages you write in open conversations are kept, and their turns wait. See [Kill switches](../admin-guide/kill-switches.md).
+While an Admin has stopped every agent, no conversation starts; messages you write in open conversations are kept, and their turns wait. See [Kill switches](../admin-guide/kill-switches.md).
 
 The first message takes no files. Add them once the conversation is open ([below](#add-files)). An AI client, the Outlook add-in and the Gmail add-on can hand files to a new conversation from its start.
 
@@ -91,7 +92,13 @@ A conversation that lives in a chat, such as a direct message to the Tinfirm bot
 
 ### The run page
 
-**View run** opens a turn on its own page: the agent and the turn, who it worked for and who paid (**For whom, paid by whom**), the runner host and the level of isolation it reports (**Isolation**), whether it resumed its earlier session, its tokens, its cost (Tinfirm's estimate, marked `~`, until the gateway's figure settles) and its branch, each repository with what git did, the full transcript as it happens, and the agent's **Result** with its **Next steps** and **Open questions**. While the turn is queued or running, **Cancel run** stops it. Once it ended, **Ask the Setup assistant** asks the built-in assistant to review it and draft what to change: [Review a run](setup-assistant.md#review-a-run).
+**View run** opens a turn on its own page. Its header says how the turn stands, which turn it is, how long it took and what it cost.
+
+- **What came of it** stands first once it ended: the agent's own words, the change requests it opened, and what it left for you or asks. A turn that failed says why, and whether anything was pushed.
+- **Its steps** follow as they happen: **Preparing**, **Working** and **Pushing**, then what the agent said, read, ran and changed. Reads in a row are one line. Choose a step to see its output or the change it made. While it works, **Newest** leads back to the latest step after you scrolled away.
+- **Details**, beside the steps or a tab of its own on a smaller screen, say who it worked for and from what it was paid, the runner host and the level of isolation it reports (**Isolation**), whether it resumed its earlier session, its branch, its cost (Tinfirm's estimate, marked `~`, until the gateway's figure settles), its tokens, and each repository with what git did.
+
+While the turn is queued or running, **Cancel** stops it; a failed one offers **Try again**, or **Continue** after it stopped at its time limit. Once it ended, **Ask about this run** (**Ask why** after a failure) asks the [Setup assistant](setup-assistant.md#review-a-run) to review it and draft what to change.
 
 **Where a turn ran.** When a turn runs elsewhere than the level of isolation the agent's turns go to, the conversation says so. It says once that the conversation stays on the weaker runner host that holds its session, while that host can take its turns. When a turn starts a new session of the runtime on another level, because the agent's level is chosen or the session's host could not take it, the conversation says so each time; the conversation and its workspace are kept.
 
@@ -146,7 +153,7 @@ While such a card is out of view, a line above the message box says what waits, 
 
 ## Accounts for the conversation's life
 
-A conversation uses one account per system for its whole life. At the first use of a system, it takes your own account when it works; else a credential lent to one of your groups, which it names (*GitHub: via Analysts, read-only*); with several, you choose. Tinfirm checks the account at every use and never switches to another by itself: connecting your own account later changes new conversations, not this one.
+A conversation uses one account per system for its whole life. At the first use of a system, it takes your own account when it works; else an account lent to one of your groups, which it names (*GitHub: via Analysts, read-only*); with several, you choose. Tinfirm checks the account at every use and never switches to another by itself: connecting your own account later changes new conversations, not this one.
 
 When an account is missing or broken, the agent's call waits and a **Connect** card appears in the thread:
 
@@ -156,7 +163,7 @@ When an account is missing or broken, the agent's call waits and a **Connect** c
 | **Sign in to {system} again** | Your account stopped working: sign in again or paste a new token |
 | **Act on {system} through:** | Pick the grant to act through, or **Connect my own instead** |
 | **Your {system} account needs signing in again** | **Sign in again**, or use the grant of your group |
-| **{system} waits for an admin** | Nothing: an Admin must fix the lent credential, and was told |
+| **{system} waits for an admin** | Nothing: an Admin must fix the lent account, and was told |
 | **{system} is switched off** | Personal MCP servers are switched off in the company |
 | **{system} can no longer be used here** | The grant was withdrawn, you left its group, or the account now signs in as someone else. Start a new conversation |
 

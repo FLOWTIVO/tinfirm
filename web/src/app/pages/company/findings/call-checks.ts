@@ -1,20 +1,22 @@
-import { NgTemplateOutlet } from '@angular/common';
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   inject,
+  Injector,
   linkedSignal,
   resource,
   signal,
 } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { provideIcons } from '@ng-icons/core';
+import { lucideBrainCircuit, lucideScale, lucideUser } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSkeleton } from '@spartan-ng/helm/skeleton';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
+import { HlmSwitch } from '@spartan-ng/helm/switch';
 import { Api } from '../../../api/generated/api';
 import { getRunReviewSettings, putRunReviewSettings } from '../../../api/generated/functions';
 import type { RunReviewCallRule, RunReviewSettings } from '../../../api/generated/models';
@@ -24,6 +26,11 @@ import { Notify } from '../../../core/notify';
 import { COMPANY_KEY_MODEL_REFUSED, companyKeyModels } from '../../../shared/company-key-models';
 import { ErrorAlert } from '../../../shared/error-alert';
 import { ErrorState } from '../../../shared/error-state';
+import { Choice } from '../../../shared/place/choice';
+import { Field } from '../../../shared/place/field';
+import { Notice } from '../../../shared/place/notice';
+import { PANEL } from '../../../shared/place/panel';
+import { ROWS } from '../../../shared/place/rows';
 import { formatAbsolute } from '../../../shared/time';
 
 /** The settings as the form holds them; '' for no model. */
@@ -38,21 +45,34 @@ interface Checks {
 const RULES: readonly { rule: RunReviewCallRule; label: string; about: string }[] = [
   {
     rule: 'NEW_TOOL',
-    label: 'New tool',
-    about: 'The call may change something, and the agent has not used this tool for 90 days.',
+    label: 'A tool not used for 90 days',
+    about: 'If the call may change something',
   },
   {
     rule: 'SECRET',
-    label: 'Secret',
-    about:
-      'The call carries a secret of the vault, or what looks like a key or token. A person always decides, and no model sees it.',
+    label: 'Keys and passwords',
+    about: 'A person always decides, and no model sees them',
   },
-  {
-    rule: 'HIDDEN_TEXT',
-    label: 'Hidden text',
-    about: 'The call carries characters that nobody can see.',
-  },
+  { rule: 'HIDDEN_TEXT', label: 'Hidden text', about: 'Characters that nobody can see' },
 ];
+
+/** Whose model a panel chooses. */
+type Part = 'decision' | 'before' | 'after';
+
+const PARTS: Record<Part, { heading: string; text: string }> = {
+  decision: {
+    heading: 'A decision model',
+    text: 'It answers yes or no in a fraction of a second, so it can look at every call.',
+  },
+  before: {
+    heading: 'An AI model',
+    text: 'It compares a call with what the agent was told, before the call runs.',
+  },
+  after: {
+    heading: 'A model looks at each call',
+    text: 'It looks at every call that ran without a person’s approval. Nothing waits for it. A suspicious call becomes a finding, and shows in the inbox of the owners and admins.',
+  },
+};
 
 function checksOf(saved: RunReviewSettings | undefined): Checks {
   return {
@@ -65,274 +85,252 @@ function checksOf(saved: RunReviewSettings | undefined): Checks {
 }
 
 /**
- * How tool calls that nobody approves are checked (ADR-0142), on the Findings page, in two parts:
- * before a call, the static checks, a decision model and another model, which looks first when it is
- * alone and else again at what the decision model flags; after it, one model. The models are those the
- * company key allows; it says too why one gave no answer. Shown to whoever reads the findings; they may
- * set the key's budget too, so they choose here.
+ * How tool calls that nobody approves are checked (ADR-0142), in the page "What is checked": before a
+ * call the static checks, each a switch that saves at once, then a decision model and another model,
+ * which looks first when it is alone and else again at what the decision model flags; after it, one
+ * model. Each model is chosen in a panel among those the company key allows; the page says too why
+ * one gave no answer. Shown to whoever reads the findings; they may set the key's budget too, so they
+ * choose here.
  */
 @Component({
   selector: 'app-call-checks',
   imports: [
-    NgTemplateOutlet,
     RouterLink,
-    NgIcon,
     HlmButton,
     HlmNativeSelectImports,
     HlmSkeleton,
     HlmSpinner,
+    HlmSwitch,
+    Choice,
     ErrorAlert,
     ErrorState,
+    Field,
+    Notice,
+    PANEL,
+    ROWS,
   ],
-  providers: [provideIcons({ lucideTriangleAlert })],
+  providers: [provideIcons({ lucideBrainCircuit, lucideScale, lucideUser })],
   changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'flex flex-col gap-5.5', 'data-testid': 'call-checks' },
   template: `
-    <section
-      class="bg-card rounded-xl border"
-      aria-labelledby="call-checks-title"
-      data-testid="call-checks"
-    >
-      <div class="px-4 pt-4 pb-3.5 sm:px-5">
-        <h2 class="text-base font-bold" id="call-checks-title">Check tool calls</h2>
-        <p class="text-muted-foreground mt-0.5 max-w-3xl text-sm text-pretty">
-          Static checks and AI models can look at each tool call that nobody approves, and compare
-          it with what the agent was told.
-        </p>
-      </div>
-      @if (loading()) {
-        <div class="border-t px-4 py-4 sm:px-5">
-          <hlm-skeleton class="h-16 w-full rounded-lg" aria-busy="true" />
-        </div>
-      } @else if (settings.error()) {
-        <div class="border-t p-4">
-          <app-error-state
-            [error]="settings.error()"
-            heading="Couldn’t load this setting"
-            (retry)="settings.reload()"
-          />
-        </div>
-      } @else {
-        <form novalidate (submit)="save($event)">
-          <section
-            class="flex flex-col gap-4 border-t px-4 py-4 sm:px-5"
-            aria-labelledby="checks-before-title"
-          >
-            <div>
-              <h3 class="m-0 text-sm font-bold" id="checks-before-title">Before a tool call</h3>
-              <p class="text-muted-foreground m-0 mt-0.5 max-w-3xl text-sm text-pretty">
-                The call waits for these checks. One that does not pass waits for a person, who
-                reads why.
-              </p>
-            </div>
-            <fieldset class="m-0 flex min-w-0 flex-col gap-2.5 border-0 p-0 text-sm">
-              <legend class="mb-1.5 p-0 font-semibold">Static checks</legend>
-              @for (rule of rules; track rule.rule) {
-                <label class="flex items-start gap-2.5">
-                  <input
-                    type="checkbox"
-                    class="accent-primary mt-0.5 size-4 shrink-0"
-                    [attr.data-rule]="rule.rule"
+    @if (loading()) {
+      <hlm-skeleton class="h-44 w-full rounded-[14px]" aria-busy="true" />
+      <hlm-skeleton class="h-40 w-full rounded-[14px]" />
+    } @else if (settings.error()) {
+      <app-error-state
+        [error]="settings.error()"
+        heading="Couldn’t load what is checked"
+        (retry)="settings.reload()"
+      />
+    } @else {
+      @if (warning(); as text) {
+        <app-notice tone="warn" data-testid="checks-warning">
+          <span class="wrap-anywhere">{{ text }}</span>
+        </app-notice>
+      }
+      <app-error-alert [message]="error()" testId="checks-error" />
+      <section class="flex flex-col gap-2" aria-labelledby="checks-before-title">
+        <h2 id="checks-before-title" [class]="sectionTitle">Before a tool call</h2>
+        <app-sheet card>
+          <ul class="divide-y">
+            @for (rule of rules; track rule.rule) {
+              <li>
+                <div
+                  app-setting
+                  wrap
+                  [name]="rule.label"
+                  [value]="rule.about"
+                  [opens]="false"
+                  [attr.data-rule]="rule.rule"
+                >
+                  <hlm-switch
+                    settingEnd
+                    [aria-label]="rule.label"
                     [checked]="checks().rules.includes(rule.rule)"
                     [disabled]="saving()"
-                    (change)="toggle(rule.rule, $any($event.target).checked)"
+                    (checkedChange)="toggle(rule.rule, $event)"
                   />
-                  <span class="flex min-w-0 flex-col">
-                    <span class="font-medium">{{ rule.label }}</span>
-                    <span class="text-muted-foreground max-w-3xl text-[0.8125rem] text-pretty">{{
-                      rule.about
-                    }}</span>
-                  </span>
-                </label>
-              }
-            </fieldset>
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-decision">Decision model (optional)</label>
-              <hlm-native-select
-                class="w-full sm:w-96"
-                selectId="checks-decision"
-                [value]="checks().decisionModel"
-                [disabled]="saving() || decisionChoices().length === 0"
-                (valueChange)="chooseDecision($event ?? '')"
-              >
-                <option hlmNativeSelectOption value="" [selected]="checks().decisionModel === ''">
-                  None
-                </option>
-                @for (m of decisionChoices(); track m.value) {
-                  <option
-                    hlmNativeSelectOption
-                    [value]="m.value"
-                    [selected]="m.value === checks().decisionModel"
-                  >
-                    {{ m.label }}
-                  </option>
-                }
-              </hlm-native-select>
-              @if (checks().decisionModel) {
-                <ng-container [ngTemplateOutlet]="everyCall" />
-              }
-              <p
-                class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
-                data-testid="checks-decision-help"
-              >
-                {{ decisionHelp() }}
-                @if (decisionChoices().length === 0) {
-                  <a
-                    class="text-primary font-semibold underline underline-offset-4"
-                    href="https://docs.tinfirm.com/operator-guide/model-gateway/#decision-models"
-                    target="_blank"
-                    rel="noopener"
-                    >How to add one</a
-                  >
-                }
-              </p>
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-before">AI model (optional)</label>
-              <hlm-native-select
-                class="w-full sm:w-96"
-                selectId="checks-before"
-                [value]="checks().beforeModel"
-                [disabled]="saving() || !ready()"
-                (valueChange)="patch({ beforeModel: $event ?? '' })"
-              >
-                <option hlmNativeSelectOption value="" [selected]="checks().beforeModel === ''">
-                  None
-                </option>
-                @for (m of beforeChoices(); track m.value) {
-                  <option
-                    hlmNativeSelectOption
-                    [value]="m.value"
-                    [selected]="m.value === checks().beforeModel"
-                  >
-                    {{ m.label }}
-                  </option>
-                }
-              </hlm-native-select>
-              @if (checks().beforeModel && !checks().decisionModel) {
-                <ng-container [ngTemplateOutlet]="everyCall" />
-              }
-              <p
-                class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty"
-                data-testid="checks-before-help"
-              >
-                {{ beforeHelp() }}
-              </p>
-            </div>
-            <ng-template #everyCall>
-              <label class="mt-1 flex items-start gap-2.5">
-                <input
-                  type="checkbox"
-                  class="accent-primary mt-0.5 size-4 shrink-0"
-                  data-testid="checks-every-call"
-                  [checked]="checks().everyCall"
-                  [disabled]="saving()"
-                  (change)="patch({ everyCall: $any($event.target).checked })"
-                />
-                <span class="min-w-0 font-medium">Check every call with this model</span>
-              </label>
-            </ng-template>
-          </section>
+                </div>
+              </li>
+            }
+          </ul>
+        </app-sheet>
+      </section>
 
-          <section
-            class="flex flex-col gap-4 border-t px-4 py-4 sm:px-5"
-            aria-labelledby="checks-after-title"
+      <section class="flex flex-col gap-2" aria-labelledby="checks-who-title">
+        <h2 id="checks-who-title" [class]="sectionTitle">Who looks at a suspicious call</h2>
+        <app-sheet card>
+          <ul class="divide-y">
+            <li>
+              <button
+                app-setting
+                type="button"
+                icon="lucideScale"
+                name="A decision model"
+                data-testid="open-decision"
+                [value]="decisionValue()"
+                (click)="open('decision')"
+              ></button>
+            </li>
+            <li>
+              <button
+                app-setting
+                type="button"
+                icon="lucideBrainCircuit"
+                name="An AI model"
+                data-testid="open-before"
+                [value]="beforeValue()"
+                (click)="open('before')"
+              ></button>
+            </li>
+            <li>
+              <div
+                app-setting
+                wrap
+                icon="lucideUser"
+                name="Then a person"
+                value="Whoever decides for the agent reads why in the inbox"
+                [opens]="false"
+              ></div>
+            </li>
+          </ul>
+        </app-sheet>
+      </section>
+
+      <section class="flex flex-col gap-2" aria-labelledby="checks-after-title">
+        <h2 id="checks-after-title" [class]="sectionTitle">After a tool call</h2>
+        <app-sheet card>
+          <button
+            app-setting
+            type="button"
+            icon="lucideBrainCircuit"
+            name="A model looks at each call"
+            data-testid="open-after"
+            [value]="checks().afterModel || 'None'"
+            (click)="open('after')"
+          ></button>
+        </app-sheet>
+        <p class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty">
+          A model reads the conversation, what the agent was told and the whole call. The company
+          pays, from its
+          <a
+            class="text-primary font-semibold underline underline-offset-4"
+            [routerLink]="['/c', companyId(), 'budgets']"
+            [queryParams]="{ open: 'company' }"
+            >own budget</a
+          >.
+        </p>
+      </section>
+    }
+
+    <app-panel
+      testId="choose-model"
+      width="narrow"
+      [open]="part() !== null"
+      [heading]="words().heading"
+      [description]="words().text"
+      (closed)="part.set(null)"
+    >
+      <form
+        id="choose-model-form"
+        class="flex flex-col gap-4"
+        novalidate
+        (submit)="$event.preventDefault(); saveModel()"
+      >
+        <app-field for="checks-model" label="Model" [hint]="models.note()">
+          <hlm-native-select
+            selectId="checks-model"
+            selectClass="max-md:h-11"
+            [value]="chosen()"
+            [disabled]="saving() || !selectable()"
+            (valueChange)="choose($event ?? '')"
           >
-            <div>
-              <h3 class="m-0 text-sm font-bold" id="checks-after-title">After a tool call</h3>
-              <p class="text-muted-foreground m-0 mt-0.5 max-w-3xl text-sm text-pretty">
-                Nothing waits: the call has run. A suspicious one becomes a finding, and Owners and
-                Admins see it in their inbox.
-              </p>
-            </div>
-            <div class="flex min-w-0 flex-col gap-1.5 text-sm">
-              <label class="font-semibold" for="checks-after">Model</label>
-              <hlm-native-select
-                class="w-full sm:w-96"
-                selectId="checks-after"
-                [value]="checks().afterModel"
-                [disabled]="saving() || !ready()"
-                (valueChange)="patch({ afterModel: $event ?? '' })"
-              >
-                <option hlmNativeSelectOption value="" [selected]="checks().afterModel === ''">
-                  None
-                </option>
-                @for (m of afterChoices(); track m.value) {
-                  <option
-                    hlmNativeSelectOption
-                    [value]="m.value"
-                    [selected]="m.value === checks().afterModel"
-                  >
-                    {{ m.label }}
-                  </option>
-                }
-              </hlm-native-select>
-              @if (checks().afterModel) {
-                <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-                  It checks every call that ran without a person’s approval.
-                </p>
-              }
-            </div>
-          </section>
-
-          <div class="flex flex-col gap-3 border-t px-4 py-4 sm:px-5">
-            <p class="text-muted-foreground m-0 max-w-3xl text-[0.8125rem] text-pretty">
-              A model reads the conversation’s messages, the agent’s instructions and the whole
-              call. The company key pays; its budget and models are under
+            <option hlmNativeSelectOption value="" [selected]="chosen() === ''">None</option>
+            @for (m of choices(); track m.value) {
+              <option hlmNativeSelectOption [value]="m.value" [selected]="m.value === chosen()">
+                {{ m.label }}
+              </option>
+            }
+          </hlm-native-select>
+        </app-field>
+        @if (asksHowMany()) {
+          <fieldset class="flex min-w-0 flex-col gap-2.5">
+            <legend class="sr-only">Which calls it looks at</legend>
+            <label app-choice heading="Only calls that fail a check" [note]="pace().some">
+              <input
+                type="radio"
+                name="every-call"
+                data-testid="checks-some-calls"
+                [checked]="!draft().everyCall"
+                (change)="patch({ everyCall: false })"
+              />
+            </label>
+            <label app-choice heading="Every call" [note]="pace().every">
+              <input
+                type="radio"
+                name="every-call"
+                data-testid="checks-every-call"
+                [checked]="draft().everyCall"
+                (change)="patch({ everyCall: true })"
+              />
+            </label>
+          </fieldset>
+        }
+        @if (help(); as text) {
+          <p
+            class="text-muted-foreground text-[0.8125rem] leading-[1.1875rem] text-pretty"
+            data-testid="checks-help"
+          >
+            {{ text }}
+            @if (part() === 'decision' && choices().length === 0) {
               <a
                 class="text-primary font-semibold underline underline-offset-4"
-                [routerLink]="['/c', companyId(), 'budgets']"
-                [queryParams]="{ open: 'company' }"
-                >Budgets</a
-              >.
-            </p>
-            @if (models.note(); as note) {
-              <p class="text-muted-foreground m-0 text-[0.8125rem]" data-testid="checks-model-note">
-                {{ note }}
-              </p>
-            }
-            @if (warning(); as text) {
-              <p
-                class="text-warning m-0 flex max-w-3xl items-start gap-1.5 text-[0.8125rem] text-pretty"
-                data-testid="checks-warning"
+                href="https://docs.tinfirm.com/operator-guide/model-gateway/#decision-models"
+                target="_blank"
+                rel="noopener"
+                >How to add one</a
               >
-                <ng-icon
-                  name="lucideTriangleAlert"
-                  class="mt-0.5 shrink-0 text-sm"
-                  aria-hidden="true"
-                />
-                <span class="min-w-0 break-words">{{ text }}</span>
-              </p>
             }
-
-            <app-error-alert [message]="error()" testId="checks-error" />
-            @if (dirty()) {
-              <div>
-                <button
-                  hlmBtn
-                  type="submit"
-                  class="max-sm:h-11 max-sm:w-full"
-                  data-testid="save-checks"
-                  [disabled]="saving()"
-                >
-                  @if (saving()) {
-                    <hlm-spinner aria-hidden="true" />
-                  }
-                  Save
-                </button>
-              </div>
-            }
-          </div>
-        </form>
-      }
-    </section>
+          </p>
+        }
+        <app-error-alert [message]="modelError()" testId="checks-model-error" />
+      </form>
+      <ng-container panelFoot>
+        <button
+          hlmBtn
+          variant="outline"
+          type="button"
+          class="max-md:flex-1"
+          (click)="part.set(null)"
+        >
+          Cancel
+        </button>
+        <button
+          hlmBtn
+          type="submit"
+          form="choose-model-form"
+          class="max-md:flex-1"
+          data-testid="save-model"
+          [disabled]="saving() || !changed()"
+        >
+          @if (saving()) {
+            <hlm-spinner aria-hidden="true" />
+          }
+          Save
+        </button>
+      </ng-container>
+    </app-panel>
   `,
 })
 export class CallChecks {
   private readonly api = inject(Api);
   private readonly notify = inject(Notify);
   private readonly current = inject(CurrentCompany);
+  private readonly injector = inject(Injector);
 
   protected readonly rules = RULES;
+  protected readonly sectionTitle =
+    'text-muted-foreground text-[0.8125rem] leading-[1.125rem] font-semibold';
 
   protected readonly companyId = computed(() => this.current.id() ?? '');
 
@@ -343,75 +341,31 @@ export class CallChecks {
   private readonly saved = computed(() =>
     this.settings.hasValue() ? this.settings.value() : undefined,
   );
+  /** What the page shows: what is saved, and a switch that is being saved. */
   protected readonly checks = linkedSignal(() => checksOf(this.saved()));
-  protected readonly dirty = computed(
-    () => JSON.stringify(this.checks()) !== JSON.stringify(checksOf(this.saved())),
-  );
   protected readonly models = companyKeyModels(
     () => this.current.id(),
     () => '',
-    'Set up the model gateway under Model access to choose a model.',
-  );
-  protected readonly decisionChoices = computed(() =>
-    withCurrent(this.models.decisions(), this.checks().decisionModel),
-  );
-  protected readonly beforeChoices = computed(() =>
-    withCurrent(this.models.choices(), this.checks().beforeModel),
-  );
-  protected readonly afterChoices = computed(() =>
-    withCurrent(
-      [
-        ...this.models.choices(),
-        ...this.models.decisions().map((m) => ({ ...m, label: `${m.label} (decision model)` })),
-      ],
-      this.checks().afterModel,
-    ),
-  );
-  /** What the decision model looks at, and what that costs in time. */
-  protected readonly decisionHelp = computed(() => {
-    const { decisionModel, everyCall } = this.checks();
-    if (decisionModel) {
-      return everyCall
-        ? 'Every call waits for it, a fraction of a second each time.'
-        : 'It looks only at calls that fail a static check, a fraction of a second each, and lets an ordinary one run.';
-    }
-    return this.decisionChoices().length > 0
-      ? 'It answers yes or no in a fraction of a second, so it can check every call.'
-      : 'It answers yes or no in a fraction of a second. The company key allows none yet.';
-  });
-  /** What the other model looks at: the calls themselves, or what the decision model does not pass. */
-  protected readonly beforeHelp = computed(() => {
-    const { decisionModel, beforeModel, everyCall, rules } = this.checks();
-    if (decisionModel) {
-      if (!beforeModel) {
-        return 'Without one, a person is asked about every call the decision model finds suspicious.';
-      }
-      const which =
-        everyCall && rules.length > 0
-          ? 'a call that fails a static check or that the decision model finds suspicious'
-          : 'a call that the decision model finds suspicious';
-      return `It looks again at ${which}. A person is asked only if it finds the call suspicious too.`;
-    }
-    if (!beforeModel) return 'It can check every call, or only those that fail a static check.';
-    return everyCall
-      ? 'Every call waits for it, a few seconds each time.'
-      : 'It looks only at calls that fail a static check, a few seconds each, and lets an ordinary one run.';
-  });
-  /** Without a gateway no model can be chosen, but one chosen before can be taken away. */
-  protected readonly ready = computed(
-    () =>
-      !!this.models.key()?.gatewayConfigured ||
-      !!this.saved()?.before.model ||
-      !!this.saved()?.after.model,
+    'Set up the model gateway under Models and spend to choose a model.',
   );
   protected readonly loading = computed(
     () => (this.settings.isLoading() && !this.settings.hasValue()) || this.models.loading(),
   );
 
+  protected readonly decisionValue = computed(() => {
+    const { decisionModel, everyCall } = this.checks();
+    return decisionModel ? `${decisionModel}, ${howMany(everyCall)}` : 'None';
+  });
+  protected readonly beforeValue = computed(() => {
+    const { beforeModel, decisionModel, everyCall } = this.checks();
+    if (!beforeModel) return 'None';
+    return `${beforeModel}, ${decisionModel ? 'a second look' : howMany(everyCall)}`;
+  });
+
   /** Why a model chosen is not asked, or gave no answer the last time. */
   protected readonly warning = computed(() => {
     const saved = this.saved();
-    if (!saved || this.dirty()) return null;
+    if (!saved) return null;
     if (saved.modelsNotAllowed.length > 0) {
       return `The company key no longer allows ${saved.modelsNotAllowed.join(' and ')}, so nobody asks it. Choose another model, or widen the key’s models.`;
     }
@@ -421,46 +375,141 @@ export class CallChecks {
       : null;
   });
 
+  // --- The panel of one model -----------------------------------------------------------------------
+
+  protected readonly part = signal<Part | null>(null);
+  private readonly lastPart = linkedSignal<Part | null, Part>({
+    source: this.part,
+    computation: (part, before) => part ?? before?.value ?? 'before',
+  });
+  protected readonly words = computed(() => PARTS[this.lastPart()]);
+  /** The settings with the choice of the open panel. */
+  protected readonly draft = linkedSignal<Checks>(() => this.checks());
+  protected readonly changed = computed(
+    () => JSON.stringify(this.draft()) !== JSON.stringify(this.checks()),
+  );
+  protected readonly modelError = signal<string | null>(null);
+
+  protected readonly chosen = computed(() => this.draft()[MODEL_OF[this.lastPart()]]);
+  protected readonly choices = computed(() => {
+    const decisions = this.models.decisions();
+    const writing = this.models.choices();
+    const offered = {
+      decision: decisions,
+      before: writing,
+      after: [
+        ...writing,
+        ...decisions.map((m) => ({ ...m, label: `${m.label} (decision model)` })),
+      ],
+    }[this.lastPart()];
+    return withCurrent(offered, this.chosen());
+  });
+  /** Without a gateway no model can be chosen, but one chosen before can be taken away. */
+  protected readonly selectable = computed(
+    () => this.choices().length > 0 && (!!this.models.key()?.gatewayConfigured || !!this.chosen()),
+  );
+  /** Whether the model of this panel is the first to look at a call. */
+  protected readonly asksHowMany = computed(() => {
+    const part = this.lastPart();
+    const { decisionModel, beforeModel } = this.draft();
+    return part === 'decision'
+      ? !!decisionModel
+      : part === 'before' && !!beforeModel && !decisionModel;
+  });
+  protected readonly pace = computed(() =>
+    this.lastPart() === 'decision'
+      ? { some: 'A fraction of a second each', every: 'Each waits a fraction of a second for it' }
+      : { some: 'A few seconds each', every: 'Each waits a few seconds for it' },
+  );
+  /** What follows when the model finds a call suspicious, or why there is none to choose. */
+  protected readonly help = computed(() => {
+    const part = this.lastPart();
+    const { decisionModel, beforeModel, everyCall, rules } = this.draft();
+    if (part === 'after') return null;
+    if (part === 'decision') {
+      if (this.choices().length === 0) return 'The company key allows none yet.';
+      if (!decisionModel) return null;
+      return beforeModel
+        ? 'The AI model looks again at what it finds suspicious.'
+        : 'A person is asked about every call it finds suspicious.';
+    }
+    if (!beforeModel) {
+      return decisionModel
+        ? 'Without one, a person is asked about every call the decision model finds suspicious.'
+        : null;
+    }
+    if (!decisionModel) return 'A person is asked only if it finds the call suspicious too.';
+    const which =
+      everyCall && rules.length > 0
+        ? 'a call that fails a check or that the decision model finds suspicious'
+        : 'a call that the decision model finds suspicious';
+    return `It looks again at ${which}. A person is asked only if it finds the call suspicious too.`;
+  });
+
+  protected open(part: Part): void {
+    this.draft.set(this.checks());
+    this.modelError.set(null);
+    this.part.set(part);
+  }
+
+  protected patch(change: Partial<Checks>): void {
+    this.draft.update((checks) => ({ ...checks, ...change }));
+    this.modelError.set(null);
+  }
+
+  protected choose(model: string): void {
+    const part = this.lastPart();
+    if (part !== 'decision') {
+      this.patch({ [MODEL_OF[part]]: model });
+      return;
+    }
+    // A decision model is made for every call, and any other is too slow for that: both can be changed.
+    const changed = !model !== !this.draft().decisionModel;
+    this.patch({
+      decisionModel: model,
+      everyCall: changed ? !!model : this.draft().everyCall,
+    });
+  }
+
+  protected async saveModel(): Promise<void> {
+    if (!this.changed() || this.saving()) return;
+    const error = await this.save(this.draft());
+    this.modelError.set(error);
+    if (!error) this.part.set(null);
+  }
+
+  // --- The switches, and saving ----------------------------------------------------------------------
+
   protected readonly saving = signal(false);
   protected readonly error = signal<string | null>(null);
 
-  protected patch(change: Partial<Checks>): void {
-    this.checks.update((checks) => ({ ...checks, ...change }));
-    this.error.set(null);
-  }
-
-  /** A decision model is made for every call, and any other is too slow for that: both can be changed. */
-  protected chooseDecision(model: string): void {
-    const changed = !model !== !this.checks().decisionModel;
-    this.patch({
-      decisionModel: model,
-      everyCall: changed ? !!model : this.checks().everyCall,
-    });
-  }
-
-  protected toggle(rule: RunReviewCallRule, on: boolean): void {
-    const chosen = this.checks().rules;
-    this.patch({
+  protected async toggle(rule: RunReviewCallRule, on: boolean): Promise<void> {
+    if (this.saving()) return;
+    const before = this.checks();
+    const next = {
+      ...before,
       rules: RULES.map((known) => known.rule).filter((known) =>
-        known === rule ? on : chosen.includes(known),
+        known === rule ? on : before.rules.includes(known),
       ),
-    });
+    };
+    this.checks.set(next);
+    this.error.set(null);
+    const error = await this.save(next);
+    if (!error) return;
+    this.error.set(error);
+    // The switch has moved already: it goes back once that shows.
+    afterNextRender(() => this.checks.set(before), { injector: this.injector });
   }
 
-  protected async save(event: Event): Promise<void> {
-    event.preventDefault();
+  /** Saves the settings; answers why not. */
+  private async save(checks: Checks): Promise<string | null> {
     const companyId = this.current.id();
-    if (!companyId || !this.dirty() || this.saving()) return;
-    const checks = this.checks();
+    if (!companyId) return null;
     const model = !!checks.decisionModel || !!checks.beforeModel;
     if (model && !checks.everyCall && checks.rules.length === 0) {
-      this.error.set(
-        'The model before a call would never be asked. Choose a static check, or let it check every call.',
-      );
-      return;
+      return 'The model before a call would never be asked. Keep a check on, or let the model look at every call.';
     }
     this.saving.set(true);
-    this.error.set(null);
     try {
       const saved = await this.api.invoke(putRunReviewSettings, {
         companyId,
@@ -476,17 +525,26 @@ export class CallChecks {
       });
       this.settings.set(saved);
       this.notify.success('Saved', savedAs(checks));
+      return null;
     } catch (error) {
-      this.error.set(
-        problemMessage(error, {
-          MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED,
-          'status:403': 'Only owners and admins can change this.',
-        }),
-      );
+      return problemMessage(error, {
+        MODEL_NOT_ALLOWED: COMPANY_KEY_MODEL_REFUSED,
+        'status:403': 'Only owners and admins can change this.',
+      });
     } finally {
       this.saving.set(false);
     }
   }
+}
+
+const MODEL_OF = {
+  decision: 'decisionModel',
+  before: 'beforeModel',
+  after: 'afterModel',
+} as const satisfies Record<Part, keyof Checks>;
+
+function howMany(everyCall: boolean): string {
+  return everyCall ? 'every call' : 'only calls that fail a check';
 }
 
 /** What the settings do from now on, in one sentence. */

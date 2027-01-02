@@ -25,7 +25,7 @@ export function reviewMessage(runId: string): string {
 }
 
 /**
- * `assistant`, the sidebar's Setup assistant (ADR-0127): opens a new conversation with the
+ * `assistant` (ADR-0127), where links to the Setup assistant lead: opens a new conversation with the
  * company's Setup assistant, or says why it cannot: its admins switched it off, the cap is 0, or
  * Tinfirm has not made it yet. With `?review=<runId>` (a run's page), the conversation starts with
  * a message that asks it to review that run (ADR-0130).

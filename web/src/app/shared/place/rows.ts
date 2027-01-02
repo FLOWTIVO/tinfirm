@@ -57,11 +57,11 @@ export class RowGroup {
 /**
  * A row of a list (ADR-0146), a link or a button, or a `div` that opens nothing: what leads it
  * (`rowLead`: an `app-tile`), a muted line of who or what kind (`rowOver`) with the time at its end,
- * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of 42rem and wider the line of kind
- * moves under the name, and state and time have columns; before the time stands `rowMeta` (whose it
- * is), which shows only there; `rowEnd` stands at the end of a narrow row's first line instead. A
- * short word may follow the name (`rowTag`: a version, "(you)"), and a time that is not said as how
- * long ago comes as `rowTime`.
+ * its name, and one line of state and what matters (`rowNote`, led by an `app-state`). In a list of
+ * 42rem and wider the line of kind moves under the name, and state and time have columns; before the
+ * time stands `rowMeta` (whose it is), which shows only there; `rowEnd` stands at the end of a narrow
+ * row's first line instead. A short word may follow the name (`rowTag`: a version, "(you)"). A time
+ * that is not said as how long ago comes as `rowTime`.
  *
  * `stacked`: in a wide list too the note stays under the name, and only `rowMeta` has a column.
  *

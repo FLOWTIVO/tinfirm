@@ -23,6 +23,7 @@ import { unifiedDiff } from './diff';
 import { TranscriptCall } from './transcript-call';
 import {
   type ActivityGroup,
+  type ActivityItem,
   findLast,
   type GitItem,
   type PlanItem,
@@ -70,26 +71,68 @@ export function rateLimitText(limit: RateLimitPayload): string {
 interface Verb {
   /** The verb of a row in an open group. */
   readonly row: string;
+  /** The verb while the call runs: "Running npm test". */
+  readonly now: string;
   /** The group sentence's phrase for `n` calls. */
   readonly summary: (n: number) => string;
   /** A title that starts with this word repeats the verb: it is cut off. */
   readonly titleWords: readonly string[];
 }
 
-const OTHER: Verb = { row: 'Used', summary: (n) => `used ${plural(n, 'tool')}`, titleWords: [] };
+const OTHER: Verb = {
+  row: 'Used',
+  now: 'Using',
+  summary: (n) => `used ${plural(n, 'tool')}`,
+  titleWords: [],
+};
 
 const VERBS: Partial<Record<ToolCallKind, Verb>> = {
-  execute: { row: 'Ran', summary: (n) => `ran ${plural(n, 'command')}`, titleWords: [] },
-  read: { row: 'Read', summary: (n) => `read ${plural(n, 'file')}`, titleWords: ['read'] },
-  search: { row: 'Searched', summary: (n) => `searched ${n}`, titleWords: ['search'] },
-  edit: { row: 'Edited', summary: (n) => `edited ${n}`, titleWords: ['edit', 'write'] },
-  fetch: { row: 'Fetched', summary: (n) => `fetched ${n}`, titleWords: ['fetch'] },
-  delete: { row: 'Deleted', summary: (n) => `deleted ${n}`, titleWords: ['delete'] },
-  move: { row: 'Moved', summary: (n) => `moved ${n}`, titleWords: ['move'] },
+  execute: {
+    row: 'Ran',
+    now: 'Running',
+    summary: (n) => `ran ${plural(n, 'command')}`,
+    titleWords: [],
+  },
+  read: {
+    row: 'Read',
+    now: 'Reading',
+    summary: (n) => `read ${plural(n, 'file')}`,
+    titleWords: ['read'],
+  },
+  search: {
+    row: 'Searched',
+    now: 'Searching',
+    summary: (n) => `searched ${n}`,
+    titleWords: ['search'],
+  },
+  edit: {
+    row: 'Edited',
+    now: 'Editing',
+    summary: (n) => `edited ${n}`,
+    titleWords: ['edit', 'write'],
+  },
+  fetch: { row: 'Fetched', now: 'Fetching', summary: (n) => `fetched ${n}`, titleWords: ['fetch'] },
+  delete: {
+    row: 'Deleted',
+    now: 'Deleting',
+    summary: (n) => `deleted ${n}`,
+    titleWords: ['delete'],
+  },
+  move: { row: 'Moved', now: 'Moving', summary: (n) => `moved ${n}`, titleWords: ['move'] },
 };
 
 function verbOf(kind: ToolCallKind): Verb {
   return VERBS[kind] ?? OTHER;
+}
+
+/** Whether two calls did the same kind of thing: "Read 9 files" is one step of a run. */
+export function sameVerb(one: ToolItem, other: ToolItem): boolean {
+  return verbOf(one.toolKind) === verbOf(other.toolKind);
+}
+
+/** The verb of a call that runs now: "Running", "Reading"… */
+export function nowVerb(tool: ToolItem): string {
+  return verbOf(tool.toolKind).now;
 }
 
 /** The verb of a tool call's row: "Ran", "Read", "Searched"… */
@@ -138,13 +181,143 @@ const LOG_LINES = 50;
 let nextGroupId = 0;
 
 /**
+ * The calls and log lines of a stretch, one row each; a row opens into the call's details. Their
+ * place under what they belong to is `--call-indent`.
+ */
+@Component({
+  selector: 'app-transcript-calls',
+  imports: [TranscriptCall],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <ol class="flex flex-col gap-0.5" aria-label="Tool calls and log lines">
+      @for (row of items(); track row.id) {
+        @if (row.kind === 'tool') {
+          @let opened = calls().has(row.id);
+          <li data-kind="tool">
+            <button
+              type="button"
+              class="hover:text-foreground focus-visible:ring-ring/50 flex w-full min-w-0 items-baseline gap-2.5 rounded-sm py-[3px] ps-[var(--call-indent,22px)] text-start text-[0.8125rem] outline-none focus-visible:ring-3"
+              [attr.aria-expanded]="opened"
+              (click)="toggleCall(row.id)"
+            >
+              <span
+                class="w-16 shrink-0"
+                [class]="opened ? 'text-foreground' : 'text-muted-foreground'"
+                >{{ verb(row) }}</span
+              >
+              <code
+                class="min-w-0 flex-1 truncate font-mono text-xs"
+                [class]="
+                  row.status === 'failed'
+                    ? 'text-destructive'
+                    : opened
+                      ? 'text-foreground'
+                      : 'text-muted-foreground'
+                "
+                [title]="row.title"
+                >{{ target(row) }}</code
+              >
+              @if (notes().get(row.id); as note) {
+                <span class="shrink-0 font-mono text-xs" [class]="note.tone">{{ note.text }}</span>
+              }
+            </button>
+            @if (opened) {
+              <app-transcript-call [item]="row" />
+            }
+          </li>
+        } @else {
+          @let lines = allLogs() ? row.lines : row.lines.slice(-logLimit);
+          @if (lines.length < row.lines.length) {
+            <li>
+              <button
+                type="button"
+                class="text-muted-foreground hover:text-foreground py-[3px] ps-[var(--call-indent,22px)] text-[0.8125rem]"
+                (click)="allLogs.set(true)"
+              >
+                Show {{ row.lines.length - lines.length }} earlier log lines
+              </button>
+            </li>
+          }
+          @for (line of lines; track line.seq) {
+            <li
+              class="flex min-w-0 items-baseline gap-2.5 py-[3px] ps-[var(--call-indent,22px)] text-[0.8125rem]"
+              data-kind="log"
+              [attr.data-level]="line.level"
+            >
+              <span
+                class="w-16 shrink-0"
+                [class.text-warning]="line.level === 'warn'"
+                [class.text-destructive]="line.level === 'error'"
+                [class.text-muted-foreground]="line.level === 'info' || line.level === 'debug'"
+                >{{ line.level }}</span
+              >
+              <code
+                class="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs"
+                [title]="line.message"
+                >{{ line.message }}</code
+              >
+            </li>
+          }
+        }
+      }
+    </ol>
+  `,
+})
+export class TranscriptCalls {
+  readonly items = input.required<readonly ActivityItem[]>();
+  readonly live = input(false);
+
+  protected readonly calls = signal<ReadonlySet<string>>(new Set());
+  protected readonly allLogs = signal(false);
+  protected readonly logLimit = LOG_LINES;
+  protected readonly verb = rowVerb;
+  protected readonly target = rowTarget;
+
+  private readonly tools = computed(() =>
+    this.items().filter((row): row is ToolItem => row.kind === 'tool'),
+  );
+  /** The note at the end of a call's row: failed, running, or the lines a change added and removed. */
+  protected readonly notes = computed(() => {
+    const notes = new Map<string, { text: string; tone: string }>();
+    for (const tool of this.tools()) {
+      if (tool.status === 'failed') {
+        notes.set(tool.id, { text: 'failed', tone: 'text-destructive' });
+      } else if (tool.status === 'in_progress' || tool.status === 'pending') {
+        notes.set(
+          tool.id,
+          this.live()
+            ? { text: 'running', tone: 'text-primary' }
+            : { text: 'stopped', tone: 'text-muted-foreground' },
+        );
+      } else if (tool.diffs.length > 0) {
+        let added = 0;
+        let removed = 0;
+        for (const diff of tool.diffs) {
+          const { stats } = unifiedDiff(diff.oldText ?? null, diff.newText);
+          added += stats.added;
+          removed += stats.removed;
+        }
+        notes.set(tool.id, { text: `+${added} −${removed}`, tone: 'text-muted-foreground' });
+      }
+    }
+    return notes;
+  });
+
+  protected toggleCall(id: string): void {
+    const next = new Set(this.calls());
+    if (!next.delete(id)) next.add(id);
+    this.calls.set(next);
+  }
+}
+
+/**
  * A stretch of tool calls and log lines as one sentence ("Ran 5 commands, read 2 files"), closed
  * by default even live. It opens into one row per call or log line, and a row opens into the
  * call's details. While a call runs, the closed group says which; after a failure, which failed.
  */
 @Component({
   selector: 'app-transcript-group',
-  imports: [NgIcon, TranscriptCall],
+  imports: [NgIcon, TranscriptCalls],
   providers: [ICONS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-col' },
@@ -190,80 +363,12 @@ let nextGroupId = 0;
       }
     </button>
     @if (open()) {
-      <ol class="mt-1 flex flex-col gap-0.5" aria-label="Tool calls and log lines" [id]="listId">
-        @for (row of item().items; track row.id) {
-          @if (row.kind === 'tool') {
-            @let opened = calls().has(row.id);
-            <li data-kind="tool">
-              <button
-                type="button"
-                class="hover:text-foreground focus-visible:ring-ring/50 flex w-full min-w-0 items-baseline gap-2.5 rounded-sm py-[3px] ps-[22px] text-start text-[0.8125rem] outline-none focus-visible:ring-3"
-                [attr.aria-expanded]="opened"
-                (click)="toggleCall(row.id)"
-              >
-                <span
-                  class="w-16 shrink-0"
-                  [class]="opened ? 'text-foreground' : 'text-muted-foreground'"
-                  >{{ verb(row) }}</span
-                >
-                <code
-                  class="min-w-0 flex-1 truncate font-mono text-xs"
-                  [class]="
-                    row.status === 'failed'
-                      ? 'text-destructive'
-                      : opened
-                        ? 'text-foreground'
-                        : 'text-muted-foreground'
-                  "
-                  [title]="row.title"
-                  >{{ target(row) }}</code
-                >
-                @if (notes().get(row.id); as note) {
-                  <span class="shrink-0 font-mono text-xs" [class]="note.tone">{{
-                    note.text
-                  }}</span>
-                }
-              </button>
-              @if (opened) {
-                <app-transcript-call [item]="row" />
-              }
-            </li>
-          } @else {
-            @let lines = allLogs() ? row.lines : row.lines.slice(-logLimit);
-            @if (lines.length < row.lines.length) {
-              <li>
-                <button
-                  type="button"
-                  class="text-muted-foreground hover:text-foreground py-[3px] ps-[22px] text-[0.8125rem]"
-                  (click)="allLogs.set(true)"
-                >
-                  Show {{ row.lines.length - lines.length }} earlier log lines
-                </button>
-              </li>
-            }
-            @for (line of lines; track line.seq) {
-              <li
-                class="flex min-w-0 items-baseline gap-2.5 py-[3px] ps-[22px] text-[0.8125rem]"
-                data-kind="log"
-                [attr.data-level]="line.level"
-              >
-                <span
-                  class="w-16 shrink-0"
-                  [class.text-warning]="line.level === 'warn'"
-                  [class.text-destructive]="line.level === 'error'"
-                  [class.text-muted-foreground]="line.level === 'info' || line.level === 'debug'"
-                  >{{ line.level }}</span
-                >
-                <code
-                  class="text-muted-foreground min-w-0 flex-1 truncate font-mono text-xs"
-                  [title]="line.message"
-                  >{{ line.message }}</code
-                >
-              </li>
-            }
-          }
-        }
-      </ol>
+      <app-transcript-calls
+        class="mt-1 block"
+        [id]="listId"
+        [items]="item().items"
+        [live]="live()"
+      />
     }
   `,
 })
@@ -274,10 +379,6 @@ export class TranscriptGroup {
 
   protected readonly listId = `transcript-group-${nextGroupId++}`;
   protected readonly open = signal(false);
-  protected readonly calls = signal<ReadonlySet<string>>(new Set());
-  protected readonly allLogs = signal(false);
-  protected readonly logLimit = LOG_LINES;
-  protected readonly verb = rowVerb;
   protected readonly target = rowTarget;
 
   protected readonly tools = computed(() =>
@@ -308,42 +409,10 @@ export class TranscriptGroup {
   protected readonly headline = computed(
     () => this.current() ?? findLast(this.tools(), (tool) => tool.status === 'failed') ?? null,
   );
-  /** The note at the end of a call's row: failed, running, or the lines a change added and removed. */
-  protected readonly notes = computed(() => {
-    const notes = new Map<string, { text: string; tone: string }>();
-    for (const tool of this.tools()) {
-      if (tool.status === 'failed') {
-        notes.set(tool.id, { text: 'failed', tone: 'text-destructive' });
-      } else if (tool.status === 'in_progress' || tool.status === 'pending') {
-        notes.set(
-          tool.id,
-          this.live()
-            ? { text: 'running', tone: 'text-primary' }
-            : { text: 'stopped', tone: 'text-muted-foreground' },
-        );
-      } else if (tool.diffs.length > 0) {
-        let added = 0;
-        let removed = 0;
-        for (const diff of tool.diffs) {
-          const { stats } = unifiedDiff(diff.oldText ?? null, diff.newText);
-          added += stats.added;
-          removed += stats.removed;
-        }
-        notes.set(tool.id, { text: `+${added} −${removed}`, tone: 'text-muted-foreground' });
-      }
-    }
-    return notes;
-  });
-
-  protected toggleCall(id: string): void {
-    const next = new Set(this.calls());
-    if (!next.delete(id)) next.add(id);
-    this.calls.set(next);
-  }
 }
 
 /** What a git step did, in a few words: "Checked out agent/SHOP-241", "Pushed … (2 commits)". */
-function gitText(item: GitItem): string {
+export function gitText(item: GitItem): string {
   const { action, branch, commits } = item;
   const n = commits !== null ? ` (${plural(commits, 'commit')})` : '';
   switch (action) {
@@ -365,10 +434,49 @@ const GIT_ICONS: Record<string, string> = {
   committed: 'lucideGitCommitHorizontal',
 };
 
+/** The steps of a plan, each with how far it is. */
+@Component({
+  selector: 'app-plan-steps',
+  imports: [NgIcon],
+  providers: [ICONS],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: { class: 'block' },
+  template: `
+    <ul class="flex flex-col gap-[3px]" aria-label="Plan">
+      @for (step of entries(); track $index) {
+        @let now = step.status === 'in_progress' && live();
+        <li
+          class="flex items-center gap-2 ps-[var(--call-indent,22px)]"
+          [class.text-foreground]="now"
+          [class.text-muted-foreground]="step.status !== 'completed' && !now"
+        >
+          <ng-icon
+            class="shrink-0 text-[13px]"
+            [class.text-success]="step.status === 'completed'"
+            [class.text-primary]="now"
+            [name]="
+              step.status === 'completed' ? 'lucideCheck' : now ? 'lucideCircleDot' : 'lucideCircle'
+            "
+            aria-hidden="true"
+          />
+          {{ step.content }}
+          <span class="sr-only"
+            >({{ step.status === 'completed' ? 'done' : now ? 'in progress' : 'not done' }})</span
+          >
+        </li>
+      }
+    </ul>
+  `,
+})
+export class PlanSteps {
+  readonly entries = input.required<PlanItem['entries']>();
+  readonly live = input(false);
+}
+
 /** One row of a transcript, by kind. */
 @Component({
   selector: 'app-transcript-row',
-  imports: [NgIcon, Markdown, TranscriptGroup],
+  imports: [NgIcon, Markdown, PlanSteps, TranscriptGroup],
   providers: [ICONS],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'block min-w-0', '[attr.data-kind]': 'item().kind' },
@@ -422,36 +530,7 @@ const GIT_ICONS: Record<string, string> = {
               >{{ planDone(row) }} of {{ row.entries.length }}</span
             >
           </p>
-          <ul class="flex flex-col gap-[3px]" aria-label="Plan">
-            @for (step of row.entries; track $index) {
-              @let now = step.status === 'in_progress' && live();
-              <li
-                class="flex items-center gap-2 ps-[22px]"
-                [class.text-foreground]="now"
-                [class.text-muted-foreground]="step.status !== 'completed' && !now"
-              >
-                <ng-icon
-                  class="shrink-0 text-[13px]"
-                  [class.text-success]="step.status === 'completed'"
-                  [class.text-primary]="now"
-                  [name]="
-                    step.status === 'completed'
-                      ? 'lucideCheck'
-                      : now
-                        ? 'lucideCircleDot'
-                        : 'lucideCircle'
-                  "
-                  aria-hidden="true"
-                />
-                {{ step.content }}
-                <span class="sr-only"
-                  >({{
-                    step.status === 'completed' ? 'done' : now ? 'in progress' : 'not done'
-                  }})</span
-                >
-              </li>
-            }
-          </ul>
+          <app-plan-steps [entries]="row.entries" [live]="live()" />
         </div>
       }
       @case ('rate-limit') {

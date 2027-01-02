@@ -71,85 +71,112 @@ describe('CallChecks', () => {
     await fixture.whenStable();
   }
 
-  const q = (id: string) => el.querySelector<HTMLElement>(`[data-testid=${id}]`);
-  const select = (id: string) => el.querySelector<HTMLSelectElement>(`#checks-${id}`);
-  const options = (id: string) => Array.from(select(id)!.options).map((o) => [o.value, words(o)]);
+  const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id}]`);
+  const select = () => document.querySelector<HTMLSelectElement>('#checks-model')!;
+  const options = () => Array.from(select().options).map((o) => [o.value, words(o)]);
   const changed = async () => {
     await settle();
     await fixture.whenStable();
   };
-  const choose = async (id: string, value: string) => {
-    select(id)!.value = value;
-    select(id)!.dispatchEvent(new Event('change'));
+  type Part = 'decision' | 'before' | 'after';
+  const row = (part: Part) => words(q(`open-${part}`));
+  /** Opens one part's panel, once the one that is open is put away. */
+  const openPart = async (part: Part) => {
+    [...(q('choose-model')?.querySelectorAll('button') ?? [])]
+      .find((b) => words(b) === 'Close')
+      ?.click();
+    await changed();
+    q(`open-${part}`)!.click();
     await changed();
   };
-  const tick = async (box: HTMLInputElement) => {
-    box.click();
+  const choose = async (value: string) => {
+    select().value = value;
+    select().dispatchEvent(new Event('change'));
     await changed();
   };
-  const rule = (name: string) => el.querySelector<HTMLInputElement>(`[data-rule=${name}]`)!;
-  const save = async () => {
-    submitForm(el.querySelector('form'));
+  const everyCall = () => q('checks-every-call') as HTMLInputElement | null;
+  const pick = async (id: 'checks-every-call' | 'checks-some-calls') => {
+    q(id)!.click();
+    await changed();
+  };
+  const sent = async () => {
     await settle();
     return http.expectOne({ method: 'PUT', url: SETTINGS });
   };
+  const save = () => {
+    submitForm(document.querySelector('#choose-model-form'));
+    return sent();
+  };
+  const saved = async (req: Awaited<ReturnType<typeof sent>>) => {
+    req.flush({ ...req.request.body, modelsNotAllowed: [] });
+    await changed();
+  };
+  const on = (name: string) =>
+    el.querySelector(`[data-rule=${name}] [role=switch]`)!.getAttribute('aria-checked') === 'true';
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    http.verify();
+    TestBed.resetTestingModule();
+  });
 
-  it('checks nothing at first, and takes static checks and a model for each part', async () => {
+  it('checks nothing at first, and saves each switch as it is pressed', async () => {
     await open(NONE);
-    expect(Array.from(el.querySelectorAll('h3')).map((h) => words(h))).toEqual([
-      'Before a tool call',
-      'After a tool call',
-    ]);
-    expect(el.querySelectorAll('input:checked')).toHaveLength(0);
-    expect(options('decision')).toEqual([
+    expect(['NEW_TOOL', 'SECRET', 'HIDDEN_TEXT'].map(on)).toEqual([false, false, false]);
+    for (const part of ['decision', 'before', 'after'] as const) {
+      expect(row(part)).toContain('None');
+    }
+    el.querySelector<HTMLElement>('[data-rule=HIDDEN_TEXT] [role=switch]')!.click();
+    const first = await sent();
+    expect(first.request.body).toEqual({
+      before: { rules: ['HIDDEN_TEXT'], decisionModel: null, model: null, everyCall: false },
+      after: { model: null },
+    });
+    await saved(first);
+    expect(notify.success).toHaveBeenCalledWith('Saved', 'Tool calls are checked before they run.');
+    el.querySelector<HTMLElement>('[data-rule=NEW_TOOL] [role=switch]')!.click();
+    const second = await sent();
+    expect(second.request.body.before.rules).toEqual(['NEW_TOOL', 'HIDDEN_TEXT']);
+    await saved(second);
+    expect(['NEW_TOOL', 'SECRET', 'HIDDEN_TEXT'].map(on)).toEqual([true, false, true]);
+  });
+
+  it('puts a switch back that the server refused', async () => {
+    await open(NONE);
+    el.querySelector<HTMLElement>('[data-rule=SECRET] [role=switch]')!.click();
+    (await sent()).flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
+    await changed();
+    expect(words(q('checks-error'))).toBe('Only owners and admins can change this.');
+    expect(on('SECRET')).toBe(false);
+  });
+
+  it('offers each part the models that can do it', async () => {
+    await open(NONE);
+    await openPart('decision');
+    expect(options()).toEqual([
       ['', 'None'],
       ['jev', 'jev'],
     ]);
-    expect(options('before')).toEqual([
+    await openPart('before');
+    expect(options()).toEqual([
       ['', 'None'],
       ['claude-haiku-4-5', 'claude-haiku-4-5'],
     ]);
-    expect(options('after')).toEqual([
+    await openPart('after');
+    expect(options()).toEqual([
       ['', 'None'],
       ['claude-haiku-4-5', 'claude-haiku-4-5'],
       ['jev', 'jev (decision model)'],
     ]);
-    expect(q('checks-every-call')).toBeNull();
-    expect(q('save-checks')).toBeNull();
-
-    await tick(rule('HIDDEN_TEXT'));
-    await tick(rule('NEW_TOOL'));
-    await choose('before', 'claude-haiku-4-5');
-    expect(words(q('checks-before-help'))).toBe(
-      'It looks only at calls that fail a static check, a few seconds each, and lets an ordinary one run.',
-    );
-    await tick(q('checks-every-call') as HTMLInputElement);
-    expect(words(q('checks-before-help'))).toBe(
-      'Every call waits for it, a few seconds each time.',
-    );
-    await choose('after', 'claude-haiku-4-5');
-
+    await choose('claude-haiku-4-5');
+    expect(everyCall()).toBeNull();
     const put = await save();
-    expect(put.request.body).toEqual({
-      before: {
-        rules: ['NEW_TOOL', 'HIDDEN_TEXT'],
-        decisionModel: null,
-        model: 'claude-haiku-4-5',
-        everyCall: true,
-      },
-      after: { model: 'claude-haiku-4-5' },
-    });
+    expect(put.request.body.after).toEqual({ model: 'claude-haiku-4-5' });
     // A second press while it saves asks nothing.
-    submitForm(el.querySelector('form'));
-    put.flush({ ...put.request.body, modelsNotAllowed: [] });
-    await changed();
-    expect(notify.success).toHaveBeenCalledWith(
-      'Saved',
-      'Tool calls are checked before they run and after.',
-    );
-    expect(q('save-checks')).toBeNull();
+    submitForm(document.querySelector('#choose-model-form'));
+    await saved(put);
+    expect(notify.success).toHaveBeenCalledWith('Saved', 'Tool calls are checked after they ran.');
+    expect(q('choose-model')).toBeNull();
+    expect(row('after')).toContain('claude-haiku-4-5');
   });
 
   it('leaves nothing of a model behind that is taken away', async () => {
@@ -157,8 +184,10 @@ describe('CallChecks', () => {
       ...NONE,
       before: { rules: [], model: 'claude-haiku-4-5', everyCall: true },
     });
-    await choose('before', '');
-    expect(q('checks-every-call')).toBeNull();
+    expect(row('before')).toContain('claude-haiku-4-5, every call');
+    await openPart('before');
+    await choose('');
+    expect(everyCall()).toBeNull();
     const put = await save();
     expect(put.request.body.before).toEqual({
       rules: [],
@@ -176,21 +205,13 @@ describe('CallChecks', () => {
       ...NONE,
       before: { rules: ['NEW_TOOL'], model: 'claude-haiku-4-5', everyCall: false },
     });
-    expect(words(q('checks-decision-help'))).toBe(
-      'It answers yes or no in a fraction of a second, so it can check every call.',
-    );
+    expect(row('before')).toContain('claude-haiku-4-5, only calls that fail a check');
 
     // It looks at every call unless told otherwise, and the AI model again at what does not pass.
-    await choose('decision', 'jev');
-    const everyCall = () => q('checks-every-call') as HTMLInputElement;
-    expect(everyCall().checked).toBe(true);
-    expect(el.querySelectorAll('[data-testid=checks-every-call]')).toHaveLength(1);
-    expect(words(q('checks-decision-help'))).toBe(
-      'Every call waits for it, a fraction of a second each time.',
-    );
-    expect(words(q('checks-before-help'))).toBe(
-      'It looks again at a call that fails a static check or that the decision model finds suspicious. A person is asked only if it finds the call suspicious too.',
-    );
+    await openPart('decision');
+    await choose('jev');
+    expect(everyCall()!.checked).toBe(true);
+    expect(words(q('checks-help'))).toBe('The AI model looks again at what it finds suspicious.');
     const both = await save();
     expect(both.request.body.before).toEqual({
       rules: ['NEW_TOOL'],
@@ -198,31 +219,30 @@ describe('CallChecks', () => {
       model: 'claude-haiku-4-5',
       everyCall: true,
     });
-    both.flush({ ...both.request.body, modelsNotAllowed: [] });
-    await changed();
-
-    await tick(everyCall());
-    expect(words(q('checks-decision-help'))).toBe(
-      'It looks only at calls that fail a static check, a fraction of a second each, and lets an ordinary one run.',
-    );
-    expect(words(q('checks-before-help'))).toBe(
-      'It looks again at a call that the decision model finds suspicious. A person is asked only if it finds the call suspicious too.',
+    await saved(both);
+    expect(row('decision')).toContain('jev, every call');
+    expect(row('before')).toContain('claude-haiku-4-5, a second look');
+    await openPart('before');
+    expect(everyCall()).toBeNull();
+    expect(words(q('checks-help'))).toBe(
+      'It looks again at a call that fails a check or that the decision model finds suspicious. A person is asked only if it finds the call suspicious too.',
     );
 
     // Alone, it has no second opinion.
-    await choose('before', '');
-    expect(words(q('checks-before-help'))).toBe(
+    await choose('');
+    expect(words(q('checks-help'))).toBe(
       'Without one, a person is asked about every call the decision model finds suspicious.',
     );
-    const alone = await save();
-    expect(alone.request.body.before).toEqual({
+    await openPart('decision');
+    await pick('checks-some-calls');
+    const some = await save();
+    expect(some.request.body.before).toEqual({
       rules: ['NEW_TOOL'],
       decisionModel: 'jev',
-      model: null,
+      model: 'claude-haiku-4-5',
       everyCall: false,
     });
-    alone.flush({ ...alone.request.body, modelsNotAllowed: [] });
-    await changed();
+    await saved(some);
   });
 
   it('does not leave an AI model at every call when the decision model goes', async () => {
@@ -235,43 +255,46 @@ describe('CallChecks', () => {
         everyCall: true,
       },
     });
-    await choose('decision', '');
-    expect((q('checks-every-call') as HTMLInputElement).checked).toBe(false);
-    expect(words(q('checks-before-help'))).toBe(
-      'It looks only at calls that fail a static check, a few seconds each, and lets an ordinary one run.',
-    );
+    await openPart('decision');
+    await choose('');
+    const put = await save();
+    expect(put.request.body.before.everyCall).toBe(false);
+    await saved(put);
+    expect(row('before')).toContain('claude-haiku-4-5, only calls that fail a check');
   });
 
   it('says how to add a decision model when the key allows none', async () => {
     await open(NONE, { key: companyKey({ models: ['claude-haiku-4-5'] }) });
-    expect(select('decision')!.disabled).toBe(true);
-    expect(words(q('checks-decision-help'))).toBe(
-      'It answers yes or no in a fraction of a second. The company key allows none yet. How to add one',
-    );
+    await openPart('decision');
+    expect(select().disabled).toBe(true);
+    expect(words(q('checks-help'))).toBe('The company key allows none yet. How to add one');
   });
 
   it('refuses a model before a call that nothing would ever show a call', async () => {
     await open({ ...NONE, before: { rules: ['SECRET'], decisionModel: 'jev', everyCall: false } });
-    await tick(rule('SECRET'));
-    submitForm(el.querySelector('form'));
+    el.querySelector<HTMLElement>('[data-rule=SECRET] [role=switch]')!.click();
     await changed();
     expect(words(q('checks-error'))).toBe(
-      'The model before a call would never be asked. Choose a static check, or let it check every call.',
+      'The model before a call would never be asked. Keep a check on, or let the model look at every call.',
     );
-    await tick(q('checks-every-call') as HTMLInputElement);
+    // The switch is as it was.
+    expect(on('SECRET')).toBe(true);
+    await openPart('decision');
+    await pick('checks-every-call');
+    await saved(await save());
+    el.querySelector<HTMLElement>('[data-rule=SECRET] [role=switch]')!.click();
+    await saved(await sent());
     expect(q('checks-error')).toBeNull();
-    const put = await save();
-    put.flush({ ...put.request.body, modelsNotAllowed: [] });
-    await changed();
-    expect(notify.success).toHaveBeenCalledWith('Saved', 'Tool calls are checked before they run.');
+    expect(on('SECRET')).toBe(false);
   });
 
   it('says why nobody asks a model: the key no longer allows it', async () => {
     await open({ ...NONE, after: { model: 'gpt-5.4' }, modelsNotAllowed: ['gpt-5.4'] });
-    expect(options('after')[1]).toEqual(['gpt-5.4', 'gpt-5.4 (not offered now)']);
     expect(words(q('checks-warning'))).toBe(
       'The company key no longer allows gpt-5.4, so nobody asks it. Choose another model, or widen the key’s models.',
     );
+    await openPart('after');
+    expect(options()[1]).toEqual(['gpt-5.4', 'gpt-5.4 (not offered now)']);
   });
 
   it('says why a model gave no answer', async () => {
@@ -288,8 +311,6 @@ describe('CallChecks', () => {
     expect(words(q('checks-warning'))).toMatch(
       /^jev gave no answer on .+\. The company’s own key’s budget is spent$/,
     );
-    await choose('decision', '');
-    expect(q('checks-warning')).toBeNull();
   });
 
   it('offers no model without a gateway, and shows a refusal', async () => {
@@ -297,20 +318,20 @@ describe('CallChecks', () => {
       { ...NONE, after: { model: 'claude-haiku-4-5' }, modelsNotAllowed: ['claude-haiku-4-5'] },
       { key: companyKey({ gatewayConfigured: false, models: [] }), unconfigured: true },
     );
-    expect(words(q('checks-model-note'))).toBe(
-      'Set up the model gateway under Model access to choose a model.',
+    await openPart('before');
+    expect(select().disabled).toBe(true);
+    expect(words(q('choose-model'))).toContain(
+      'Set up the model gateway under Models and spend to choose a model.',
     );
-    // The model chosen before can still be taken away, and the static checks work without one.
-    expect(select('after')!.disabled).toBe(false);
-    await choose('after', '');
-    await tick(rule('NEW_TOOL'));
+    // The model chosen before can still be taken away.
+    await openPart('after');
+    expect(select().disabled).toBe(false);
+    await choose('');
     const put = await save();
-    expect(put.request.body).toEqual({
-      before: { rules: ['NEW_TOOL'], decisionModel: null, model: null, everyCall: false },
-      after: { model: null },
-    });
+    expect(put.request.body.after).toEqual({ model: null });
     put.flush(problem(403, 'FORBIDDEN'), { status: 403, statusText: 'Forbidden' });
     await changed();
-    expect(words(q('checks-error'))).toBe('Only owners and admins can change this.');
+    expect(words(q('checks-model-error'))).toBe('Only owners and admins can change this.');
+    expect(q('choose-model')).not.toBeNull();
   });
 });

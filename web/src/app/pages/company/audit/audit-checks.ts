@@ -306,20 +306,27 @@ export class AuditChecks {
     const bad = { failed: true, icon: 'lucideShieldAlert', ink: 'text-destructive' };
     const unknown = { failed: false, icon: 'lucideClock', ink: 'text-muted-foreground' };
     const now = this.verification();
+    const check = this.latest();
+    // A full check says nothing of entries that were removed from the end, and one that did not run
+    // says nothing at all: a failure stays until a daily check passes or the Owner accepts it.
+    const failure = this.pending();
+    if (failure) {
+      return {
+        ...bad,
+        lead: `The check failed ${dayPhrase(new Date(failure.checkedAt))} at ${this.clock(failure)}:`,
+        text: failurePhrase(failure),
+      };
+    }
     if (now?.error) return { ...bad, lead: 'The check did not run.', text: now.error };
     if (now?.result && !now.result.valid) {
       return { ...bad, lead: 'The log was altered.', text: 'See what does not match' };
     }
-    const check = this.latest();
-    // A full check says nothing of entries that were removed from the end: a failure stays.
-    if (check && !check.ok) {
-      return check.acknowledgedAt
-        ? { ...unknown, lead: 'A failed check was accepted.', text: this.acknowledgedText(check) }
-        : {
-            ...bad,
-            lead: `The check failed ${dayPhrase(new Date(check.checkedAt))} at ${this.clock(check)}:`,
-            text: failurePhrase(check),
-          };
+    if (check?.acknowledgedAt) {
+      return {
+        ...unknown,
+        lead: 'A failed check was accepted.',
+        text: this.acknowledgedText(check),
+      };
     }
     if (now?.result) {
       return {
@@ -383,7 +390,6 @@ export class AuditChecks {
     try {
       const result = await this.api.invoke(verifyCompanyAuditChain, { companyId });
       this.verificationState.set({ companyId, result, at: new Date().toISOString() });
-      if (!result.valid) this.opened.set(true);
     } catch (error) {
       this.verificationState.set({
         companyId,
@@ -394,6 +400,9 @@ export class AuditChecks {
     } finally {
       this.verifying.set(false);
     }
+    // The panel says what does not match, and what came of it while the line keeps to a failure.
+    const found = this.verification();
+    if (found && (this.pending() || found.result?.valid === false)) this.opened.set(true);
   }
 
   // --- Accepting a failure ----------------------------------------------------------------------------

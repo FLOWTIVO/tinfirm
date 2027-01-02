@@ -18,7 +18,7 @@ Owners and Admins see a second group of places in the menu, **Company**. A place
 | **People** | **Groups** | The groups they form, and what each may use. |
 | **People** | **Left** | Who left, and what of theirs needs someone. |
 | **Security** | **Findings** | The runs that a rule of the security review matched, for you to confirm or dismiss. Pro and Enterprise. |
-| **Security** | **Audit log** | Every change in this company, newest first. Each event is chained to the one before it. |
+| **Security** | **Audit log** | Every change in this company, newest first. Each entry is chained to the one before it. |
 | **Security** | **Kill switches** | Everything that is switched off in this company, who did it and why, and how to undo it. Nothing is undone by time. |
 | **Settings** |  | Everything else, one section each: the company's name and licence, sign-in and SCIM provisioning, what members may use, access reviews, the Setup assistant, how agents' memories are tidied, how agents may notify people, what may arrive from outside, the AI apps, the mail add-ins, the secrets, and how long the company keeps what its conversations said and made. How its people sign in is the deployment's configuration, not a setting. |
 
@@ -68,7 +68,7 @@ Members can then make agents, connect their own accounts and start conversations
 
 ### Govern
 
-- [Kill switches](kill-switches.md): stop the company's runs, pause a system, an agent or a trigger, suspend an account.
+- [Kill switches](kill-switches.md): stop every agent, pause a system, an agent or a trigger, suspend an account.
 - [The audit log](audit-log.md): every change, chained so that it cannot be rewritten.
 - [Findings](findings.md): the runs that look as if an agent did what its work does not need, found by rules after each run, and the checks of the tool calls that nobody approves.
 - [Keep sensitive data on your own models](security-levels.md): give systems a security level, confirm where each model runs, and keep restricted data on self-hosted models.

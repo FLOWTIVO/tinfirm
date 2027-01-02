@@ -97,11 +97,11 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
       const review = page.getByTestId('draft-review');
       await expect(review.getByTestId('draft-from')).toContainText('release-helper.agent.md');
       await expect(review.getByTestId('change-rows')).toContainText('Allowed');
-      await expect(review.getByTestId('change-widens')).toContainText('Allowed, where it needed');
+      await expect(review.getByTestId('change-widens')).toContainText('Allowed, where it asked before');
       await checked(page, testInfo, 'change-review');
       expect((await alice.get(apiPath(`/agents/${agent.id}`))).version).toBe(1);
       await review.getByTestId('draft-apply').click();
-      await expect(review.getByTestId('draft-outcome')).toContainText('the agent is changed');
+      await expect(review.getByTestId('draft-outcome')).toContainText('The agent is changed');
       const after = await alice.get(apiPath(`/agents/${agent.id}`));
       expect(after.instructions).toContain('for the people who use it');
       expect(after.systems[0].tools.find((t: { name: string }) => t.name === 'comment').mode).toBe(
@@ -121,7 +121,7 @@ test.describe('W11: agents as files', { tag: ['@app', '@phone'] }, () => {
       await expect(review.getByTestId('draft-reach')).toContainText(seed.repository.name);
       await checked(page, testInfo, 'new-agent-review');
       await review.getByTestId('draft-apply').click();
-      await expect(review.getByTestId('draft-outcome')).toContainText('the agent is there to use');
+      await expect(review.getByTestId('draft-outcome')).toContainText('The agent is ready');
       await review.getByTestId('draft-open').click();
       await expect(page.locator('h1')).toHaveText(`${name} 2`);
       made.push(page.url().split('/').pop()!);

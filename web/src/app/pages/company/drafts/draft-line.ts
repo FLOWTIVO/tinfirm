@@ -1,85 +1,53 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import {
-  lucideBot,
-  lucideChevronRight,
-  lucideCircleAlert,
-  lucideCircleCheck,
-  lucideCircleX,
-  lucidePlug,
-  lucideUserRoundKey,
-  lucideZap,
-} from '@ng-icons/lucide';
+import { provideIcons } from '@ng-icons/core';
+import { lucideBot, lucidePlug, lucideUserRoundKey, lucideZap } from '@ng-icons/lucide';
 import type { Draft } from '../../../api/generated/models';
+import { StateText } from '../../../shared/place/state-text';
+import { Tile } from '../../../shared/place/tile';
 import { Time } from '../../../shared/time';
 import { DRAFT_KIND_ICONS, DRAFT_KIND_LABELS, lostDependencies, waitsFor } from './drafts';
 
 /**
- * One draft in a list, in two lines: its title, what it makes or changes, and what it waits for or
+ * One draft in a list: its title, and under it what it makes or changes and what it waits for, or
  * what came of it. The place that lists it makes it a link or a button that opens its review.
  */
 @Component({
   selector: 'app-draft-line',
-  imports: [NgIcon, Time],
-  providers: [
-    provideIcons({
-      lucideBot,
-      lucideChevronRight,
-      lucideCircleAlert,
-      lucideCircleCheck,
-      lucideCircleX,
-      lucidePlug,
-      lucideUserRoundKey,
-      lucideZap,
-    }),
-  ],
+  imports: [StateText, Tile, Time],
+  providers: [provideIcons({ lucideBot, lucidePlug, lucideUserRoundKey, lucideZap })],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex min-w-0 flex-1 items-center gap-3 text-start' },
   template: `
     @let d = draft();
-    <span
-      class="bg-secondary text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-[10px]"
-      aria-hidden="true"
-    >
-      <ng-icon size="16" [name]="icon()" />
-    </span>
+    <app-tile [icon]="icon()" [off]="d.state !== 'PROPOSED'" />
     <span class="flex min-w-0 flex-1 flex-col">
       <span
-        class="truncate text-sm leading-snug font-semibold"
+        class="line-clamp-2 text-[0.9375rem] leading-5 font-semibold wrap-anywhere"
         [class.text-muted-foreground]="d.state !== 'PROPOSED'"
         >{{ d.title }}</span
       >
-      <span class="text-muted-foreground truncate text-xs leading-normal">
-        {{ label() }}
-        @if (d.state === 'PROPOSED' && after(); as text) {
-          · {{ text }}
-        } @else if (d.decidedAt) {
-          · <app-time [value]="d.decidedAt" />
+      <span
+        class="text-muted-foreground line-clamp-2 pt-0.5 text-[0.8125rem] leading-[1.125rem] wrap-anywhere"
+      >
+        @switch (d.state) {
+          @case ('APPLIED') {
+            <app-state tone="good" data-testid="draft-applied">Applied</app-state>
+            <app-time [value]="d.decidedAt ?? d.createdAt" />
+          }
+          @case ('DISCARDED') {
+            <app-state data-testid="draft-discarded">Discarded</app-state>
+            <app-time [value]="d.decidedAt ?? d.createdAt" />
+          }
+          @default {
+            @if (failed()) {
+              <app-state tone="fail">Refused</app-state> open it to see why
+            } @else {
+              {{ label() }}{{ after() ? ', ' + after() : '' }}
+            }
+          }
         }
       </span>
     </span>
-    @switch (d.state) {
-      @case ('APPLIED') {
-        <ng-icon name="lucideCircleCheck" class="text-success shrink-0" aria-hidden="true" />
-        <span class="sr-only" data-testid="draft-applied">Applied</span>
-      }
-      @case ('DISCARDED') {
-        <ng-icon name="lucideCircleX" class="text-muted-foreground shrink-0" aria-hidden="true" />
-        <span class="sr-only" data-testid="draft-discarded">Discarded</span>
-      }
-      @default {
-        @if (failed()) {
-          <ng-icon name="lucideCircleAlert" class="text-destructive shrink-0" aria-hidden="true" />
-          <span class="sr-only">Refused: open it to see why</span>
-        } @else {
-          <ng-icon
-            name="lucideChevronRight"
-            class="text-muted-foreground shrink-0"
-            aria-hidden="true"
-          />
-        }
-      }
-    }
   `,
 })
 export class DraftLine {

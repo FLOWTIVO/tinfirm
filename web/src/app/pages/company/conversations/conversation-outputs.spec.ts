@@ -95,7 +95,7 @@ describe('ConversationOutputs', () => {
       expect(chip.className).not.toContain('human');
       expect(text(row)).toContain('acme/docs#12');
       expect(row.querySelector('[data-testid=output-run]')?.getAttribute('href')).toBe(
-        '/c/c1/runs/run1',
+        `/c/c1/conversations/${IDS.conversation}/runs/run1`,
       );
       expect(text(row.querySelector('[data-testid=output-run]'))).toBe('turn 1, view its run');
     },

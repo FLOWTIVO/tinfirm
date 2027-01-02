@@ -1,6 +1,4 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { NgIcon, provideIcons } from '@ng-icons/core';
-import { lucideTriangleAlert } from '@ng-icons/lucide';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import type {
   Agent,
   AgentHostInput,
@@ -14,7 +12,8 @@ import type {
   SystemTool,
   Trigger,
 } from '../../../api/generated/models';
-import { ACCESS_LABELS, RUNTIME_LABELS } from '../../../shared/labels';
+import { ACCESS_LABELS, RUNTIME_LABELS, TOOL_MODE_LABELS } from '../../../shared/labels';
+import { Notice } from '../../../shared/place/notice';
 import { plural } from '../../../shared/words';
 import {
   type AgentDraft,
@@ -90,6 +89,8 @@ export function targetStamp(target: ChangeTarget | undefined): string | null {
 export interface ChangeRow {
   readonly key: string;
   readonly label: string;
+  /** What of the label's things it is: a tool of "Tools of GitHub". */
+  readonly item?: string;
   readonly before: string | null;
   readonly after: string | null;
 }
@@ -118,10 +119,9 @@ export const ISOLATION_WORDS: Record<AgentIsolationSetting, string> = {
   CONTAINER: 'Container',
 };
 
-/** The words of a tool's mode, with two approvers where it takes them. */
+/** A tool's mode in the words of the agent's editor, with two approvers where it takes them. */
 function modeText(mode: AgentToolMode, twoApprovers: boolean | undefined): string {
-  if (mode === 'ALLOW') return 'Allowed';
-  return twoApprovers ? 'Needs two approvers' : 'Needs your approval';
+  return mode === 'ASK' && twoApprovers ? 'Two approvers' : TOOL_MODE_LABELS[mode];
 }
 
 /** What the review shows of a change, against its target as read now; null while it is not read. */
@@ -380,7 +380,7 @@ function aboutRows(body: Draft['body'], agent: Agent): ChangeRow[] {
 function addedSystemText(tools: readonly DraftTool[], whole: boolean): string {
   if (tools.length === 0) {
     return whole
-      ? 'Every tool it serves: reads allowed, writes need your approval'
+      ? 'Every tool it serves: reads allowed, writes ask first'
       : 'With no tools: its repositories only';
   }
   const modes = [...new Set(tools.map((t) => modeText(effectiveMode(t), t.twoApprovers)))].sort();
@@ -418,17 +418,25 @@ function systemRows(
     if (listed == null) continue;
     for (const tool of system.tools) {
       const old = was.tools.find((t) => t.name === tool.name);
-      const label = `${system.name} · ${tool.title || tool.name}`;
+      const label = `Tools of ${system.name}`;
+      const item = tool.title || tool.name;
       const now = modeText(effectiveMode(tool), tool.twoApprovers);
       const then = old ? modeText(effectiveMode(old), old.twoApprovers) : null;
       if (then !== now)
-        rows.push({ key: `tool:${system.systemId}:${tool.name}`, label, before: then, after: now });
+        rows.push({
+          key: `tool:${system.systemId}:${tool.name}`,
+          label,
+          item,
+          before: then,
+          after: now,
+        });
     }
     for (const old of was.tools) {
       if (system.tools.some((t) => t.name === old.name)) continue;
       rows.push({
         key: `tool:${system.systemId}:${old.name}`,
-        label: `${system.name} · ${old.title || old.name}`,
+        label: `Tools of ${system.name}`,
+        item: old.title || old.name,
         before: modeText(effectiveMode(old), old.twoApprovers),
         after: null,
       });
@@ -632,93 +640,108 @@ function triggerChange(draft: Draft, trigger: Trigger, names: DraftNames): Chang
 
 // --- The review's part -------------------------------------------------------------------------
 
+/** What a change changes of one thing: its name, and its rows. */
+interface ChangePart {
+  readonly label: string;
+  readonly rows: readonly ChangeRow[];
+}
+
 /**
- * The change in a draft's review: a line per field with what it is now struck through and what it
- * would be, the instructions as a line diff, and a warning for what it would let the agent do that
- * it cannot now.
+ * The change in a draft's review, as a diff: a box for each thing it changes, with what it is now
+ * (`−`) and what it would be (`+`), the instructions line by line, and a warning for what it would
+ * let the agent do that it cannot now.
  */
 @Component({
   selector: 'app-draft-change',
-  imports: [NgIcon, InstructionsDiff],
-  providers: [provideIcons({ lucideTriangleAlert })],
+  imports: [InstructionsDiff, Notice],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: 'flex flex-col gap-2.5' },
   template: `
     @let v = change();
     @if (v.moved) {
-      <p class="text-muted-foreground text-xs text-pretty" data-testid="change-moved">
+      <p class="text-muted-foreground text-sm text-pretty" data-testid="change-moved">
         {{ v.moved }}
       </p>
     }
     @if (v.rows.length > 0) {
-      <dl
-        class="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:gap-y-2.5"
-        data-testid="change-rows"
-      >
-        @for (row of v.rows; track row.key) {
-          <dt class="text-muted-foreground text-xs font-semibold sm:pt-0.5">{{ row.label }}</dt>
-          <dd
-            class="min-w-0 break-words whitespace-pre-line max-sm:mb-2"
-            [attr.data-change]="row.key"
-          >
-            @if (row.before !== null && row.after !== null) {
-              @let long = isLong(row);
-              <del class="text-muted-foreground" [class.block]="long"
-                ><span class="sr-only">Now: </span>{{ row.before }}</del
+      <div class="flex flex-col gap-2.5" data-testid="change-rows">
+        @for (part of parts(); track part.label) {
+          <section [class]="box">
+            <h4 [class]="name">{{ part.label }}</h4>
+            @for (row of part.rows; track row.key) {
+              <div
+                class="font-mono text-xs leading-[1.1875rem] wrap-anywhere whitespace-pre-line"
+                [attr.data-change]="row.key"
               >
-              @if (!long) {
-                <span class="text-faint" aria-hidden="true"> → </span>
-              }
-              <ins class="font-medium no-underline" [class.block]="long"
-                ><span class="sr-only">, would be: </span>{{ row.after }}</ins
-              >
-            } @else if (row.after !== null) {
-              <span class="text-success text-xs font-semibold">Added</span>
-              <ins class="no-underline"> {{ row.after }}</ins>
-            } @else {
-              <span class="text-destructive text-xs font-semibold">Removed</span>
-              <del class="text-muted-foreground"> {{ row.before }}</del>
+                @if (row.before !== null) {
+                  <del class="bg-diff-del flex gap-2.5 px-3 py-1 no-underline"
+                    ><span class="text-destructive select-none" aria-hidden="true">−</span
+                    ><span
+                      ><span class="sr-only">{{ row.after === null ? 'Removed: ' : 'Now: ' }}</span
+                      >{{ said(row, row.before) }}</span
+                    ></del
+                  >
+                }
+                @if (row.after !== null) {
+                  <ins class="bg-diff-add flex gap-2.5 px-3 py-1 no-underline"
+                    ><span class="text-success select-none" aria-hidden="true">+</span
+                    ><span
+                      ><span class="sr-only">{{
+                        row.before === null ? 'Added: ' : 'Would be: '
+                      }}</span
+                      >{{ said(row, row.after) }}</span
+                    ></ins
+                  >
+                }
+              </div>
             }
-          </dd>
+          </section>
         }
-      </dl>
+      </div>
     }
     @if (v.text; as t) {
-      <div class="flex flex-col gap-1">
-        <p class="text-muted-foreground text-xs font-semibold">{{ t.label }}</p>
-        <app-instructions-diff [accepted]="t.before" [current]="t.after" />
-      </div>
+      <section [class]="box">
+        <h4 [class]="name">{{ t.label }}</h4>
+        <app-instructions-diff
+          class="[&>div]:rounded-none [&>div]:border-x-0 [&>div]:border-b-0 [&_td:first-child:not([colspan])]:pe-2"
+          [accepted]="t.before"
+          [current]="t.after"
+        />
+      </section>
     }
     @if (v.widens.length > 0) {
-      <div
-        class="border-human/40 bg-human-soft flex flex-col gap-1 rounded-[10px] border px-3.5 py-2.5 text-[0.8125rem]"
-        role="note"
+      <app-notice
+        tone="human"
         data-testid="change-widens"
+        [heading]="'It lets ' + v.targetName + ' do more than it does now'"
       >
-        <p class="text-human flex items-center gap-1.5 font-semibold">
-          <ng-icon name="lucideTriangleAlert" aria-hidden="true" />
-          It lets {{ v.targetName }} do more than it does now
-        </p>
-        <ul class="list-disc space-y-0.5 ps-5">
+        <ul class="list-disc space-y-0.5 py-1 ps-4">
           @for (line of v.widens; track $index) {
-            <li class="break-words">{{ line }}</li>
+            <li class="wrap-anywhere">{{ line }}</li>
           }
         </ul>
-        <p class="text-muted-foreground text-pretty">
-          The people who use it, and its triggers’ authors, keep the version they accepted until
-          they accept this one. Apply it only if you want this yourself, not because a text the
-          drafter read asked for it.
-        </p>
-      </div>
+        The people who use it, and its triggers’ authors, keep the version they accepted until they
+        accept this one. Apply it only if you want this yourself, not because a text the drafter
+        read asked for it.
+      </app-notice>
     }
   `,
 })
 export class DraftChange {
   readonly change = input.required<ChangeView>();
 
-  /** Two values too long to read on one line stand under each other. */
-  protected isLong(row: ChangeRow): boolean {
-    const text = `${row.before ?? ''}${row.after ?? ''}`;
-    return text.length > 60 || text.includes('\n');
+  protected readonly box = 'min-w-0 overflow-hidden rounded-[14px] border';
+  protected readonly name = 'px-3 py-2 text-[0.8125rem] leading-[1.125rem] font-semibold';
+  /** The rows under what they change: every tool of one system in one box. */
+  protected readonly parts = computed<readonly ChangePart[]>(() => {
+    const parts = new Map<string, ChangeRow[]>();
+    for (const row of this.change().rows) {
+      parts.set(row.label, [...(parts.get(row.label) ?? []), row]);
+    }
+    return [...parts].map(([label, rows]) => ({ label, rows }));
+  });
+
+  protected said(row: ChangeRow, value: string): string {
+    return row.item ? `${row.item}: ${value}` : value;
   }
 }

@@ -3,7 +3,6 @@ package com.flowtivo.tinfirm.identity.internal.saml;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.net.ServerSocket;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +24,7 @@ import com.flowtivo.tinfirm.support.ApiClient;
 import com.flowtivo.tinfirm.support.ApiResponse;
 import com.flowtivo.tinfirm.support.TestDatabase;
 import com.flowtivo.tinfirm.support.TestIdp;
+import com.flowtivo.tinfirm.support.TestPorts;
 
 /**
  * TEST FIXTURE ONLY: the base of the SAML sign-in tests (ADR-0086, decision 16), one context for all of them. The
@@ -46,7 +46,7 @@ import com.flowtivo.tinfirm.support.TestIdp;
 @ExtendWith(EnterpriseLicence.class)
 abstract class SamlIntegrationTest {
 
-    protected static final int PORT = freePort();
+    protected static final int PORT = TestPorts.free();
 
     protected static final String BASE = "http://localhost:" + PORT;
 
@@ -167,15 +167,5 @@ abstract class SamlIntegrationTest {
             }
         }
         throw new AssertionError("no auth.login.failed for " + provider);
-    }
-
-    private static int freePort() {
-        // Only reserves a free local port for the server; no data goes over it.
-        try (ServerSocket socket = new ServerSocket(0)) { // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
-            return socket.getLocalPort();
-        }
-        catch (IOException ex) {
-            throw new IllegalStateException(ex);
-        }
     }
 }

@@ -388,7 +388,7 @@ export type SettingsPart =
               class="min-h-32 w-full [field-sizing:content]"
               [id]="id + '-instructions'"
               [value]="d.instructions"
-              [attr.aria-describedby]="id + '-instructions-help'"
+              [aria-describedby]="id + '-instructions-help'"
               placeholder="Answer in German. Keep briefs under a page."
               (input)="patch({ instructions: $any($event.target).value })"
             ></textarea>

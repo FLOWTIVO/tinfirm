@@ -73,21 +73,25 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     const alice = await api('alice');
     const { conversation, run } = await startConversation('alice', `W7 stop ${unique(testInfo)}`);
     try {
-      await openPage(page, appPath('/kill-switches'), 'Kill switches');
+      await openPage(page, appPath('/kill-switches'), 'Security');
       await expect(page.getByTestId('runs-going')).toBeVisible();
       await check(page, testInfo, 'kill-switches');
 
       await page.getByTestId('stop-runs').click();
       const dialog = page.getByTestId('stop-dialog');
       await expect(dialog.getByTestId('stop-dialog-confirm')).toBeDisabled();
-      await dialog.getByLabel('Reason').fill('A key may have leaked');
+      await dialog.getByLabel('Why').fill('A key may have leaked');
       await settled(dialog.getByTestId('stop-dialog-confirm'));
       await check(page, testInfo, 'stop-dialog', true);
       await dialog.getByTestId('stop-dialog-confirm').click();
       await expect(page.getByTestId('runs-stopped')).toContainText('“A key may have leaked”');
       // Every page says so, with who and why.
-      await expect(page.getByTestId('runs-stopped-banner')).toContainText('A key may have leaked');
+      const line = page.getByTestId('runs-stopped-banner');
+      await expect(line).toContainText('“A key may have leaked”');
       await check(page, testInfo, 'kill-switches-stopped');
+      await page.goto(appPath('/inbox'));
+      await expect(line).toContainText('Every agent is stopped.');
+      await check(page, testInfo, 'inbox-stopped');
 
       // The running turn was cancelled; Alice's message is taken, and its turn waits.
       await expect
@@ -116,21 +120,19 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
       const alicePage = await pageAs('alice');
       await alicePage.goto(appPath('/agents'));
       await expect(alicePage.getByTestId('runs-stopped-banner')).toContainText(
-        'The company’s runs are stopped',
+        'Every agent is stopped.',
       );
-      await expect(alicePage.getByTestId('runs-stopped-banner').getByRole('link')).toHaveCount(0);
+      await expect(alicePage.getByTestId('runs-stopped-banner').getByRole('button')).toHaveCount(0);
       await check(alicePage, testInfo, 'banner-member');
 
       // The lift: the waiting turn goes to the runner.
-      await page.getByTestId('lift-runs').click();
+      await line.getByRole('button', { name: 'Lift' }).click();
       await expect(page.getByTestId('lift-dialog')).toContainText('No other switch is on.');
       await page.getByTestId('confirm-lift').click();
-      await expect(page.getByTestId('lift-result')).toContainText('The stop is lifted');
-      await expect(page.getByTestId('runs-going')).toBeVisible();
-      await expect(page.getByTestId('runs-stopped-banner')).toHaveCount(0);
+      await expect(page.getByText('Every agent works again')).toBeVisible();
+      await expect(line).toHaveCount(0);
       const next = await runner.awaitRun({ conversationId: conversation.id, state: 'running' });
       expect(next.runId).not.toBe(run.runId);
-      await check(page, testInfo, 'kill-switches-lifted');
     } finally {
       await admin.raw('DELETE', apiPath('/runs-stop'));
     }
@@ -145,15 +147,14 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
   }, testInfo) => {
     const admin = await api('admin');
     try {
-      await openPage(page, appPath('/kill-switches'), 'Kill switches');
+      await openPage(page, appPath('/kill-switches'), 'Security');
       await page.getByTestId('pause-system').click();
       const dialog = page.getByTestId('pause-dialog');
       await dialog.getByLabel('System').selectOption({ label: seed.systems.jira.name });
-      await dialog.getByLabel('Reason').fill('Jira answers slowly');
+      await dialog.getByLabel('Why').fill('Jira answers slowly');
       await dialog.getByTestId('pause-dialog-confirm').click();
-      const row = page.locator(`[data-system="${seed.systems.jira.name}"]`);
+      const row = page.locator(`[data-switch="${seed.systems.jira.name}"]`);
       await expect(row).toContainText('“Jira answers slowly”');
-      await expect(page.getByTestId('counts')).toContainText('1 paused system');
       await check(page, testInfo, 'system-paused');
 
       await row.getByRole('button', { name: `Resume ${seed.systems.jira.name}` }).click();
@@ -206,14 +207,13 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
       const davePage = await pageAs('dave');
       await davePage.goto(appPath('/kill-switches'));
       await expect(davePage.getByTestId('my-suspension')).toContainText('His laptop was stolen');
-      await expect(davePage.getByTestId('my-suspension-card')).toBeVisible();
       await check(davePage, testInfo, 'suspended-member-view');
       const refused = await (await api('dave')).raw('GET', apiPath('/agents'));
       expect(refused.status()).toBe(403);
 
       // The switches' page lists him, and resumes him in place.
-      await openPage(page, appPath('/kill-switches'), 'Kill switches');
-      const suspended = page.locator(`[data-principal="${dave.displayName}"]`);
+      await openPage(page, appPath('/kill-switches'), 'Security');
+      const suspended = page.locator(`[data-switch="${dave.displayName}"]`);
       await expect(suspended).toContainText('His laptop was stolen');
       await check(page, testInfo, 'kill-switches-suspended');
       await suspended.getByRole('button', { name: `Resume ${dave.displayName}` }).click();
@@ -423,20 +423,23 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
       )
       .not.toBe('');
 
-    await openPage(page, appPath('/findings'), 'Findings');
+    await openPage(page, appPath('/findings'), 'Security');
     const row = page.locator(`[data-finding="${findingId}"]`);
     await expect(row).toContainText('Many requests for access in one run');
     await expect(row.getByTestId('finding-severity')).toHaveText('Medium');
-    await expect(row.getByTestId('finding-status')).toHaveText('Open');
-    await expect(page.getByTestId('review-jobs')).toContainText('Run a rule over past runs');
     await check(page, testInfo, 'findings');
     await shoot(page, testInfo, SLICE, 'findings', { dark: true });
 
     // The filters stay in the address.
-    await page.getByLabel('Severity').selectOption('HIGH');
+    await page.getByTestId('open-filter').click();
+    const filters = page.getByTestId('finding-filters');
+    await filters.getByLabel('How serious').selectOption('HIGH');
     await expect(page).toHaveURL(/severity=HIGH/);
+    await check(page, testInfo, 'findings-filters');
+    await filters.getByRole('button', { name: 'Close' }).click();
+    await expect(filters).toBeHidden();
     await expect(row).toHaveCount(0);
-    await page.getByTestId('clear-filters').click();
+    await page.getByTestId('severity-chip').click();
     await expect(row).toBeVisible();
 
     await row.getByRole('link').click();
@@ -446,19 +449,24 @@ test.describe('W7: governance', { tag: ['@app', '@phone'] }, () => {
     await expect(page.getByTestId('finding-facts')).toContainText(`w7-${tag}-0.example.org`);
     await expect(page.getByTestId('evidence-event')).toHaveCount(5);
     // Alice's personal conversation is not an Admin's to open: its id, and no link to it or to its run.
-    const cell = page.getByTestId('finding-conversation');
-    await expect(cell).toContainText(conversation.id);
-    await expect(cell.getByRole('link')).toHaveCount(0);
-    await expect(page.getByTestId('finding-run').getByRole('link')).toHaveCount(0);
+    const said = page.getByTestId('finding-run');
+    await expect(said).toContainText(conversation.id.slice(0, 8));
+    await expect(said.getByRole('link')).toHaveCount(0);
     await check(page, testInfo, 'finding');
     await shoot(page, testInfo, SLICE, 'finding', { dark: true });
 
-    await page.getByTestId('status-form').getByLabel('Status').selectOption('CONFIRMED');
-    await page.getByLabel('Note').fill('Asked the agent’s owner');
-    await settled(page.getByTestId('save-status'));
-    await page.getByTestId('save-status').click();
-    await expect(page.getByTestId('finding-status')).toHaveText('Confirmed');
-    await expect(page.getByTestId('status-set')).toContainText('Confirmed, set by');
+    await page.getByTestId('decide-CONFIRMED').click();
+    const decision = page.getByTestId('decide-finding');
+    await decision.getByLabel('Note').fill('Asked the agent’s owner');
+    await settled(decision.getByTestId('save-status'));
+    await check(page, testInfo, 'finding-decide');
+    await decision.getByTestId('save-status').click();
+    await expect(decision).toBeHidden();
+    // Where the finding covers its list, deciding it leads back there: it is no longer among the open ones.
+    await expect(row).toHaveCount(0);
+    await page.goto(appPath(`/findings/${findingId}`));
+    await expect(page.getByTestId('finding-decided')).toContainText('Confirmed, says');
+    await expect(page.getByTestId('finding-decided')).toContainText('Asked the agent’s owner');
     await check(page, testInfo, 'finding-confirmed');
 
     // The change is in the audit log, without the note.

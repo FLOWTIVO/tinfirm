@@ -33,35 +33,38 @@ describe('the link’s words', () => {
     ).toBe(heading);
   });
 
+  const asked = (link: Parameters<typeof aChatLink>[0], now?: Date) =>
+    linkQuestion(aChatLink(link), 'alice@acme.test', now);
+  const named = { platformChecked: true, platformName: 'Ada Lovelace' };
+
   it('names the chat user by what they cannot choose, and the name as anyone’s', () => {
-    const q = linkQuestion(aChatLink(), 'alice@acme.test', new Date('2026-10-12T08:16:00Z'));
-    expect(q.title).toBe('Link the Slack user U04ABC123 to your account?');
-    expect(q.who).toBe(
-      'The Slack user U04ABC123 of the workspace Acme (T02XYZ789), on Acme Slack, to your account alice@acme.test.',
+    const q = asked({}, new Date('2026-10-12T08:16:00Z'));
+    expect(q.name).toBe('Slack user U04ABC123');
+    expect(q.who).toBe('workspace Acme (T02XYZ789), on Acme Slack');
+    expect(q.as).toBe(
+      'Agents then answer you in Slack as they do here, with the accounts and the budget of alice@acme.test.',
     );
-    expect(q.when).toMatch(/^Asked for this link at .+, 3 minutes ago\.$/);
-    expect(q.name).toBe('Its display name, Jane Doe, is one anyone can set.');
+    expect(q.when).toMatch(/^The link was asked for at .+, 3 minutes ago\.$/);
+    expect(q.doubts).toEqual([
+      'Tinfirm could not ask Slack who this user is just now.',
+      'Its display name, Jane Doe, is one anyone can set.',
+    ]);
   });
 
   it.each`
-    case                     | link                                                                                                    | who
-    ${'Teams, no workspace'} | ${aChatLink({ systemKind: 'TEAMS', systemName: 'Acme Teams', workspaceId: null, workspaceName: null })} | ${'The Teams user U04ABC123, on Acme Teams, to your account a@b.c.'}
-    ${'only its id'}         | ${aChatLink({ workspaceName: null })}                                                                   | ${'The Slack user U04ABC123 of the workspace T02XYZ789, on Acme Slack, to your account a@b.c.'}
-  `('says $case', ({ link, who }) => {
-    expect(linkQuestion(link, 'a@b.c').who).toBe(who);
-  });
+    case                     | link                                                                                                   | who
+    ${'Slack'}               | ${{ ...named }}                                                                                        | ${'Slack user U04ABC123, workspace Acme (T02XYZ789), on Acme Slack'}
+    ${'Teams, no workspace'} | ${{ ...named, systemKind: 'TEAMS', systemName: 'Acme Teams', workspaceId: null, workspaceName: null }} | ${'Teams user U04ABC123, on Acme Teams'}
+    ${'only its id'}         | ${{ ...named, workspaceName: null }}                                                                   | ${'Slack user U04ABC123, workspace T02XYZ789, on Acme Slack'}
+  `(
+    'names who the platform says the user is, with what tells them apart: $case',
+    ({ link, who }) => {
+      expect(asked(link)).toMatchObject({ name: 'Ada Lovelace', who });
+    },
+  );
 
   it('says nothing of a display name when there is none', () => {
-    expect(linkQuestion(aChatLink({ displayName: null }), 'a@b.c').name).toBeNull();
-  });
-
-  it.each`
-    case                | link                                                                                       | live
-    ${'Slack, checked'} | ${aChatLink({ platformChecked: true, platformName: 'Ada Lovelace' })}                      | ${'Slack names this user Ada Lovelace right now.'}
-    ${'Teams, checked'} | ${aChatLink({ systemKind: 'TEAMS', platformChecked: true, platformName: 'Ada Lovelace' })} | ${'Teams names this user Ada Lovelace (their Entra name).'}
-    ${'not asked'}      | ${aChatLink({ platformChecked: false, platformName: null })}                               | ${'Tinfirm could not ask Slack who this user is just now. Confirm only if you are sure it is you.'}
-  `('names who the platform says the user is: $case', ({ link, live }) => {
-    expect(linkQuestion(link, 'a@b.c').live).toBe(live);
+    expect(asked({ ...named, displayName: null }).doubts).toEqual([]);
   });
 
   it('says the messages that waited are not sent', () => {
@@ -140,18 +143,18 @@ describe('ChatLinkPage', () => {
     stashChatLinkToken('c1', TOKEN);
     await open('/link/c1');
     await read(aChatLink());
-    expect(text(by('link-title'))).toBe('Link the Slack user U04ABC123 to your account?');
+    expect(text(by('link-title'))).toBe('Is this you on Slack?');
   });
 
   it('asks before it links: who, when, the warning and the Owner’s notice', async () => {
     await open();
     await read(aChatLink());
-    expect(text(by('link-who'))).toContain('to your account alice@acme.test');
+    expect(text(by('link-as'))).toContain('the budget of alice@acme.test');
     expect(text(by('link-warning'))).toContain(
       'Its display name, Jane Doe, is one anyone can set.',
     );
     expect(text(by('link-warning'))).toContain(
-      'Confirm only if you just wrote to the bot yourself',
+      'Go on only if you wrote to the bot yourself a moment ago.',
     );
     expect(text(by('link-owner-notice'))).toContain('the Owner of Acme can read them');
   });
@@ -166,7 +169,7 @@ describe('ChatLinkPage', () => {
         waitingMessages: 2,
       }),
     );
-    expect(text(by('link-live-name'))).toBe('Slack names this user Ada Lovelace right now.');
+    expect(text(by('link-live-name'))).toBe('Ada Lovelace');
     expect(by('link-avatar')?.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
     expect(text(by('link-waiting'))).toContain('The 2 messages this user wrote before linking');
   });
@@ -181,12 +184,10 @@ describe('ChatLinkPage', () => {
     req.flush(aChatLink({ linked: true, accountId: 'acc-1' }));
     await settle();
     harness.detectChanges();
-    expect(text(by('link-title'))).toBe('Your chat account is linked');
-    expect(text(by('link-done'))).toContain('The bot said so in your direct message');
-    expect(text(by('link-done'))).toContain('Messages sent while the link waited are not answered');
-    expect(by('link-accounts')?.getAttribute('href')).toBe(
-      `/c/c1/accounts?tab=systems#chat-${IDS.slack}`,
-    );
+    expect(text(by('link-title'))).toBe('Slack is linked');
+    expect(text(by('link-done'))).toContain('Go back to Slack and write to the bot.');
+    expect(text(by('link-done'))).toContain('What you wrote before was not sent: send it again.');
+    expect(by('link-accounts')?.getAttribute('href')).toBe(`/c/c1/accounts#chat-${IDS.slack}`);
     expect(chatLinkToken('c1')).toBeNull();
   });
 
@@ -205,7 +206,7 @@ describe('ChatLinkPage', () => {
       http.expectOne(CONFIRM).flush(problem(status, code), { status, statusText: 'Error' });
       await settle();
       harness.detectChanges();
-      expect(text(by('link-refused'))).toContain(heading);
+      expect(text(by('link-title'))).toBe(heading);
       expect(by('link-refused')?.getAttribute('data-code')).toBe(code);
       expect(by('link-confirm')).toBeNull();
       expect(chatLinkToken('c1')).toBeNull();
@@ -246,7 +247,8 @@ describe('ChatLinkPage', () => {
     await read(aChatLink());
     by('link-decline')!.click();
     harness.detectChanges();
-    expect(text(by('link-declined'))).toContain('Nothing was linked.');
+    expect(text(by('link-title'))).toBe('Nothing was linked');
+    expect(text(by('link-declined'))).toContain('Nobody got access to your account');
     expect(chatLinkToken('c1')).toBeNull();
     http.expectNone(CONFIRM);
   });

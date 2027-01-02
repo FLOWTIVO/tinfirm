@@ -381,11 +381,13 @@ function isActivity(item: TranscriptItem): item is ActivityItem {
  * Folds each stretch of consecutive activity rows (tool calls, log blocks) into one group, even a
  * lone call: DESIGN.md's "one muted sentence per stretch". Messages, thoughts and the other rows
  * stay between the groups. `previous` is the last result: a group whose rows did not change is
- * reused, so OnPush views skip it.
+ * reused, so OnPush views skip it. `together` parts a stretch into smaller groups: a row joins the
+ * one before it only where it says so.
  */
 export function groupActivity(
   items: readonly TranscriptItem[],
   previous: readonly TranscriptRowItem[] = [],
+  together: (one: ActivityItem, next: ActivityItem) => boolean = () => true,
 ): TranscriptRowItem[] {
   const before = new Map<string, ActivityGroup>();
   for (const row of previous) if (row.kind === 'activity') before.set(row.id, row);
@@ -406,6 +408,7 @@ export function groupActivity(
   };
   for (const item of items) {
     if (isActivity(item)) {
+      if (run.length > 0 && !together(run[run.length - 1], item)) flush();
       run.push(item);
     } else {
       flush();

@@ -6,7 +6,8 @@ import type { Run } from '../../../api/generated/models';
 import { type FakeEventSource, fakeEventSources } from '../../../testing/fake-event-source';
 import { aRun as run, aRunEvent as runEvent } from '../../../testing/fixtures';
 import { provideTestHttp, settle } from '../../../testing/test-helpers';
-import { Transcript } from './transcript';
+import { RunSteps } from './run-steps';
+import { RunStream } from './run-stream';
 
 const RUN: Run = run({
   id: 'r1',
@@ -20,8 +21,9 @@ const RUN: Run = run({
 });
 
 @Component({
-  imports: [Transcript],
-  template: `<app-transcript
+  imports: [RunSteps],
+  providers: [RunStream],
+  template: `<app-run-steps
     companyId="c1"
     runId="r1"
     [run]="run()"
@@ -33,7 +35,7 @@ class Host {
   readonly changes: Run[] = [];
 }
 
-describe('Transcript', () => {
+describe('RunSteps', () => {
   let fixture: ComponentFixture<Host>;
   let http: HttpTestingController;
   let fake: ReturnType<typeof fakeEventSources>;
@@ -66,7 +68,8 @@ describe('Transcript', () => {
   afterEach(() => http.verify());
 
   it('says a queued run waits, and announces why as the queue reason changes', async () => {
-    expect(el.querySelector('[data-testid=stream-state]')?.textContent).toContain('Live');
+    // Live, which needs no words.
+    expect(el.querySelector('[data-testid=stream-state]')).toBeNull();
     expect(empty()?.textContent?.trim()).toBe(
       'Waiting in the queue: the events start when a runner host takes the run.',
     );
@@ -92,13 +95,8 @@ describe('Transcript', () => {
     expect(announced()).toBe('Run running');
   });
 
-  it('shows the rows, the phases, the token meter and a rate-limit banner', async () => {
-    source().send('run-status', {
-      ...RUN,
-      status: 'RUNNING',
-      contextWindow: 100,
-      cost: { source: 'ESTIMATE', settled: false, costUsd: 0.021 },
-    });
+  it('shows where the run is, its steps with their time, and a rate-limit banner', async () => {
+    source().send('run-status', { ...RUN, status: 'RUNNING', startedAt: '2026-10-12T08:13:48Z' });
     await send(
       runEvent(1, 'STATUS', { phase: 'cloning' }),
       runEvent(2, 'GIT', { action: 'cloned', branch: 'agent/SHOP-241' }),
@@ -109,83 +107,81 @@ describe('Transcript', () => {
         kind: 'execute',
         status: 'completed',
       }),
-      runEvent(5, 'AGENT_MESSAGE', { text: 'Looking at the guest flow.' }),
-      runEvent(6, 'USAGE', {
-        inputTokens: 12_345,
-        outputTokens: 678,
-        contextUsed: 90,
-        contextSize: 100,
+      runEvent(5, 'TOOL_CALL', {
+        toolCallId: 'b',
+        title: 'Read a.ts',
+        kind: 'read',
+        status: 'completed',
       }),
-      runEvent(7, 'RATE_LIMIT', {
+      runEvent(65, 'AGENT_MESSAGE', { text: 'Looking at the guest flow.' }),
+      runEvent(66, 'RATE_LIMIT', {
         status: 'allowed_warning',
         utilization: 0.9,
         window: 'five_hour',
       }),
     );
-    const rows = Array.from(el.querySelectorAll('[role=log] app-transcript-row'));
-    expect(rows.map((r) => r.getAttribute('data-kind'))).toEqual([
-      'status',
+    const steps = [...el.querySelectorAll('[role=log] [app-run-step]')];
+    // A phase is no step: the bars say it. Calls of another kind are another step.
+    expect(steps.map((r) => r.getAttribute('data-kind'))).toEqual([
       'git',
-      'status',
+      'activity',
       'activity',
       'message',
       'rate-limit',
     ]);
-    const chips = Array.from(el.querySelectorAll('[aria-label="Run phases"] li'));
-    expect(chips.map((c) => c.textContent?.trim())).toEqual([
-      'Cloning',
-      'Running',
-      'Finalizing',
+    expect(steps[3].textContent).toContain('1:05');
+    const stages = [...el.querySelectorAll('[data-testid=run-stages] li')];
+    expect(stages.map((c) => c.textContent?.trim())).toEqual([
+      'Preparing, done',
+      'Working',
       'Pushing',
     ]);
-    expect(chips[1].getAttribute('aria-current')).toBe('step');
-    const meter = el.querySelector('[data-testid=token-meter]')!;
-    expect(meter.textContent).toContain('12.3K');
-    expect(meter.querySelector('[role=meter]')?.getAttribute('aria-valuenow')).toBe('90');
-    // The server's estimate, said as one (ADR-0121).
-    const cost = meter.querySelector('[data-testid=token-meter-cost]')!;
-    expect(cost.textContent).toContain('~$0.021');
-    expect(cost.getAttribute('title')).toBe(
-      'Estimate: the relay’s tokens at the gateway’s prices; the gateway’s figure follows within minutes',
-    );
+    expect(stages[1].getAttribute('aria-current')).toBe('step');
     expect(el.querySelector('[role=alert]')?.textContent).toContain(
       'Close to the usage limit (five hour window): 90% used.',
     );
     expect(el.querySelector('[data-testid=agent-working]')).not.toBeNull();
   });
 
-  it('leaves out what only the runtime says: its cost and its context window', async () => {
-    source().send('run-status', { ...RUN, status: 'RUNNING', contextWindow: null, cost: null });
+  it('says what runs now, and leaves out the bars once the run is over', async () => {
+    source().send('run-status', { ...RUN, status: 'RUNNING' });
     await send(
-      runEvent(1, 'USAGE', {
-        inputTokens: 1200,
-        outputTokens: 340,
-        contextUsed: 150_000,
-        contextSize: 200_000,
-        costUsd: 4.2,
+      runEvent(1, 'STATUS', { phase: 'running' }),
+      runEvent(2, 'TOOL_CALL', {
+        toolCallId: 'a',
+        title: 'npm test',
+        kind: 'execute',
+        status: 'in_progress',
       }),
     );
-    const meter = el.querySelector('[data-testid=token-meter]')!;
-    expect(meter.textContent).toContain('1,200');
-    expect(meter.textContent).not.toContain('$');
-    expect(meter.querySelector('[role=meter]')).toBeNull();
-    expect(meter.getAttribute('title')).not.toContain('context');
+    const step = () => el.querySelector('[data-testid=run-step]')?.textContent;
+    expect(step()).toContain('Running');
+    // The step says it: no dots beside it.
+    expect(el.querySelector('[data-testid=agent-working]')).toBeNull();
+
+    source().send('run-status', { ...RUN, status: 'CANCELLED', lastEventSeq: 2 });
+    await settle();
+    expect(step()).toContain('Ran');
+    expect(el.querySelector('[data-kind=activity]')?.textContent).toContain(
+      'Stopped before it ended',
+    );
+    expect(el.querySelector('[data-testid=run-stages]')).toBeNull();
   });
 
-  it('renders the newest 300 entries and shows earlier ones on demand', async () => {
+  it('renders the newest 300 steps and shows earlier ones on demand', async () => {
     source().send('run-status', { ...RUN, status: 'RUNNING' });
     await send(
       ...Array.from({ length: 305 }, (_, i) =>
         runEvent(i + 1, i % 2 ? 'AGENT_THOUGHT' : 'AGENT_MESSAGE', { text: `entry ${i}` }),
       ),
     );
-    expect(el.querySelectorAll('[role=log] app-transcript-row')).toHaveLength(300);
+    expect(el.querySelectorAll('[role=log] [app-run-step]')).toHaveLength(300);
     const more = Array.from(el.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Show 5 earlier entries'),
+      b.textContent?.includes('Show 5 earlier steps'),
     )!;
     more.click();
     await settle();
-    expect(el.querySelectorAll('[role=log] app-transcript-row')).toHaveLength(305);
+    expect(el.querySelectorAll('[role=log] [app-run-step]')).toHaveLength(305);
     // 305 rows of Markdown take jsdom a few seconds on a busy machine.
   }, 20_000);
 

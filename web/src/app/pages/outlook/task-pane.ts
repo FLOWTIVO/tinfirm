@@ -1,51 +1,56 @@
 import {
+  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   computed,
   DestroyRef,
+  effect,
+  type ElementRef,
   inject,
   InjectionToken,
+  Injector,
   input,
   signal,
+  viewChild,
   type OnInit,
 } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import {
+  lucideArrowLeft,
+  lucideChevronRight,
   lucideClock,
   lucideExternalLink,
-  lucideEye,
+  lucideGauge,
   lucideInfo,
+  lucideListChecks,
   lucideLogOut,
   lucideMail,
-  lucidePaperclip,
   lucideReply,
-  lucideRotateCcw,
-  lucideSend,
+  lucideSearchCode,
+  lucideTextAlignStart,
+  lucideTicket,
 } from '@ng-icons/lucide';
 import { HlmButton } from '@spartan-ng/helm/button';
 import { HlmNativeSelectImports } from '@spartan-ng/helm/native-select';
 import { HlmSpinner } from '@spartan-ng/helm/spinner';
-import { HlmTextarea } from '@spartan-ng/helm/textarea';
 import type { AgentSummary, Conversation } from '../../api/generated/models';
 import { pollWhileVisible } from '../../core/polling';
 import { SubmissionKey, submitWithKey } from '../../core/submission-key';
-import { ErrorAlert } from '../../shared/error-alert';
+import { CopyButton } from '../../shared/copy-button';
 import { Logo } from '../../shared/logo';
 import { Markdown } from '../../shared/markdown';
+import { ActionsMenu, type MenuAction } from '../../shared/place/actions-menu';
+import { Notice } from '../../shared/place/notice';
+import { Tile } from '../../shared/place/tile';
+import { Time } from '../../shared/time';
 import {
   EmailConversations,
   emailKey,
   LastAgent,
   type RememberedConversation,
 } from './email-conversations';
-import {
-  ACTIONS,
-  actionLabel,
-  emailRequest,
-  fenceTag,
-  type EmailAction,
-  type OpenEmail,
-} from './email-request';
+import { ACTIONS, emailRequest, fenceTag, type EmailAction, type OpenEmail } from './email-request';
 import {
   attachmentsOf,
   holdAttachments,
@@ -56,6 +61,7 @@ import {
 import { isMcpRetryable, McpClient, toolErrorMessage } from './mcp-client';
 import { bodyText, loadOffice, type MessageRead, type OfficeApi } from './office';
 import { OutlookAuth, SignedOutError, SignInError } from './outlook-auth';
+import { PaneComposer } from './pane-composer';
 import { isActive, openQuestions, paneStatus } from './pane-status';
 import { paneThread } from './pane-thread';
 import { replyHtml } from './reply-body';
@@ -95,6 +101,25 @@ function shown(item: MessageRead, key: string | null): ShownEmail {
   };
 }
 
+/** What stands alone in the pane: a sign-in, or why it cannot go on. */
+const ALONE =
+  'bg-card flex flex-1 flex-col items-center gap-3 overflow-y-auto border-t px-5 pt-12 pb-5 text-center';
+/** The part of the pane that scrolls, over the composer. */
+const BODY = 'bg-card min-h-0 flex-1 overflow-y-auto overscroll-contain border-t p-3.5';
+const COLUMN = 'mx-auto flex max-w-xl flex-col gap-3.5';
+const QUIET =
+  'text-primary focus-visible:ring-ring/50 inline-flex min-h-9 items-center gap-1.5 rounded-md text-sm font-semibold outline-none hover:underline focus-visible:ring-3';
+
+/** What the pane's menu holds besides the email's own steps. */
+const MENU: readonly MenuAction[] = [
+  {
+    id: 'sign-out',
+    label: 'Sign out',
+    icon: 'lucideLogOut',
+    note: 'On this computer. Your conversations stay in Tinfirm.',
+  },
+];
+
 /**
  * The Outlook add-in's task pane (ADR-0074, ADR-0076), `/outlook/:companyId`, outside the shell:
  * inside Outlook it signs the person in through Office's dialog, then asks one of the agents they may
@@ -109,416 +134,453 @@ function shown(item: MessageRead, key: string | null): ShownEmail {
   selector: 'app-outlook-task-pane',
   imports: [
     NgIcon,
+    NgTemplateOutlet,
     HlmButton,
     HlmNativeSelectImports,
     HlmSpinner,
-    HlmTextarea,
-    ErrorAlert,
+    ActionsMenu,
+    CopyButton,
     Logo,
     Markdown,
+    Notice,
+    PaneComposer,
+    Tile,
+    Time,
   ],
   providers: [
     provideIcons({
+      lucideArrowLeft,
+      lucideChevronRight,
       lucideClock,
       lucideExternalLink,
-      lucideEye,
+      lucideGauge,
       lucideInfo,
+      lucideListChecks,
       lucideLogOut,
       lucideMail,
-      lucidePaperclip,
       lucideReply,
-      lucideRotateCcw,
-      lucideSend,
+      lucideSearchCode,
+      lucideTextAlignStart,
+      lucideTicket,
     }),
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { class: 'bg-background text-foreground block min-h-dvh' },
+  host: { class: 'bg-background text-foreground flex h-dvh flex-col' },
   template: `
-    <div class="mx-auto flex max-w-xl flex-col gap-4 p-4">
-      <header class="flex items-center justify-between gap-2">
-        <app-logo class="h-7" wordmark />
-        @if (phase() === 'ready') {
+    <header class="flex h-12 shrink-0 items-center gap-2 ps-3.5 pe-1.5">
+      <app-logo class="h-5" />
+      <span class="flex-1 font-bold tracking-tight">Tinfirm</span>
+      @if (phase() === 'ready') {
+        <app-actions-menu
+          testId="pane-menu"
+          heading="Tinfirm for Outlook"
+          [actions]="menu"
+          (picked)="signOut()"
+        />
+      }
+    </header>
+    @if (error(); as message) {
+      <div class="max-h-[40dvh] shrink-0 overflow-y-auto px-2.5 pb-2.5">
+        <app-notice tone="fail" role="alert" data-testid="pane-error">{{ message }}</app-notice>
+      </div>
+    }
+
+    @switch (phase()) {
+      @case ('loading') {
+        <div
+          class="bg-card text-muted-foreground flex flex-1 items-center justify-center gap-2 border-t text-sm"
+          aria-busy="true"
+        >
+          <hlm-spinner class="size-4" /> Loading…
+        </div>
+      }
+      @case ('no-office') {
+        <section class="${ALONE}" data-testid="no-office">
+          <h1 class="text-lg leading-6 font-bold text-balance">
+            Outlook’s add-in library didn’t start
+          </h1>
+          <p class="text-muted-foreground max-w-sm text-sm text-pretty">
+            This computer must reach <code>appsforoffice.microsoft.com</code> and
+            <code>ajax.aspnetcdn.com</code>, where Microsoft serves it. Check the network or VPN,
+            then close the pane and open it again.
+          </p>
+        </section>
+      }
+      @case ('not-outlook') {
+        <section class="${ALONE}" data-testid="not-outlook">
+          <app-logo class="h-11" />
+          <h1 class="text-lg leading-6 font-bold text-balance">Open this from Outlook</h1>
+          <p class="text-muted-foreground max-w-sm text-sm text-pretty">
+            This page is Tinfirm’s Outlook add-in. Open an email in Outlook and choose
+            <strong>Ask an agent</strong> on its toolbar.
+          </p>
+        </section>
+      }
+      @case ('signed-out') {
+        <section class="${ALONE}" data-testid="signed-out">
+          <app-logo class="h-11" />
+          <h1 class="text-lg leading-6 font-bold text-balance">Ask an agent about this email</h1>
+          <p class="text-muted-foreground max-w-sm text-sm text-pretty">
+            Sign in once on this computer. It works with your own agents and accounts.
+          </p>
           <button
             hlmBtn
-            variant="ghost"
-            size="sm"
             type="button"
-            (click)="signOut()"
-            data-testid="sign-out"
+            class="mt-1.5 h-[46px] w-full max-w-sm"
+            [disabled]="signingIn()"
+            (click)="signIn()"
+            data-testid="sign-in"
           >
-            <ng-icon name="lucideLogOut" aria-hidden="true" />
-            Sign out
+            @if (signingIn()) {
+              <hlm-spinner aria-hidden="true" />
+            }
+            Sign in
           </button>
-        }
-      </header>
-
-      <app-error-alert [message]="error()" testId="pane-error" />
-
-      @switch (phase()) {
-        @case ('loading') {
-          <div class="text-muted-foreground flex items-center gap-2 text-sm" aria-busy="true">
-            <hlm-spinner class="size-4" /> Loading…
-          </div>
-        }
-        @case ('no-office') {
-          <section class="bg-card rounded-xl border p-4" data-testid="no-office">
-            <h1 class="text-base font-bold">Outlook’s add-in library didn’t start</h1>
-            <p class="text-muted-foreground mt-1 text-sm">
-              This computer must reach <code>appsforoffice.microsoft.com</code> and
-              <code>ajax.aspnetcdn.com</code>, where Microsoft serves it. Check the network or VPN,
-              then close the pane and open it again.
-            </p>
-          </section>
-        }
-        @case ('not-outlook') {
-          <section class="bg-card rounded-xl border p-4" data-testid="not-outlook">
-            <h1 class="text-base font-bold">Open this from Outlook</h1>
-            <p class="text-muted-foreground mt-1 text-sm">
-              This page is Tinfirm’s Outlook add-in. Open an email in Outlook and choose
-              <strong>Ask an agent</strong> on its toolbar.
-            </p>
-          </section>
-        }
-        @case ('signed-out') {
-          <section
-            class="bg-card flex flex-col gap-3 rounded-xl border p-4"
-            data-testid="signed-out"
-          >
-            <h1 class="text-base font-bold">Ask your company’s agents about an email</h1>
-            <p class="text-muted-foreground text-sm">
-              Sign in to Tinfirm once on this computer. A window opens where you sign in as you do
-              in Tinfirm and allow this add-in to act as you.
-            </p>
-            <div>
-              <button
-                hlmBtn
-                type="button"
-                [disabled]="signingIn()"
-                (click)="signIn()"
-                data-testid="sign-in"
-              >
-                @if (signingIn()) {
-                  <hlm-spinner class="size-4" />
+        </section>
+      }
+      @case ('ready') {
+        @if (email(); as mail) {
+          <ng-template #about>
+            <div class="bg-muted flex items-center gap-2.5 rounded-xl px-3 py-2.5">
+              <ng-icon
+                name="lucideMail"
+                class="text-muted-foreground shrink-0 text-lg"
+                aria-hidden="true"
+              />
+              <div class="flex min-w-0 flex-col">
+                <strong
+                  class="truncate text-sm leading-[1.1875rem] font-semibold"
+                  data-testid="email-subject"
+                  >{{ mail.subject }}</strong
+                >
+                @if (mail.from || mail.attachments) {
+                  <span class="text-muted-foreground truncate text-xs leading-[1.0625rem]">{{
+                    describe(mail)
+                  }}</span>
                 }
-                Sign in to Tinfirm
-              </button>
-            </div>
-          </section>
-        }
-        @case ('ready') {
-          @if (email(); as mail) {
-            <section class="bg-card rounded-xl border p-4" aria-label="The open email">
-              <div class="flex items-start gap-2">
-                <ng-icon
-                  name="lucideMail"
-                  class="text-muted-foreground mt-0.5"
-                  aria-hidden="true"
-                />
-                <div class="min-w-0">
-                  <p class="truncate text-sm font-semibold" data-testid="email-subject">
-                    {{ mail.subject }}
-                  </p>
-                  @if (mail.from) {
-                    <p class="text-muted-foreground truncate text-xs">From {{ mail.from }}</p>
-                  }
-                </div>
               </div>
-            </section>
+            </div>
+          </ng-template>
 
-            @if (current(); as remembered) {
-              <section
-                class="bg-card flex flex-col gap-3 rounded-xl border p-4"
-                aria-live="polite"
-                data-testid="conversation"
-              >
-                <div class="flex items-baseline justify-between gap-2">
-                  <h2 class="text-sm font-bold">
-                    {{ label(remembered) }} · {{ remembered.agentName }}
-                  </h2>
-                  <a
-                    hlmBtn
-                    variant="link"
-                    size="sm"
-                    class="h-auto px-0"
-                    target="_blank"
-                    rel="noopener"
-                    [href]="conversationUrl(remembered)"
-                  >
-                    Open in Tinfirm
-                    <ng-icon name="lucideExternalLink" aria-hidden="true" />
-                  </a>
-                </div>
-
-                @if (conversation(); as c) {
-                  @let status = statusOf(c);
-                  <ol
-                    class="flex flex-col gap-3"
-                    aria-label="The conversation"
-                    data-testid="thread"
-                  >
-                    @for (m of thread(); track m.id) {
-                      <li
-                        class="min-w-0"
-                        data-testid="thread-message"
-                        [attr.data-author]="m.author"
-                      >
-                        @switch (m.author) {
-                          @case ('you') {
-                            <div class="flex flex-col items-end gap-1">
+          @if (current(); as remembered) {
+            <section
+              class="flex min-h-0 flex-1 flex-col"
+              aria-label="The conversation"
+              data-testid="conversation"
+            >
+              <div #scroll class="${BODY}">
+                <div class="${COLUMN}">
+                  <ng-container [ngTemplateOutlet]="about" />
+                  @if (conversation(); as c) {
+                    @let status = statusOf(c);
+                    <ol
+                      class="flex flex-col gap-3.5"
+                      aria-label="Messages"
+                      aria-live="polite"
+                      data-testid="thread"
+                    >
+                      @for (m of thread(); track m.id) {
+                        <li
+                          class="min-w-0"
+                          data-testid="thread-message"
+                          [attr.data-author]="m.author"
+                        >
+                          @switch (m.author) {
+                            @case ('you') {
+                              <div class="flex flex-col items-end gap-1">
+                                <div
+                                  class="bg-bubble-me text-bubble-me-foreground markdown-on-fill max-w-[90%] min-w-0 rounded-[18px_6px_18px_18px] px-3.5 py-2 text-[0.9375rem]"
+                                >
+                                  <span class="sr-only">You:</span>
+                                  <app-markdown [text]="m.text" />
+                                </div>
+                                @if (m.aboutEmail) {
+                                  <p class="text-muted-foreground flex items-center gap-1 text-xs">
+                                    <ng-icon
+                                      name="lucideMail"
+                                      class="shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    With this email’s text
+                                  </p>
+                                }
+                                @if (m.waiting) {
+                                  <p
+                                    class="text-muted-foreground flex items-center gap-1 text-xs"
+                                    data-testid="message-waiting"
+                                  >
+                                    <ng-icon
+                                      name="lucideClock"
+                                      class="shrink-0"
+                                      aria-hidden="true"
+                                    />
+                                    Waits for the agent
+                                  </p>
+                                }
+                              </div>
+                            }
+                            @case ('tinfirm') {
                               <div
-                                class="bg-bubble-me text-bubble-me-foreground markdown-on-fill max-w-[90%] min-w-0 rounded-[16px_8px_16px_16px] px-3 py-2 text-sm"
+                                class="text-muted-foreground flex min-w-0 items-start gap-1.5 text-xs"
                               >
-                                <span class="sr-only">You:</span>
+                                <ng-icon
+                                  name="lucideInfo"
+                                  class="mt-0.5 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span class="sr-only">Tinfirm:</span>
                                 <app-markdown [text]="m.text" />
                               </div>
-                              @if (m.aboutEmail) {
-                                <p class="text-muted-foreground flex items-center gap-1 text-xs">
-                                  <ng-icon name="lucideMail" class="shrink-0" aria-hidden="true" />
-                                  With this email’s text
+                            }
+                            @default {
+                              <div class="flex min-w-0 flex-col gap-2 text-sm leading-[1.375rem]">
+                                <p class="flex items-center gap-2 text-[0.8125rem]">
+                                  @if (m.author === 'agent') {
+                                    <app-tile
+                                      class="size-5! rounded-[6px]! text-[0.5625rem]!"
+                                      [agent]="c.agentName"
+                                    />
+                                  }
+                                  <strong class="min-w-0 truncate font-semibold">{{
+                                    m.author === 'agent' ? c.agentName : (m.name ?? 'Someone')
+                                  }}</strong>
+                                  <app-time
+                                    class="text-muted-foreground shrink-0"
+                                    mode="clock"
+                                    [value]="m.at"
+                                  />
                                 </p>
-                              }
-                              @if (m.waiting) {
-                                <p
-                                  class="text-muted-foreground flex items-center gap-1 text-xs"
-                                  data-testid="message-waiting"
-                                >
-                                  <ng-icon name="lucideClock" class="shrink-0" aria-hidden="true" />
-                                  Waits for the agent
-                                </p>
-                              }
-                            </div>
-                          }
-                          @case ('agent') {
-                            <div class="flex min-w-0 flex-col gap-1 text-sm">
-                              <p class="text-xs font-semibold">{{ c.agentName }}</p>
-                              <app-markdown [text]="m.text" />
-                              @if (m.reply; as reply) {
-                                <div>
-                                  <button
-                                    hlmBtn
-                                    variant="outline"
-                                    size="sm"
-                                    type="button"
-                                    (click)="useAsReply(reply)"
-                                    data-testid="use-as-reply"
+                                @if (m.reply; as reply) {
+                                  <div
+                                    class="flex flex-col gap-2.5"
+                                    [class]="
+                                      remembered.action === 'DRAFT_REPLY'
+                                        ? 'rounded-xl border p-3'
+                                        : ''
+                                    "
                                   >
-                                    <ng-icon name="lucideReply" aria-hidden="true" />
-                                    Use as reply
-                                  </button>
-                                </div>
-                              }
-                            </div>
+                                    <app-markdown [text]="m.text" />
+                                    <div class="flex items-center gap-2">
+                                      <button
+                                        hlmBtn
+                                        type="button"
+                                        class="h-[38px]"
+                                        data-testid="use-as-reply"
+                                        [variant]="
+                                          remembered.action === 'DRAFT_REPLY'
+                                            ? 'default'
+                                            : 'outline'
+                                        "
+                                        (click)="useAsReply(reply)"
+                                      >
+                                        Use as reply
+                                      </button>
+                                      <app-copy-button
+                                        class="[&>button]:size-[38px]"
+                                        variant="outline"
+                                        ariaLabel="Copy the answer"
+                                        [value]="reply"
+                                      />
+                                    </div>
+                                  </div>
+                                } @else {
+                                  <app-markdown [text]="m.text" />
+                                }
+                              </div>
+                            }
                           }
-                          @case ('tinfirm') {
-                            <div
-                              class="text-muted-foreground flex min-w-0 items-start gap-1.5 text-xs"
-                            >
-                              <ng-icon
-                                name="lucideInfo"
-                                class="mt-0.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span class="sr-only">Tinfirm:</span>
-                              <app-markdown [text]="m.text" />
-                            </div>
-                          }
-                          @default {
-                            <div class="flex min-w-0 flex-col gap-1 text-sm">
-                              <p class="text-xs font-semibold">{{ m.name ?? 'Someone' }}</p>
-                              <app-markdown [text]="m.text" />
-                            </div>
-                          }
-                        }
-                      </li>
-                    }
-                  </ol>
-
-                  <!-- Where the conversation stands, under its newest message; "Done." says nothing more. -->
-                  @if (status.tone !== 'done' || c.state === 'ENDED') {
-                    <p
-                      class="flex items-center gap-2 text-sm"
-                      [class.text-muted-foreground]="
-                        status.tone === 'agent' || status.tone === 'done'
-                      "
-                      [class.text-human]="status.tone === 'person'"
-                      [class.text-destructive]="status.tone === 'failed'"
-                      data-testid="conversation-status"
-                    >
-                      @if (status.active) {
-                        <hlm-spinner class="size-4" />
+                        </li>
                       }
-                      {{ status.text }}
-                    </p>
+                    </ol>
+
+                    <!-- Where the conversation stands, under its newest message; "Done." says nothing more. -->
+                    @if (status.tone !== 'done' || c.state === 'ENDED') {
+                      <p
+                        class="flex items-center gap-2 text-sm"
+                        role="status"
+                        [class.text-muted-foreground]="
+                          status.tone === 'agent' || status.tone === 'done'
+                        "
+                        [class.text-human]="status.tone === 'person'"
+                        [class.text-destructive]="status.tone === 'failed'"
+                        data-testid="conversation-status"
+                      >
+                        @if (status.active) {
+                          <hlm-spinner class="size-4 shrink-0" />
+                        }
+                        {{ status.text }}
+                      </p>
+                    }
+                  } @else {
+                    <div class="text-muted-foreground flex items-center gap-2 text-sm">
+                      <hlm-spinner class="size-4" /> Reading the conversation…
+                    </div>
                   }
 
-                  @if (mayWrite(c)) {
-                    <form class="flex flex-col gap-2" (submit)="send($event)">
-                      <label class="sr-only" for="pane-message">{{
-                        questions().length ? 'Your answer' : 'Your message to the agent'
-                      }}</label>
-                      <textarea
-                        hlmTextarea
-                        id="pane-message"
-                        rows="3"
-                        [placeholder]="questions().length ? 'Your answer' : 'Ask a follow-up'"
-                        [value]="message()"
-                        (input)="message.set($any($event.target).value)"
-                      ></textarea>
-                      <div>
-                        <button
-                          hlmBtn
-                          size="sm"
-                          type="submit"
-                          [disabled]="sending() || !message().trim()"
-                        >
-                          @if (sending()) {
-                            <hlm-spinner class="size-3.5" />
-                          }
-                          <ng-icon name="lucideSend" aria-hidden="true" />
-                          Send
-                        </button>
-                      </div>
-                    </form>
-                  }
-                } @else {
-                  <div class="text-muted-foreground flex items-center gap-2 text-sm">
-                    <hlm-spinner class="size-4" /> Reading the conversation…
+                  <div class="flex flex-col items-start gap-1">
+                    <button
+                      type="button"
+                      class="${QUIET}"
+                      (click)="startOver()"
+                      data-testid="start-over"
+                    >
+                      <ng-icon name="lucideArrowLeft" aria-hidden="true" />
+                      Something else about this email
+                    </button>
+                    <a
+                      class="${QUIET}"
+                      target="_blank"
+                      rel="noopener"
+                      [href]="conversationUrl(remembered)"
+                    >
+                      <ng-icon name="lucideExternalLink" aria-hidden="true" />
+                      Open in Tinfirm
+                    </a>
                   </div>
-                }
-
-                <div class="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-                  <p class="text-muted-foreground flex items-start gap-1.5 text-xs">
-                    <ng-icon name="lucideEye" class="mt-0.5 shrink-0" aria-hidden="true" />
+                  <p class="text-muted-foreground text-xs text-pretty">
                     Personal to you. Your company’s owners can read it in full; each read is
                     recorded and shown to you.
                   </p>
-                  <button
-                    hlmBtn
-                    variant="ghost"
-                    size="sm"
-                    type="button"
-                    (click)="startOver()"
-                    data-testid="start-over"
-                  >
-                    <ng-icon name="lucideRotateCcw" aria-hidden="true" />
-                    Ask something else
-                  </button>
                 </div>
-              </section>
-            } @else {
-              <section class="bg-card flex flex-col gap-3 rounded-xl border p-4" data-testid="ask">
-                @if (agents(); as list) {
-                  @if (list.length) {
-                    <div class="flex flex-col gap-1.5">
-                      <label class="text-sm font-semibold" for="pane-agent">Agent</label>
-                      <hlm-native-select
-                        class="w-full"
-                        selectId="pane-agent"
-                        [value]="agentId() ?? ''"
-                        (valueChange)="chooseAgent($event)"
-                      >
-                        @for (agent of list; track agent.id) {
-                          <option [value]="agent.id">
-                            {{ agent.name }} · &#64;{{ agent.handle }}
-                          </option>
-                        }
-                      </hlm-native-select>
-                    </div>
-                    @if (mail.attachments) {
-                      <label
-                        class="flex cursor-pointer items-center gap-2 text-sm"
-                        data-testid="send-attachments"
-                      >
-                        <input
-                          type="checkbox"
-                          class="accent-primary size-4 shrink-0"
-                          [checked]="sendAttachments()"
-                          (change)="sendAttachments.set($any($event.target).checked)"
-                        />
-                        <ng-icon name="lucidePaperclip" aria-hidden="true" />
-                        Send its
-                        {{
-                          mail.attachments === 1 ? 'attachment' : mail.attachments + ' attachments'
-                        }}
-                        too
-                      </label>
-                    }
-                    <div class="grid grid-cols-2 gap-2">
-                      @for (choice of actions; track choice.action) {
-                        <button
-                          hlmBtn
-                          variant="outline"
-                          type="button"
-                          class="h-auto flex-col items-start rounded-xl px-3 py-2 text-start whitespace-normal"
-                          [disabled]="busy() !== null || !agentId()"
-                          (click)="start(choice.action)"
-                          [attr.data-action]="choice.action"
-                        >
-                          <span class="flex items-center gap-1.5">
-                            @if (busy() === choice.action) {
-                              <hlm-spinner class="size-3.5" />
-                            }
-                            {{ choice.label }}
-                          </span>
-                          <span class="text-muted-foreground text-xs font-normal">{{
-                            choice.hint
-                          }}</span>
-                        </button>
-                      }
-                    </div>
-                    <form class="flex flex-col gap-2" (submit)="ask($event)">
-                      <label class="text-sm font-semibold" for="pane-ask"
-                        >Or ask in your words</label
-                      >
-                      <textarea
-                        hlmTextarea
-                        id="pane-ask"
-                        rows="3"
-                        placeholder="Which customer is this, and what did we promise them?"
-                        [value]="ownWords()"
-                        (input)="ownWords.set($any($event.target).value)"
-                      ></textarea>
-                      <div>
-                        <button
-                          hlmBtn
-                          size="sm"
-                          type="submit"
-                          [disabled]="busy() !== null || !agentId() || !ownWords().trim()"
-                        >
-                          @if (busy() === 'ASK') {
-                            <hlm-spinner class="size-3.5" />
-                          }
-                          <ng-icon name="lucideSend" aria-hidden="true" />
-                          Ask
-                        </button>
-                      </div>
-                    </form>
-                    <p class="text-muted-foreground text-xs">
-                      The agent gets this email’s text, and its attachments when you send them: at
-                      most {{ maxAttachments }} files and {{ maxAttachmentMegabytes }} MB, none that
-                      holds a credential. It works with your own accounts and budget.
-                    </p>
-                  } @else {
-                    <p class="text-muted-foreground text-sm" data-testid="no-agents">
-                      You may not use any agent yet. Ask a colleague to share one with you in
-                      Tinfirm.
-                    </p>
-                  }
-                } @else {
-                  <div class="text-muted-foreground flex items-center gap-2 text-sm">
-                    <hlm-spinner class="size-4" /> Loading your agents…
-                  </div>
+              </div>
+              @if (conversation(); as c) {
+                @if (mayWrite(c)) {
+                  <app-pane-composer
+                    inputId="pane-message"
+                    [label]="questions().length ? 'Your answer' : 'Your message to the agent'"
+                    [placeholder]="questions().length ? 'Your answer' : 'Message ' + c.agentName"
+                    [busy]="sending()"
+                    [(value)]="message"
+                    (sent)="send()"
+                  />
                 }
-              </section>
-            }
+              }
+            </section>
           } @else {
-            <p class="text-muted-foreground text-sm" data-testid="no-email">
-              Select an email to ask an agent about it.
-            </p>
+            <section
+              class="flex min-h-0 flex-1 flex-col"
+              aria-label="Ask about this email"
+              data-testid="ask"
+            >
+              <div class="${BODY}">
+                <div class="${COLUMN}">
+                  <ng-container [ngTemplateOutlet]="about" />
+                  @if (agents(); as list) {
+                    @if (list.length) {
+                      <div class="flex flex-col gap-1.5">
+                        <label class="text-[0.8125rem] font-semibold" for="pane-agent">Agent</label>
+                        <hlm-native-select
+                          class="w-full"
+                          selectId="pane-agent"
+                          [value]="agentId() ?? ''"
+                          (valueChange)="chooseAgent($event)"
+                        >
+                          @for (agent of list; track agent.id) {
+                            <option [value]="agent.id">
+                              {{ agent.name }} · &#64;{{ agent.handle }}
+                            </option>
+                          }
+                        </hlm-native-select>
+                      </div>
+                      @if (mail.attachments) {
+                        <label
+                          class="flex cursor-pointer items-center gap-2.5 text-sm"
+                          data-testid="send-attachments"
+                        >
+                          <input
+                            type="checkbox"
+                            class="accent-primary size-5 shrink-0"
+                            [checked]="sendAttachments()"
+                            (change)="sendAttachments.set($any($event.target).checked)"
+                          />
+                          Send the
+                          {{
+                            mail.attachments === 1
+                              ? 'attachment'
+                              : mail.attachments + ' attachments'
+                          }}
+                          too
+                        </label>
+                      }
+                      <ul class="divide-y overflow-hidden rounded-xl border">
+                        @for (choice of actions; track choice.action) {
+                          <li>
+                            <button
+                              type="button"
+                              class="hover:bg-accent focus-visible:ring-ring/50 flex min-h-12 w-full items-center gap-3 px-3 text-start text-sm font-semibold outline-none focus-visible:ring-3 focus-visible:ring-inset disabled:opacity-50"
+                              [title]="choice.hint"
+                              [disabled]="busy() !== null || !agentId()"
+                              (click)="start(choice.action)"
+                              [attr.data-action]="choice.action"
+                            >
+                              @if (busy() === choice.action) {
+                                <hlm-spinner class="size-[18px] shrink-0" />
+                              } @else {
+                                <ng-icon
+                                  class="text-muted-foreground shrink-0 text-lg"
+                                  aria-hidden="true"
+                                  [name]="choice.icon"
+                                />
+                              }
+                              <span class="min-w-0 flex-1">{{ choice.label }}</span>
+                              <ng-icon
+                                name="lucideChevronRight"
+                                class="text-muted-foreground shrink-0"
+                                aria-hidden="true"
+                              />
+                            </button>
+                          </li>
+                        }
+                      </ul>
+                      <p class="text-muted-foreground text-xs text-pretty">
+                        The agent gets this email’s text, and its attachments when you send them: at
+                        most {{ maxAttachments }} files and {{ maxAttachmentMegabytes }} MB, none
+                        that holds a credential. It works with your own accounts and budget.
+                      </p>
+                    } @else {
+                      <p class="text-muted-foreground text-sm" data-testid="no-agents">
+                        You may not use any agent yet. Ask a colleague to share one with you in
+                        Tinfirm.
+                      </p>
+                    }
+                  } @else if (error()) {
+                    <button
+                      hlmBtn
+                      variant="outline"
+                      type="button"
+                      class="self-start"
+                      data-testid="agents-again"
+                      (click)="agentsAgain()"
+                    >
+                      Try again
+                    </button>
+                  } @else {
+                    <div class="text-muted-foreground flex items-center gap-2 text-sm">
+                      <hlm-spinner class="size-4" /> Loading your agents…
+                    </div>
+                  }
+                </div>
+              </div>
+              @if (agents()?.length) {
+                <app-pane-composer
+                  inputId="pane-ask"
+                  label="Your question about this email"
+                  placeholder="Or ask in your words"
+                  [busy]="busy() === 'ASK'"
+                  [disabled]="busy() !== null || !agentId()"
+                  [(value)]="ownWords"
+                  (sent)="start('ASK')"
+                />
+              }
+            </section>
           }
+        } @else {
+          <p class="${ALONE} text-muted-foreground text-sm" data-testid="no-email">
+            Select an email to ask an agent about it.
+          </p>
         }
       }
-    </div>
+    }
   `,
 })
 export class TaskPane implements OnInit {
@@ -526,9 +588,11 @@ export class TaskPane implements OnInit {
   readonly companyId = input.required<string>();
 
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly timing = inject(OUTLOOK_POLL_TIMING);
 
   protected readonly actions = ACTIONS;
+  protected readonly menu = MENU;
   protected readonly phase = signal<Phase>('loading');
   protected readonly error = signal<string | null>(null);
   protected readonly signingIn = signal(false);
@@ -582,7 +646,19 @@ export class TaskPane implements OnInit {
     tag: string;
   } | null = null;
 
+  private readonly scroll = viewChild<ElementRef<HTMLElement>>('scroll');
+  private readonly newest = computed(() => this.thread().at(-1)?.id ?? null);
+
   constructor() {
+    // A conversation opens at its newest message, and a message that comes in comes into view.
+    effect(() => {
+      const box = this.scroll()?.nativeElement;
+      if (!box || !this.newest()) return;
+      afterNextRender(
+        () => box.querySelector('ol > li:last-child')?.scrollIntoView?.({ block: 'start' }),
+        { injector: this.injector },
+      );
+    });
     this.destroyRef.onDestroy(() => (this.destroyed = true));
     pollWhileVisible((shown) => void this.follow(shown), this.timing.activeMs);
   }
@@ -695,15 +771,15 @@ export class TaskPane implements OnInit {
     }
   }
 
+  protected agentsAgain(): void {
+    this.error.set(null);
+    void this.loadAgents();
+  }
+
   protected chooseAgent(agentId: string | null | undefined): void {
     if (!agentId) return;
     this.agentId.set(agentId);
     this.lastAgent.set(agentId);
-  }
-
-  protected ask(event: Event): void {
-    event.preventDefault();
-    void this.start('ASK');
   }
 
   /**
@@ -818,8 +894,7 @@ export class TaskPane implements OnInit {
     return (this.questions().length ? conversation.mayAnswer : conversation.mayPost) === true;
   }
 
-  protected async send(event: Event): Promise<void> {
-    event.preventDefault();
+  protected async send(): Promise<void> {
     const conversation = this.conversation();
     const remembered = this.current();
     const body = this.message().trim();
@@ -868,8 +943,13 @@ export class TaskPane implements OnInit {
     return `${location.origin}/c/${this.companyId()}/conversations/${remembered.conversationId}`;
   }
 
-  protected label(remembered: RememberedConversation): string {
-    return actionLabel(remembered.action);
+  /** Whom the email is from, and how many attachments it has. */
+  protected describe(mail: ShownEmail): string {
+    const files = mail.attachments
+      ? `${mail.attachments} ${mail.attachments === 1 ? 'attachment' : 'attachments'}`
+      : '';
+    if (!mail.from) return files;
+    return `From ${mail.from}${files ? `, with ${files}` : ''}`;
   }
 
   protected statusOf(conversation: Conversation) {

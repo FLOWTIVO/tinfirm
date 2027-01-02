@@ -56,12 +56,12 @@ Nothing needs registering by hand: the add-in signs in with an OAuth client buil
 
 ## What members see
 
-1. In an open email, **Ask an agent** opens the pane, and **Sign in to Tinfirm** opens Tinfirm's sign-in.
+1. In an open email, **Ask an agent** opens the pane, and **Sign in** opens Tinfirm's sign-in.
 2. The consent page asks **Allow Tinfirm for Outlook to use Tinfirm as you?**, with **Read and write** selected. The add-in answers the agent's questions in the pane, but decides no approval: approvals, and accounts to connect, wait in the person's inbox.
-3. They choose an agent and **Summarise**, **Triage**, **Investigate** or **Draft a reply**, or ask in their own words. The agent gets the email's subject, sender, recipients, date and plain-text body, and its attachments unless they clear **Send its attachments too**: at most 20 files and 25 MB in all, each scanned for credentials as an upload is.
+3. They choose an agent and what it should do, such as **Draft a reply**, **Summarise it** or **Find the cause in our code**, or ask in their own words. The agent gets the email's subject, sender, recipients, date and plain-text body, and its attachments unless they clear **Send the attachments too**: at most 20 files and 25 MB in all, each scanned for credentials as an upload is.
 4. The pane follows the conversation. **Use as reply** opens Outlook's own reply form with an answer, which the person edits and sends: the add-in never sends an email.
 
-Their conversations are personal, shown in Tinfirm with the badge **AI client**. As for every AI client, a person may start a limited number of conversations an hour (30 by default, which your operator can change). Each person's **Profile** lists **Tinfirm for Outlook** under **Connected apps**, where **Disconnect** ends it on every computer. An **Investigate** reads the repositories the agent works with: give an agent meant for customer emails its repositories read-only.
+Their conversations are personal, shown in Tinfirm with the badge **AI client**. As for every AI client, a person may start a limited number of conversations an hour (30 by default, which your operator can change). Each person's **Profile** lists **Tinfirm for Outlook** under **Connected apps**, where **Disconnect** ends it on every computer. **Find the cause in our code** reads the repositories the agent works with: give an agent meant for customer emails its repositories read-only.
 
 ## When Tinfirm's address changes
 

@@ -170,7 +170,7 @@ describe('ConversationPage', () => {
     await settle();
     expect(text('[data-testid=turn-status]')).toContain('Completed');
     expect(el.querySelector('[data-testid=turn-run]')?.getAttribute('href')).toBe(
-      `/c/c1/runs/${IDS.run}`,
+      `/c/c1/conversations/${IDS.conversation}/runs/${IDS.run}`,
     );
   });
 

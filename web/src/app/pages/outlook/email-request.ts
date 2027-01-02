@@ -1,20 +1,55 @@
 import type { EmailAddress } from './office';
 
-/** What the person asks an agent to do with the open email (ADR-0074, decision 8). */
-export type EmailAction = 'SUMMARISE' | 'TRIAGE' | 'INVESTIGATE' | 'DRAFT_REPLY' | 'ASK';
+/** What the person asks an agent to do with the open email (ADR-0074, decision 8; ADR-0146). */
+export type EmailAction =
+  'SUMMARISE' | 'TRIAGE' | 'INVESTIGATE' | 'DRAFT_REPLY' | 'TASKS' | 'ISSUE' | 'ASK';
 
 export interface ActionChoice {
   action: Exclude<EmailAction, 'ASK'>;
   label: string;
+  /** What the agent answers with, where the label does not say it. */
   hint: string;
+  icon: string;
 }
 
 /** The buttons of the pane, in their order. */
 export const ACTIONS: readonly ActionChoice[] = [
-  { action: 'SUMMARISE', label: 'Summarise', hint: 'Who wants what, by when' },
-  { action: 'TRIAGE', label: 'Triage', hint: 'What kind, how urgent, who handles it' },
-  { action: 'INVESTIGATE', label: 'Investigate', hint: 'Look at the code it is about' },
-  { action: 'DRAFT_REPLY', label: 'Draft a reply', hint: 'Text you edit and send' },
+  {
+    action: 'DRAFT_REPLY',
+    label: 'Draft a reply',
+    hint: 'Text you edit and send yourself',
+    icon: 'lucideReply',
+  },
+  {
+    action: 'SUMMARISE',
+    label: 'Summarise it',
+    hint: 'Who wants what, by when',
+    icon: 'lucideTextAlignStart',
+  },
+  {
+    action: 'TASKS',
+    label: 'List what I must do',
+    hint: 'Each task, with its deadline',
+    icon: 'lucideListChecks',
+  },
+  {
+    action: 'TRIAGE',
+    label: 'Say how urgent it is',
+    hint: 'What kind of email it is, how urgent, and who should handle it',
+    icon: 'lucideGauge',
+  },
+  {
+    action: 'INVESTIGATE',
+    label: 'Find the cause in our code',
+    hint: 'The likely cause of the problem it reports; no code is changed',
+    icon: 'lucideSearchCode',
+  },
+  {
+    action: 'ISSUE',
+    label: 'Make an issue of it',
+    hint: 'In the issue tracker the agent works with',
+    icon: 'lucideTicket',
+  },
 ];
 
 const INSTRUCTIONS: Record<Exclude<EmailAction, 'ASK'>, string> = {
@@ -26,6 +61,10 @@ const INSTRUCTIONS: Record<Exclude<EmailAction, 'ASK'>, string> = {
     'Investigate this email. If it reports a problem with our product, look in the repositories you have for the code involved and tell me the likely cause, with file and line references, how sure you are, and what would fix it. Do not change any code. If it is not about our product, say so.',
   DRAFT_REPLY:
     'Draft a reply to this email that I can send. Write only the text of the reply, in the language of the email, without a subject line. Make no promises on my behalf about dates, prices or fixes; mark anything I must check in [brackets].',
+  TASKS:
+    'List what I must do because of this email: one line for each task, the most urgent first, with its deadline when the email names one and whom it is for. Leave out what others do. If there is nothing for me to do, say so.',
+  ISSUE:
+    'Make an issue of this email in the issue tracker you work with: a short title, what is asked or what goes wrong, and who wrote it, in the project it belongs to. Look first whether there already is one for it, and tell me instead. Ask me when you do not know the project. Answer with the key of the issue and its link.',
 };
 
 /** A message to an agent is at most 100,000 characters (`start_conversation`). */
@@ -132,11 +171,4 @@ export function describeRequest(body: string): { text: string; aboutEmail: boole
   const instruction = body.slice(0, at);
   const own = ACTIONS.find((choice) => INSTRUCTIONS[choice.action] === instruction);
   return { text: own?.label ?? instruction, aboutEmail: true };
-}
-
-/** A conversation's title in the pane: the action and the subject. */
-export function actionLabel(action: EmailAction): string {
-  return action === 'ASK'
-    ? 'Your question'
-    : (ACTIONS.find((a) => a.action === action)?.label ?? '');
 }
